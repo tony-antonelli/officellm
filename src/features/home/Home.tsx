@@ -5,9 +5,11 @@ import { useAccount } from '../../shared/account';
 import { timeAgo } from '../../shared/format';
 import { useT, type Dict } from '../../shared/i18n';
 import { llmName, usableLlms } from '../../shared/llm';
+import { LlmIcon } from '../../shared/ui/LlmIcon';
 import type { CloudProject, Llm, Recent } from '../../shared/types';
 import { AppFrame, RailButton, RailGroup, RailSpace, SettingsButton } from '../../shared/ui/Frame';
-import { ICloud, IDoc, IDownload, IFolder, IHome, IPlus, ISearch, ISlides, ITrash } from '../../shared/ui/Icons';
+import { ICloud, IDoc, IDownload, IFolder, IHome, IPlus, ISearch, ISlides, ITrash, IUser } from '../../shared/ui/Icons';
+import { useOpenSettings } from '../../shared/ui/SettingsContext';
 import LlmStatus from '../../shared/ui/LlmStatus';
 import { useTabActive } from '../../shared/ui/TabContext';
 import { DOC_KINDS } from './docKinds';
@@ -50,6 +52,7 @@ export default function Home({ llms, onOpen, intent, onIntentDone }: {
 
   const visible = useTabActive();
   const { account } = useAccount();
+  const openSettings = useOpenSettings();
   const [cloud, setCloud] = useState<CloudProject[] | null>(null);
   const [fetching, setFetching] = useState('');
   const [code, setCode] = useState('');
@@ -132,6 +135,24 @@ export default function Home({ llms, onOpen, intent, onIntentDone }: {
             </div>
           </section>
 
+          {!account && (
+            <section>
+              <div className="section-head"><h2>{t.sync.sharedTitle}</h2></div>
+              <div className="share-promo">
+                <div className="promo-faces" aria-hidden>
+                  <span style={{ background: '#2f7de1' }}>A</span>
+                  <span style={{ background: '#2f9e8f' }}>B</span>
+                  <span style={{ background: '#c2571a' }}>C</span>
+                </div>
+                <div className="promo-text">
+                  <div className="promo-title">{t.sync.promoTitle}</div>
+                  <div className="promo-sub">{t.sync.promoSub}</div>
+                </div>
+                <button className="btn primary sm" onClick={() => openSettings('account')}><IUser size={14} /> {t.sync.signIn}</button>
+              </div>
+            </section>
+          )}
+
           {account && (
             <section>
               <div className="section-head">
@@ -182,7 +203,7 @@ export default function Home({ llms, onOpen, intent, onIntentDone }: {
                     {!r.exists && <span className="gone-chip">{t.home.missingFolder}</span>}
                     <div className="recent-meta">
                       <div className="recent-name"><span className={`kind-dot ${artOf(r.kind)}`}>{artOf(r.kind) === 'slides' ? <ISlides size={12} /> : <IDoc size={12} />}</span><span className="ellipsis">{r.name}</span></div>
-                      <div className="recent-sub">{llmName(r.llm, llms)} · {timeAgo(r.opened)}</div>
+                      <div className="recent-sub"><LlmIcon id={r.llm} size={11} /> {llmName(r.llm, llms)} · {timeAgo(r.opened)}</div>
                     </div>
                     <button className="card-x" title={t.home.removeRecent} onClick={(e) => { e.stopPropagation(); projectsApi.removeRecent(r.path).then(reload); }}><ITrash size={14} /></button>
                   </div>

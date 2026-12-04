@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { timeAgo } from '../../shared/format';
 import { useT } from '../../shared/i18n';
 import { llmName } from '../../shared/llm';
+import { LlmIcon } from '../../shared/ui/LlmIcon';
 import type { Conversation, Llm, Manifest } from '../../shared/types';
 import { IChat, IChevron, IClose, IDots, IHistory, IPlus, IReveal, ISearch, ISidebar, ISpark, ITrash } from '../../shared/ui/Icons';
 import { revealItemInDir } from '@tauri-apps/plugin-opener';
@@ -94,7 +95,7 @@ export default function ProjectPanel(props: {
                 onBlur={(e) => { setRenaming(null); const t = e.target.value.trim(); if (t && t !== c.title) props.onUpdate(c, { title: t }); }}
                 onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') setRenaming(null); }} />
             : <span className="prow-label">{c.title || t.panel.untitled}</span>}
-          <span className="prow-desc">{subtitle(c)}</span>
+          <span className="prow-desc"><LlmIcon id={c.llm} size={11} /> {subtitle(c)}</span>
         </span>
         <button className="icon-btn sm prow-more" title={t.panel.options} onClick={(e) => { e.stopPropagation(); setMenu(menu === c.id ? null : c.id); }}><IDots /></button>
         {menu === c.id && (

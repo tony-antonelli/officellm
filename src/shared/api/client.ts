@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import type {
-  Account, AccountState, Agent, AgentDraft, AgentSession, AuthProvider, BuildState, ChangedFile, CloudProject, Conversation, FileDiff, FileRef, FileStat, InstalledSkill, Invite, Llm, LogEntry, Manifest, MarketSkill, Members, Peer, ProjectCommand, Recent, RuntimeChoices, SharePreview, SkillScope, SourceFile, SyncRole, SyncStatus, Template, TurnOptions, VersionSummary,
+  Account, AccountState, Agent, AgentDraft, AgentSession, AuthProvider, BuildState, ChangedFile, CloudProject, Conversation, FileDiff, FileRef, FileStat, InstalledSkill, Invite, Llm, LogEntry, Manifest, MarketSkill, Members, Peer, ProjectCommand, Recent, RuntimeChoices, SetupItem, SharePreview, SkillScope, SourceFile, SyncRole, SyncStatus, Template, TurnOptions, VersionSummary,
 } from '../types';
 
 export const projectsApi = {
@@ -95,4 +95,8 @@ export const skillsApi = {
   market: (query: string) => invoke<MarketSkill[]>('skills_market', { query }),
   install: (id: string, scope: SkillScope, path?: string) => invoke<InstalledSkill>('skill_install', { id, scope, path: path ?? null }),
   remove: (name: string, scope: SkillScope, path?: string) => invoke<void>('skill_remove', { name, scope, path: path ?? null }),
+};
+
+export const setupApi = {
+  prepare: (llm: string) => invoke<SetupItem[]>('setup_prepare', { llm }),
 };

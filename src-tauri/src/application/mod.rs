@@ -6,8 +6,10 @@ pub mod guide;
 pub mod history;
 pub mod projects;
 pub mod registry;
+pub mod setup;
 pub mod skills;
 pub mod sync;
+pub mod tools;
 
 #[cfg(test)]
 mod flow_tests;

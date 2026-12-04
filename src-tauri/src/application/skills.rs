@@ -95,6 +95,10 @@ impl SkillService {
         self.store.remove(&self.root(scope, project)?, name)
     }
 
+    pub fn global_dir(&self) -> PathBuf {
+        skills_dir(&self.global_home)
+    }
+
     pub fn global_context(&self) -> GlobalContext {
         let skills = self
             .store

@@ -1,4 +1,10 @@
-use tauri::AppHandle;
+use std::path::Path;
+use tauri::{AppHandle, State};
+
+use super::AppState;
+use crate::application::setup::{prepare, SetupEnv, SetupItem, SetupPaths};
+use crate::domain::catalog::LlmInfo;
+use crate::infrastructure::system::{default_projects_dir, which};
 
 use crate::error::{AppError, AppResult};
 use crate::infrastructure::menu;
@@ -9,4 +15,42 @@ pub fn set_language(app: AppHandle, lang: String) -> AppResult<()> {
     let m = menu::build(&app).map_err(|e| AppError::msg(e.to_string()))?;
     app.set_menu(m).map_err(|e| AppError::msg(e.to_string()))?;
     Ok(())
+}
+
+struct LocalEnv<'a>(&'a AppState);
+
+impl SetupEnv for LocalEnv<'_> {
+    fn llms(&self) -> Vec<LlmInfo> {
+        self.0.chats.detect()
+    }
+    fn has_bin(&self, bin: &str) -> bool {
+        which(bin).is_some()
+    }
+    fn ensure_dir(&self, dir: &Path) -> std::io::Result<bool> {
+        if dir.is_dir() {
+            return Ok(false);
+        }
+        std::fs::create_dir_all(dir)?;
+        Ok(true)
+    }
+    fn ensure_tools(&self) -> Result<bool, String> {
+        self.0.ensure_tools()
+    }
+}
+
+#[tauri::command]
+pub fn assistant_dir(s: State<'_, AppState>, llm: String) -> AppResult<String> {
+    let dir = s.data_dir.join("assistant");
+    s.projects.ensure_assistant(&dir, &llm)?;
+    Ok(dir.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+pub async fn setup_prepare(s: State<'_, AppState>, llm: String) -> AppResult<Vec<SetupItem>> {
+    let state: &AppState = &s;
+    let paths = SetupPaths {
+        projects: default_projects_dir(),
+        skills: state.skills.global_dir(),
+    };
+    Ok(prepare(&LocalEnv(state), &llm, &paths))
 }

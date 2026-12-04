@@ -1,7 +1,7 @@
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use super::agents::{AgentService, Legacy, SessionService};
 use super::guide;
@@ -13,9 +13,10 @@ use crate::domain::chat::{
     is_plain_call, permission_key, ChatEvent, FileRef, LogEntry, UsageRecord,
 };
 use crate::domain::history::Origin;
-use crate::domain::project::{Change, EntryKind};
+use crate::domain::project::{Change, EntryKind, ASSISTANT_KIND};
 use crate::error::AppResult;
 use crate::ports::{
+    ToolServer,
     EventSink, ProjectStore, RunSpec, RunWorkspace, TurnHandle, TurnRequest, TurnSink,
 };
 use crate::shared::{head, now_ms};
@@ -52,6 +53,7 @@ pub struct ChatService {
     history: Arc<HistoryService>,
     clock_label: fn() -> String,
     shared: Arc<Shared>,
+    tools: OnceLock<ToolServer>,
 }
 
 pub struct SendTurn {
@@ -82,7 +84,16 @@ impl ChatService {
             history,
             clock_label,
             shared: Default::default(),
+            tools: OnceLock::new(),
         }
+    }
+
+    pub fn attach_tools(&self, server: ToolServer) {
+        let _ = self.tools.set(server);
+    }
+
+    pub fn tools(&self) -> Option<&ToolServer> {
+        self.tools.get()
     }
 
     pub fn choices(&self, llm: &str) -> AppResult<RuntimeChoices> {
@@ -141,11 +152,14 @@ impl ChatService {
             .sessions
             .start(&mut session, runtime.id(), host.id())?;
 
+        let assistant = m.kind() == ASSISTANT_KIND;
         let src = guide::sources_with_texts(self.store.as_ref(), &dir, &m);
-        let _ = guide::write_guide(self.store.as_ref(), &self.compilers, &dir, &m, &src);
-        guide::sync_sources(self.store.clone(), self.compilers.clone(), dir.clone());
+        if !assistant {
+            let _ = guide::write_guide(self.store.as_ref(), &self.compilers, &dir, &m, &src);
+            guide::sync_sources(self.store.clone(), self.compilers.clone(), dir.clone());
+        }
         let mut text = prompt;
-        if session.is_fresh() {
+        if !assistant && session.is_fresh() {
             let purpose = if c.purpose.is_empty() {
                 DEFAULT_PURPOSE
             } else {
@@ -169,9 +183,9 @@ impl ChatService {
                 );
             }
             text = format!("{}\n\n{text}", guide::wrap_context(&body));
-        } else if let Some(note) = self
-            .store
-            .read_truth_seen(&dir, &conv)
+        } else if let Some(note) = (!assistant)
+            .then(|| self.store.read_truth_seen(&dir, &conv))
+            .flatten()
             .and_then(|before| guide::truth_changes(&before, &src))
         {
             text = format!("{}\n\n{text}", guide::wrap_context(&note));
@@ -182,14 +196,16 @@ impl ChatService {
         let said = display.get("text").and_then(|v| v.as_str()).unwrap_or("");
         let last = head(said, LAST_PREVIEW);
         let label = head(said.trim(), LABEL_LEN);
-        let _ = self.history.checkpoint(
-            &dir,
-            Checkpoint {
-                origin: Origin::BeforeAi,
-                label: &label,
-                conv: Some(&conv),
-            },
-        );
+        if !assistant {
+            let _ = self.history.checkpoint(
+                &dir,
+                Checkpoint {
+                    origin: Origin::BeforeAi,
+                    label: &label,
+                    conv: Some(&conv),
+                },
+            );
+        }
         let _ = self.record(
             &dir,
             Change::RecordActivity {
@@ -212,7 +228,11 @@ impl ChatService {
 
         let global = self.agents.skills.global_context();
         extra_dirs.extend(global.home);
-        let mut brief = agent.brief(guide::SYSTEM_NOTE);
+        let mut brief = agent.brief(if assistant {
+            guide::ASSISTANT_NOTE
+        } else {
+            guide::SYSTEM_NOTE
+        });
         if !global.brief.is_empty() {
             brief.push_str("\n\n");
             brief.push_str(&global.brief);
@@ -239,6 +259,7 @@ impl ChatService {
             system_note: brief,
             env: workspace.env(),
             options: options.clean(),
+            tools: self.tools.get().cloned(),
         };
 
         self.shared

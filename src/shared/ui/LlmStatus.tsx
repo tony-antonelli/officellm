@@ -1,3 +1,4 @@
+import { LlmIcon } from './LlmIcon';
 import { useT, type Dict } from '../i18n';
 import type { Llm } from '../types';
 import { RailButton, RailPopover } from './Frame';
@@ -29,6 +30,7 @@ export default function LlmStatus({ llms }: { llms: Llm[] }) {
           {llms.map((l) => (
             <div key={l.id} className={`llm-row ${l.available ? 'ok' : ''}`} title={l.available ? `${l.path}\n${l.version}` : l.hint}>
               <span className="llm-dot" />
+              <LlmIcon id={l.id} size={13} />
               <span className="llm-name">{l.name}</span>
               <span className="llm-ver">{version(l, t)}</span>
             </div>

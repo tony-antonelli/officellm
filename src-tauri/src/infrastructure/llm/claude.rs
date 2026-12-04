@@ -7,7 +7,7 @@ use super::{detect, file_ref_line, locate, supports_flag, Step};
 use crate::domain::catalog::{Access, LlmInfo, ModelChoice, RuntimeChoices};
 use crate::domain::chat::{ChatEvent, Usage};
 use crate::error::AppResult;
-use crate::ports::{AgentRuntime, TurnHandle, TurnRequest, TurnSink};
+use crate::ports::{AgentRuntime, TurnHandle, TurnRequest, TurnSink, TOOL_SERVER_NAME};
 use crate::shared::head;
 
 const ID: &str = "claude";
@@ -62,7 +62,15 @@ fn args(turn: &TurnRequest, partial: bool) -> Vec<String> {
     for d in &turn.extra_dirs {
         a.extend(["--add-dir".into(), d.to_string_lossy().to_string()]);
     }
-    a.extend(["--allowedTools".into(), ALLOWED_TOOLS.into()]);
+    let mut allowed = ALLOWED_TOOLS.to_string();
+    if let Some(t) = &turn.tools {
+        a.extend([
+            "--mcp-config".into(),
+            t.config.to_string_lossy().to_string(),
+        ]);
+        allowed.push_str(&format!(",mcp__{TOOL_SERVER_NAME}"));
+    }
+    a.extend(["--allowedTools".into(), allowed]);
     if let Some(m) = &turn.options.model {
         a.extend(["--model".into(), m.clone()]);
     }
@@ -389,7 +397,26 @@ mod tests {
             system_note: String::new(),
             env: vec![],
             options: Default::default(),
+            tools: None,
         }
+    }
+
+    #[test]
+    fn tool_server_is_offered() {
+        let mut t = turn("");
+        assert!(!args(&t, false).contains(&"--mcp-config".to_string()));
+        t.tools = Some(crate::ports::ToolServer {
+            url: "http://127.0.0.1:1/mcp".into(),
+            token: "k".into(),
+            config: "/d/mcp.json".into(),
+        });
+        let a = args(&t, false);
+        let at = a.iter().position(|x| x == "--mcp-config").unwrap();
+        assert_eq!(a[at + 1], "/d/mcp.json");
+        assert!(a[at + 2].starts_with("--"));
+        let allowed = &a[a.iter().position(|x| x == "--allowedTools").unwrap() + 1];
+        assert!(allowed.ends_with(",mcp__officellm"));
+        assert!(!a.iter().any(|x| x.contains("k\"") || x == "k"));
     }
 
     #[test]

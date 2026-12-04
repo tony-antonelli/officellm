@@ -1,6 +1,7 @@
 import { getVersion } from '@tauri-apps/api/app';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { signOut, useAccount } from '../../shared/account';
+import { LlmIcon } from '../../shared/ui/LlmIcon';
 import { useT, type Dict } from '../../shared/i18n';
 import { updateSettings, useSettings, type Lang } from '../../shared/settings';
 import type { Llm } from '../../shared/types';
@@ -163,7 +164,7 @@ function LlmsPage({ llms, detecting }: { llms: Llm[]; detecting: boolean }) {
           const version = l.version.match(/\d+\.\d+(\.\d+)?/)?.[0];
           const status = !l.supported ? s.soon : !l.available ? s.notInstalled : version ? `v${version}` : s.installed;
           return (
-            <Row key={l.id} icon={<ITerminal size={16} />} label={l.name} hint={l.available ? <code>{l.path}</code> : l.hint}>
+            <Row key={l.id} icon={<LlmIcon id={l.id} size={16} />} label={l.name} hint={l.available ? <code>{l.path}</code> : l.hint}>
               <span className={`st-pill ${ok ? 'ok' : ''}`}>{ok ? <ICheck size={11} /> : <IInfo size={11} />} {status}</span>
             </Row>
           );

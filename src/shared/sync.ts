@@ -27,7 +27,7 @@ export function usePeople(path: string) {
   const [people, setPeople] = useState<Peer[]>([]);
   useEffect(() => {
     let alive = true;
-    syncApi.people(path).then((p) => { if (alive) setPeople(p); }).catch(() => {});
+    syncApi.people(path).then((p) => { if (alive) setPeople(p ?? []); }).catch(() => {});
     const un = onPresence((p) => { if (p.project === path) setPeople(p.people); });
     return () => { alive = false; un(); };
   }, [path]);

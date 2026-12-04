@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 pub const DEFAULT_KIND: &str = "docs";
+pub const ASSISTANT_KIND: &str = "assistant";
 pub const DEFAULT_MAIN: &str = "main.tex";
 pub const MANIFEST_VERSION: u32 = 1;
 

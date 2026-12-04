@@ -7,7 +7,9 @@ use super::{detect, file_ref_line, Step};
 use crate::domain::catalog::{Access, LlmInfo, ModelChoice, RuntimeChoices, TurnOptions};
 use crate::domain::chat::{ChatEvent, Usage};
 use crate::error::AppResult;
-use crate::ports::{AgentRuntime, TurnHandle, TurnRequest, TurnSink};
+use crate::ports::{
+    AgentRuntime, ToolServer, TurnHandle, TurnRequest, TurnSink, TOOL_SERVER_NAME, TOOL_TOKEN_ENV,
+};
 use crate::shared::{head, now_ms};
 
 const ID: &str = "codex";
@@ -35,6 +37,20 @@ fn option_args(o: &TurnOptions) -> Vec<String> {
         a.extend(["-c".into(), format!("model_reasoning_effort=\"{e}\"")]);
     }
     a
+}
+
+pub(crate) fn tool_args(t: Option<&ToolServer>) -> Vec<String> {
+    let Some(t) = t else {
+        return vec![];
+    };
+    vec![
+        "-c".into(),
+        format!("mcp_servers.{TOOL_SERVER_NAME}.url=\"{}\"", t.url),
+        "-c".into(),
+        format!("mcp_servers.{TOOL_SERVER_NAME}.bearer_token_env_var=\"{TOOL_TOKEN_ENV}\""),
+        "-c".into(),
+        format!("mcp_servers.{TOOL_SERVER_NAME}.default_tools_approval_mode=\"approve\""),
+    ]
 }
 
 fn parse_models(raw: &str) -> Vec<ModelChoice> {
@@ -122,6 +138,11 @@ impl AgentRuntime for Codex {
         }
         args.extend(["--json", "--skip-git-repo-check"].map(String::from));
         args.extend(option_args(&turn.options));
+        args.extend(tool_args(turn.tools.as_ref()));
+        let mut env = turn.env.clone();
+        if let Some(t) = &turn.tools {
+            env.push((TOOL_TOKEN_ENV.into(), t.token.clone()));
+        }
         let mut refs = vec![];
         for f in &turn.files {
             if f.is_image() {
@@ -137,7 +158,7 @@ impl AgentRuntime for Codex {
             format!("{}\n\n{}", refs.join("\n"), turn.text)
         };
 
-        let proc = spawn(&bin, &args, &turn.dir, &turn.env)?;
+        let proc = spawn(&bin, &args, &turn.dir, &env)?;
         proc.send(&body, true)?;
         let mut parser = Parser::new(&format!("codex-{}", now_ms()));
         Ok(proc.run(sink, None, move |v, _| parser.line(v)))
@@ -268,6 +289,20 @@ fn as_tool(kind: &str, it: &Value) -> Option<(&'static str, Value)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tool_server_goes_in_config_without_the_token() {
+        assert!(tool_args(None).is_empty());
+        let t = ToolServer {
+            url: "http://127.0.0.1:9/mcp".into(),
+            token: "secret".into(),
+            config: "/x".into(),
+        };
+        let a = tool_args(Some(&t));
+        assert_eq!(a[1], "mcp_servers.officellm.url=\"http://127.0.0.1:9/mcp\"");
+        assert_eq!(a[3], "mcp_servers.officellm.bearer_token_env_var=\"OFFICELLM_MCP_TOKEN\"");
+        assert!(!a.iter().any(|x| x.contains("secret")));
+    }
 
     #[test]
     fn options_map_to_codex_flags() {

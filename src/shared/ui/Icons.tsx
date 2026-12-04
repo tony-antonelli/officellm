@@ -65,3 +65,6 @@ export const ICode = (p: P) => <svg {...base(p)}><path d="M5.5 4.5 2 8l3.5 3.5M1
 export const IForward = (p: P) => <svg {...base(p)}><path d="M6.5 3.5 11 8l-4.5 4.5" /></svg>;
 export const IPlay = (p: P) => <svg {...base(p)}><path d="M5 3.2v9.6a.5.5 0 0 0 .76.43l7.6-4.8a.5.5 0 0 0 0-.86l-7.6-4.8A.5.5 0 0 0 5 3.2Z" /></svg>;
 export const IPointer = (p: P) => <svg {...base(p)}><path d="M3.5 2.5 12.5 7l-3.8 1.2L7 12.2 3.5 2.5Z" /><path d="m8.7 8.2 3.3 3.3" /></svg>;
+export const IBolt = (p: P) => <svg {...base(p)}><path d="M8.8 1.8 3.5 9h4l-.8 5.2L12.5 7h-4Z" /></svg>;
+export const IShield = (p: P) => <svg {...base(p)}><path d="M8 1.8 13 4v4c0 3-2.2 5.2-5 6.2C5.2 13.2 3 11 3 8V4Z" /></svg>;
+export const IBrain = (p: P) => <svg {...base(p)}><path d="M6 2.5a2 2 0 0 0-2 2 2 2 0 0 0-1.5 3.3A2.2 2.2 0 0 0 4 11.5a2 2 0 0 0 2 2h.5a1.5 1.5 0 0 0 1.5-1.5V4A1.5 1.5 0 0 0 6.5 2.5ZM10 2.5a2 2 0 0 1 2 2 2 2 0 0 1 1.5 3.3 2.2 2.2 0 0 1-1.5 3.7 2 2 0 0 1-2 2h-.5A1.5 1.5 0 0 1 8 12V4a1.5 1.5 0 0 1 1.5-1.5Z" /></svg>;

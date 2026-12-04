@@ -31,6 +31,8 @@ use application::history::HistoryService;
 use application::projects::ProjectService;
 use application::registry::{Compilers, Hosts};
 use application::skills::SkillService;
+use application::tools::AppTools;
+use infrastructure::app_ui::TauriUi;
 use commands::AppState;
 use infrastructure::catalog::{BundledCatalog, JsonRecentStore};
 use infrastructure::cloud_api::HttpCloud;
@@ -42,7 +44,7 @@ use infrastructure::loopback::LoopbackListener;
 use infrastructure::opener::BrowserOpener;
 use infrastructure::run_host::LocalRunHost;
 use infrastructure::slides::SlidesCompiler;
-use infrastructure::system::{fix_path_env, local_time_label};
+use infrastructure::system::{default_projects_dir, fix_path_env, local_time_label};
 use infrastructure::tauri_events::TauriEvents;
 use infrastructure::tectonic::TectonicCompiler;
 use infrastructure::watcher::NotifyWatcher;
@@ -88,12 +90,12 @@ fn compose(app: &tauri::AppHandle) -> AppState {
         Arc::new(LoopbackListener),
         Arc::new(BrowserOpener::new(app.clone())),
     ));
-    let projects = ProjectService::new(
+    let projects = Arc::new(ProjectService::new(
         store.clone(),
         Arc::new(JsonRecentStore::new(data_dir.join("recent.json"))),
         Arc::new(BundledCatalog::new(bundled_root(app))),
         compilers.clone(),
-    );
+    ));
     let history = Arc::new(HistoryService::new(
         store.clone(),
         Arc::new(FsHistoryStore),
@@ -132,8 +134,17 @@ fn compose(app: &tauri::AppHandle) -> AppState {
         Arc::new(move |dir: &std::path::Path| busy_src.running_in(dir)),
         Arc::new(NotifyWatcher),
     );
+    let detect_src = chats.clone();
+    let tools = Arc::new(AppTools {
+        projects: projects.clone(),
+        skills: skills.clone(),
+        ui: Arc::new(TauriUi::new(app.clone())),
+        llms: Arc::new(move || detect_src.detect()),
+        projects_dir: default_projects_dir(),
+        assistant_dir: data_dir.join("assistant"),
+    });
     AppState {
-        projects: Arc::new(projects),
+        projects,
         builds,
         chats,
         history,
@@ -142,6 +153,8 @@ fn compose(app: &tauri::AppHandle) -> AppState {
         sessions,
         skills,
         sync,
+        tools,
+        data_dir,
     }
 }
 
@@ -169,6 +182,9 @@ pub fn run() {
         .on_menu_event(infrastructure::menu::forward)
         .setup(|app| {
             let state = compose(app.handle());
+            if let Err(e) = state.ensure_tools() {
+                eprintln!("officellm mcp: {e}");
+            }
             app.manage(state);
             let handle = app.handle().clone();
             app.deep_link().on_open_url(move |_| focus_main(&handle));
@@ -219,6 +235,8 @@ pub fn run() {
             commands::history::history_restore,
             commands::history::history_open_pdf,
             commands::settings::set_language,
+            commands::settings::setup_prepare,
+            commands::settings::assistant_dir,
             commands::account::account_state,
             commands::account::account_finish_onboarding,
             commands::account::account_login,

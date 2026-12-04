@@ -5,7 +5,9 @@ use std::sync::Arc;
 use super::guide;
 use super::registry::Compilers;
 use crate::domain::catalog::{resolve_path_input, FileStat, Recent, SourceFile, Template};
-use crate::domain::project::{Change, Conversation, Manifest, Resource, ResourceKind, Truth};
+use crate::domain::project::{
+    Change, Conversation, Manifest, Resource, ResourceKind, Truth, ASSISTANT_KIND,
+};
 use crate::error::{AppError, AppResult};
 use crate::ports::{ProjectStore, RecentStore, TemplateCatalog};
 use crate::shared::{new_id, now_ms, safe_name};
@@ -152,6 +154,29 @@ impl ProjectService {
         self.refresh_guide(&dir, &m)?;
         self.touch_recent(&dir, &m);
         Ok((dir, m))
+    }
+
+    pub fn manifest(&self, dir: &Path) -> AppResult<Manifest> {
+        self.store.load(dir)
+    }
+
+    pub fn ensure_assistant(&self, dir: &Path, llm: &str) -> AppResult<Manifest> {
+        if let Ok(m) = self.store.load(dir) {
+            return Ok(m);
+        }
+        self.store.create_dir(dir)?;
+        self.store.ensure_layout(dir)?;
+        let m = Manifest::new(
+            "OfficeLLM".into(),
+            ASSISTANT_KIND.into(),
+            llm.into(),
+            String::new(),
+            String::new(),
+            new_id(),
+            now_ms(),
+        );
+        self.store.save(dir, &m)?;
+        Ok(m)
     }
 
     pub fn open(&self, dir: &Path) -> AppResult<Manifest> {

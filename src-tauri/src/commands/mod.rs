@@ -8,6 +8,7 @@ pub mod settings;
 pub mod skills;
 pub mod sync;
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::application::account::AccountService;
@@ -18,6 +19,8 @@ use crate::application::history::HistoryService;
 use crate::application::projects::ProjectService;
 use crate::application::skills::SkillService;
 use crate::application::sync::SyncService;
+use crate::application::tools::AppTools;
+use crate::infrastructure::mcp_http;
 
 pub struct AppState {
     pub projects: Arc<ProjectService>,
@@ -29,4 +32,17 @@ pub struct AppState {
     pub sessions: Arc<SessionService>,
     pub skills: Arc<SkillService>,
     pub sync: Arc<SyncService>,
+    pub tools: Arc<AppTools>,
+    pub data_dir: PathBuf,
+}
+
+impl AppState {
+    pub fn ensure_tools(&self) -> Result<bool, String> {
+        if self.chats.tools().is_some() {
+            return Ok(false);
+        }
+        let server = mcp_http::start(self.tools.clone(), &self.data_dir).map_err(|e| e.to_string())?;
+        self.chats.attach_tools(server);
+        Ok(true)
+    }
 }

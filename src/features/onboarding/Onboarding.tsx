@@ -1,12 +1,17 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { openUrl } from '@tauri-apps/plugin-opener';
 import appMark from '../../assets/app-mark.svg';
 import { finishOnboarding, useAccount } from '../../shared/account';
+import { LlmIcon } from '../../shared/ui/LlmIcon';
 import { useT, type Dict } from '../../shared/i18n';
 import { usableLlms } from '../../shared/llm';
 import { updateSettings, useSettings, type Lang } from '../../shared/settings';
 import type { Llm } from '../../shared/types';
+import { setupApi } from '../../shared/api/client';
+import type { SetupItem } from '../../shared/types';
 import {
-  IArrowLeft, IArrowRight, ICheck, IDoc, IFolder, IGlobe, IInfo, ISkill, ISpark, ITerminal, ITruth,
+  IArrowLeft, IArrowRight, ICheck, ICopy, IDoc, IDots, IDownload, IFiles, IGlobe, IInfo, IPen, IRefresh, ISkill, ISlides,
+  ISpark, ITerminal, ITruth,
 } from '../../shared/ui/Icons';
 import { AccountCard, SignInButtons } from '../account/AccountPanel';
 
@@ -17,12 +22,23 @@ const LANGS: { id: Lang; name: string; sub: string }[] = [
   { id: 'en', name: 'English', sub: 'Tiếng Anh' },
 ];
 
-const STEPS = ['llm', 'account', 'ready'] as const;
+const STEPS = ['llm', 'use', 'account', 'prepare'] as const;
 type SetupStep = (typeof STEPS)[number];
 type Step = 'welcome' | SetupStep;
 
 const stepLabel = (o: Dict['onboarding'], s: SetupStep) =>
-  s === 'llm' ? o.stepLlm : s === 'account' ? o.stepAccount : o.stepReady;
+  s === 'llm' ? o.stepLlm : s === 'use' ? o.stepUse : s === 'account' ? o.stepAccount : o.stepPrepare;
+
+const INSTALL: Record<string, { cmd: string; url: string }> = {
+  claude: { cmd: 'npm install -g @anthropic-ai/claude-code', url: 'https://docs.anthropic.com/en/docs/claude-code/setup' },
+  codex: { cmd: 'npm install -g @openai/codex', url: 'https://github.com/openai/codex' },
+};
+
+const USES = ['thesis', 'report', 'paper', 'slides', 'study', 'other'] as const;
+const USE_ICON: Record<(typeof USES)[number], ReactNode> = {
+  thesis: <IDoc size={16} />, report: <IFiles size={16} />, paper: <ITruth size={16} />,
+  slides: <ISlides size={16} />, study: <IPen size={16} />, other: <IDots size={16} />,
+};
 
 function llmLine(l: Llm, t: Dict) {
   if (!l.supported) return t.llm.soon;
@@ -136,22 +152,211 @@ function Heading({ title, description }: { title: ReactNode; description?: React
   );
 }
 
-export default function Onboarding({ llms, detecting, onFinish }: {
-  llms: Llm[]; detecting: boolean; onFinish: (intent: OnboardingIntent) => void;
+function CopyLine({ text }: { text: string }) {
+  const o = useT().onboarding;
+  const [done, setDone] = useState(false);
+  return (
+    <div className="ob-cmd">
+      <code>{text}</code>
+      <button className="ob-icon-btn light" title={done ? o.copied : o.copy} onClick={() => { navigator.clipboard.writeText(text); setDone(true); }}>
+        {done ? <ICheck size={13} /> : <ICopy size={13} />}
+      </button>
+    </div>
+  );
+}
+
+function ProviderStep({ llms, detecting, picked, setPicked, onRedetect, onNext }: {
+  llms: Llm[]; detecting: boolean; picked: string; setPicked: (id: string) => void;
+  onRedetect: () => void; onNext: () => void;
+}) {
+  const t = useT();
+  const o = t.onboarding;
+  const [open, setOpen] = useState<string | null>(null);
+  const ready = usableLlms(llms);
+  return (
+    <>
+      <Heading title={o.llmTitle} description={o.llmSub} />
+      <div className="ob-options" role="radiogroup" aria-label={o.llmTitle}>
+        {detecting && llms.length === 0 && (
+          <div className="ob-option static">
+            <span className="ob-option-ic"><span className="spinner sm" /></span>
+            <span className="ob-option-main"><span className="ob-option-title">{t.llm.detecting}</span></span>
+          </div>
+        )}
+        {llms.map((l) => {
+          const ok = l.available && l.supported;
+          const guide = INSTALL[l.id];
+          if (ok) {
+            return (
+              <button key={l.id} role="radio" aria-checked={picked === l.id} className={`ob-option ${picked === l.id ? 'on' : ''}`} title={l.path} onClick={() => setPicked(l.id)}>
+                <span className="ob-option-ic"><LlmIcon id={l.id} size={18} /></span>
+                <span className="ob-option-main">
+                  <span className="ob-option-title">{l.name}</span>
+                  <span className="ob-option-sub">{llmLine(l, t)} · {o.installedHere}</span>
+                </span>
+                <RadioMark on={picked === l.id} />
+              </button>
+            );
+          }
+          return (
+            <div key={l.id} className={`ob-option static col ${l.supported ? '' : 'off'}`}>
+              <div className="ob-option-row">
+                <span className="ob-option-ic"><LlmIcon id={l.id} size={18} /></span>
+                <span className="ob-option-main">
+                  <span className="ob-option-title">{l.name}</span>
+                  <span className="ob-option-sub">{l.supported ? o.notInstalled : t.llm.soon}</span>
+                </span>
+                {l.supported && guide && (
+                  <button className="btn sm" onClick={() => setOpen(open === l.id ? null : l.id)}>
+                    <IDownload size={13} /> {o.install}
+                  </button>
+                )}
+              </div>
+              {open === l.id && guide && (
+                <div className="ob-install">
+                  <ol>
+                    <li>{o.installStep1}<CopyLine text={guide.cmd} /></li>
+                    <li>{o.installStep2(l.id).split('`').map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part))}</li>
+                    <li>{o.installStep3}</li>
+                  </ol>
+                  <div className="ob-install-actions">
+                    <button className="btn sm" disabled={detecting} onClick={onRedetect}>
+                      {detecting ? <span className="spinner sm" /> : <IRefresh size={13} />} {o.recheck}
+                    </button>
+                    <button className="btn sm ghost" onClick={() => openUrl(guide.url)}>{o.guide} <IArrowRight size={12} /></button>
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {!detecting && !ready.length && <p className="ob-note"><IInfo size={12} /> {o.llmNone}</p>}
+      <div className="ob-foot">
+        <button className={`btn lg ${picked ? 'primary' : ''}`} onClick={onNext}>
+          {picked ? o.next : o.skip} {picked && <IArrowRight size={14} />}
+        </button>
+      </div>
+    </>
+  );
+}
+
+function UseStep({ onNext }: { onNext: () => void }) {
+  const o = useT().onboarding;
+  const s = useSettings();
+  const [picked, setPicked] = useState<Set<string>>(new Set(s.useCases ?? []));
+  const [other, setOther] = useState(s.useOther ?? '');
+  const toggle = (id: string) => setPicked((x) => { const n = new Set(x); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const save = () => {
+    updateSettings({ useCases: [...picked], useOther: picked.has('other') ? other.trim() : '' });
+    onNext();
+  };
+  return (
+    <>
+      <Heading title={o.useTitle} description={o.useSub} />
+      <div className="ob-grid">
+        {USES.map((u) => (
+          <button key={u} role="checkbox" aria-checked={picked.has(u)} className={`ob-tile ${picked.has(u) ? 'on' : ''}`} onClick={() => toggle(u)}>
+            <span className="ob-tile-ic">{USE_ICON[u]}</span>
+            <span className="ob-tile-label">{o.uses[u]}</span>
+            <span className="ob-tile-check">{picked.has(u) && <ICheck size={11} />}</span>
+          </button>
+        ))}
+      </div>
+      {picked.has('other') && (
+        <input className="ob-input" autoFocus placeholder={o.usePlaceholder} value={other} onChange={(e) => setOther(e.target.value)} />
+      )}
+      <div className="ob-foot">
+        <button className={`btn lg ${picked.size ? 'primary' : ''}`} onClick={save}>
+          {picked.size ? o.next : o.skip} {picked.size > 0 && <IArrowRight size={14} />}
+        </button>
+      </div>
+    </>
+  );
+}
+
+const SHOW_EVERY = 420;
+
+function PrepareStep({ llm, onBack, onDone, finishing }: { llm: string; onBack: () => void; onDone: () => void; finishing: boolean }) {
+  const o = useT().onboarding;
+  const [items, setItems] = useState<SetupItem[] | null>(null);
+  const [shown, setShown] = useState(0);
+  const [error, setError] = useState('');
+  const run = () => {
+    setItems(null); setShown(0); setError('');
+    setupApi.prepare(llm).then(setItems).catch((e) => setError(String(e)));
+  };
+  useEffect(run, [llm]);
+  useEffect(() => {
+    if (!items || shown >= items.length) return;
+    const id = setTimeout(() => setShown((n) => n + 1), SHOW_EVERY);
+    return () => clearTimeout(id);
+  }, [items, shown]);
+  const done = !!items && shown >= items.length;
+  const missing = done ? items!.filter((i) => i.status === 'missing') : [];
+  const rows = items ?? [];
+  return (
+    <>
+      <Heading
+        title={done ? (missing.length ? o.prepareWarn : o.prepareDone) : o.preparing}
+        description={done ? (missing.length ? o.prepareWarnSub : o.prepareDoneSub) : o.preparingSub}
+      />
+      <div className="ob-checks">
+        {(items ? rows : Object.keys(o.checks).map((id) => ({ id, status: 'ok', detail: '' } as SetupItem))).map((it, i) => {
+          const state = !items || i > shown ? 'wait' : i === shown ? 'run' : it.status;
+          return (
+            <div key={it.id} className={`ob-check ${state}`}>
+              <span className="ob-check-dot">
+                {state === 'run' && <span className="spinner sm" />}
+                {(state === 'ok' || state === 'fixed') && <ICheck size={11} />}
+                {state === 'missing' && <IInfo size={11} />}
+              </span>
+              <span className="ob-option-main">
+                <span className="ob-check-title">{o.checks[it.id as keyof typeof o.checks] ?? it.id}</span>
+                {state !== 'wait' && state !== 'run' && (
+                  <span className="ob-option-sub">
+                    {state === 'fixed' ? o.fixed(it.detail) : state === 'missing' ? o.missingHint[it.id as keyof typeof o.missingHint] ?? '' : it.detail}
+                  </span>
+                )}
+                {state === 'missing' && it.id === 'latex' && <CopyLine text="brew install tectonic" />}
+              </span>
+              {state === 'missing' && it.id === 'llm' && <button className="btn sm" onClick={onBack}>{o.pickAgain}</button>}
+            </div>
+          );
+        })}
+      </div>
+      {error && <p className="ob-note"><IInfo size={12} /> {error}</p>}
+      <div className="ob-foot">
+        <button className="btn primary lg" disabled={!done || finishing} onClick={onDone}>{o.enter} <IArrowRight size={14} /></button>
+        {done && missing.length > 0 && <button className="btn lg" onClick={run}><IRefresh size={13} /> {o.recheck}</button>}
+      </div>
+    </>
+  );
+}
+
+export default function Onboarding({ llms, detecting, onRedetect, onFinish }: {
+  llms: Llm[]; detecting: boolean; onRedetect: () => void; onFinish: (intent: OnboardingIntent) => void;
 }) {
   const t = useT();
   const o = t.onboarding;
   const { account, signingIn } = useAccount();
+  const settings = useSettings();
   const [step, setStep] = useState<Step>('welcome');
   const [finishing, setFinishing] = useState(false);
   const ready = usableLlms(llms);
+  const [picked, setPicked] = useState('');
+  useEffect(() => {
+    if (picked && ready.some((l) => l.id === picked)) return;
+    const saved = ready.find((l) => l.id === settings.llm);
+    setPicked((saved ?? ready[0])?.id ?? '');
+  }, [llms]);
   const busy = !!signingIn || finishing;
 
-  const finish = async (intent: OnboardingIntent) => {
+  const finish = async () => {
     setFinishing(true);
     try {
       await finishOnboarding();
-      onFinish(intent);
+      onFinish(null);
     } finally {
       setFinishing(false);
     }
@@ -179,39 +384,13 @@ export default function Onboarding({ llms, detecting, onFinish }: {
 
             <div className="ob-step" key={step}>
               {step === 'llm' && (
-                <>
-                  <Heading title={o.llmTitle} description={o.llmSub} />
-                  <div className="ob-options">
-                    {detecting && llms.length === 0 && (
-                      <div className="ob-option static">
-                        <span className="ob-option-ic"><span className="spinner sm" /></span>
-                        <span className="ob-option-main"><span className="ob-option-title">{t.llm.detecting}</span></span>
-                      </div>
-                    )}
-                    {llms.map((l) => {
-                      const ok = l.available && l.supported;
-                      return (
-                        <div key={l.id} className={`ob-option static ${ok ? '' : 'off'}`} title={l.available ? l.path : l.hint}>
-                          <span className="ob-option-ic"><ITerminal size={16} /></span>
-                          <span className="ob-option-main">
-                            <span className="ob-option-title">{l.name}</span>
-                            <span className="ob-option-sub">{l.available ? l.path : l.hint || llmLine(l, t)}</span>
-                          </span>
-                          <span className={`st-pill ${ok ? 'ok' : ''}`}>{ok ? <ICheck size={11} /> : <IInfo size={11} />} {llmLine(l, t)}</span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                  {!detecting && (
-                    <p className={`ob-note ${ready.length ? 'ok' : ''}`}>
-                      {ready.length ? <ICheck size={12} /> : <IInfo size={12} />} {ready.length ? o.llmReady(ready.length) : o.llmNone}
-                    </p>
-                  )}
-                  <div className="ob-foot">
-                    <button className="btn primary lg" onClick={next}>{o.next} <IArrowRight size={14} /></button>
-                  </div>
-                </>
+                <ProviderStep
+                  llms={llms} detecting={detecting} picked={picked} setPicked={setPicked} onRedetect={onRedetect}
+                  onNext={() => { if (picked) updateSettings({ llm: picked }); next(); }}
+                />
               )}
+
+              {step === 'use' && <UseStep onNext={next} />}
 
               {step === 'account' && (
                 <>
@@ -228,32 +407,7 @@ export default function Onboarding({ llms, detecting, onFinish }: {
                 </>
               )}
 
-              {step === 'ready' && (
-                <>
-                  <Heading title={o.readyTitle(firstName)} description={o.readySub} />
-                  <div className="ob-options">
-                    <button className="ob-option" disabled={finishing} onClick={() => finish('new')}>
-                      <span className="ob-option-ic blue"><IDoc size={16} /></span>
-                      <span className="ob-option-main">
-                        <span className="ob-option-title">{o.newDocs}</span>
-                        <span className="ob-option-sub">{o.newDocsSub}</span>
-                      </span>
-                      <IArrowRight size={14} />
-                    </button>
-                    <button className="ob-option" disabled={finishing} onClick={() => finish('open')}>
-                      <span className="ob-option-ic green"><IFolder size={16} /></span>
-                      <span className="ob-option-main">
-                        <span className="ob-option-title">{o.openFolder}</span>
-                        <span className="ob-option-sub">{o.openFolderSub}</span>
-                      </span>
-                      <IArrowRight size={14} />
-                    </button>
-                  </div>
-                  <div className="ob-foot">
-                    <button className="btn lg" disabled={finishing} onClick={() => finish(null)}>{o.later}</button>
-                  </div>
-                </>
-              )}
+              {step === 'prepare' && <PrepareStep llm={picked} onBack={() => setStep('llm')} onDone={finish} finishing={finishing} />}
             </div>
           </div>
         </main>
