@@ -9,8 +9,9 @@ use super::history::{Checkpoint, HistoryService};
 use crate::domain::history::{as_text, FileMap, Origin};
 use crate::domain::project::{Manifest, Resource, Truth};
 use crate::domain::sync::{
-    forked_name, has_markers, ExternalItem, ExternalSource, SharePreview, SHARED_DIR, SHARE_LIMIT, merge_meta, merge_text, plan_path, CloudProject, CloudVersion,
-    Invite, Members, PathPlan, Role, SyncMeta, SyncPhase, SyncState, SyncStatus,
+    forked_name, has_markers, merge_meta, merge_text, plan_path, CloudProject, CloudVersion,
+    ExternalItem, ExternalSource, Invite, Members, PathPlan, Role, SharePreview, SyncMeta,
+    SyncPhase, SyncState, SyncStatus, SHARED_DIR, SHARE_LIMIT,
 };
 use crate::error::{AppError, AppResult};
 use crate::ports::{CloudFail, EventSink, HistoryStore, ProjectCloud, ProjectStore};
@@ -90,8 +91,7 @@ fn inside(dir: &Path, path: &str) -> Option<String> {
 fn safe_rel(path: &str) -> bool {
     let p = Path::new(path);
     !p.is_absolute()
-        && p
-            .components()
+        && p.components()
             .all(|c| matches!(c, std::path::Component::Normal(_)))
 }
 
@@ -312,7 +312,14 @@ impl SyncService {
             .resources
             .iter()
             .filter(|r| inside(dir, &r.path).is_none())
-            .map(|r| item(&r.id, ExternalSource::Resource, &r.path, self.store.entry_kind(Path::new(&r.path))));
+            .map(|r| {
+                item(
+                    &r.id,
+                    ExternalSource::Resource,
+                    &r.path,
+                    self.store.entry_kind(Path::new(&r.path)),
+                )
+            });
         truth.chain(res).collect()
     }
 
@@ -356,7 +363,10 @@ impl SyncService {
             let target = if src.is_file() {
                 dest.clone()
             } else {
-                dest.join(f.strip_prefix(src).map_err(|e| AppError::msg(e.to_string()))?)
+                dest.join(
+                    f.strip_prefix(src)
+                        .map_err(|e| AppError::msg(e.to_string()))?,
+                )
             };
             if let Some(parent) = target.parent() {
                 std::fs::create_dir_all(parent)?;

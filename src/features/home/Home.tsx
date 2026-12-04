@@ -49,11 +49,13 @@ export default function Home({ llms, onOpen, intent, onIntentDone }: {
   useEffect(() => { if (visible) reload(); }, [visible]);
   useEffect(() => {
     if (!visible || !account) { setCloud(null); return; }
-    syncApi.cloud().then(setCloud).catch(() => setCloud(null));
+    syncApi.cloud().then((all) => setCloud(all.filter((p) => p.role !== 'owner'))).catch(() => setCloud(null));
   }, [visible, account?.id]);
   const download = async (key: string, f: (parent: string) => Promise<string>) => {
+    const parent = await open({ directory: true, title: t.sync.pickFolder, defaultPath: await projectsApi.defaultParentDir() });
+    if (!parent || Array.isArray(parent)) return;
     setFetching(key); setError('');
-    try { onOpen(await f(await projectsApi.defaultParentDir())); } catch (e) { setError(String(e)); } finally { setFetching(''); }
+    try { onOpen(await f(parent)); } catch (e) { setError(String(e)); } finally { setFetching(''); }
   };
 
   const shown = useMemo(() => recent.filter((r) => !q || r.name.toLowerCase().includes(q.toLowerCase()) || r.path.toLowerCase().includes(q.toLowerCase())), [recent, q]);
@@ -117,14 +119,14 @@ export default function Home({ llms, onOpen, intent, onIntentDone }: {
           {account && (
             <section>
               <div className="section-head">
-                <h2>{t.sync.homeTitle}</h2>
+                <h2>{t.sync.sharedTitle}</h2>
                 <form className="search join" onSubmit={(e) => { e.preventDefault(); if (code.trim()) download('code', (p) => syncApi.accept(code.trim(), p)).then(() => setCode('')); }}>
                   <ICloud />
                   <input placeholder={t.sync.joinPlaceholder} value={code} onChange={(e) => setCode(e.target.value)} />
                   <button className="btn sm" disabled={!code.trim() || !!fetching}>{fetching === 'code' ? t.sync.downloading : t.sync.join}</button>
                 </form>
               </div>
-              {cloud && cloud.length === 0 && <div className="hint">{t.sync.homeEmpty}</div>}
+              {cloud && cloud.length === 0 && <div className="hint">{t.sync.sharedEmpty}</div>}
               {cloud && cloud.length > 0 && (
                 <div className="cloud-list">
                   {cloud.map((c) => (

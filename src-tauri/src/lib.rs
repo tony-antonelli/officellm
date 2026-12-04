@@ -225,6 +225,8 @@ pub fn run() {
             commands::account::account_logout,
             commands::sync::sync_status,
             commands::sync::sync_link,
+            commands::sync::sync_preview,
+            commands::sync::sync_share,
             commands::sync::sync_unlink,
             commands::sync::sync_now,
             commands::sync::sync_watch,

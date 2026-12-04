@@ -1065,3 +1065,20 @@ button.rail-tile:hover, .rail-tile[aria-expanded="true"] { box-shadow: 0 0 0 3px
 .cloud-row:last-child { border-bottom: 0; }
 .cloud-name { font-weight: 550; flex: 1; min-width: 0; }
 .cloud-row .muted { font-size: 12.5px; white-space: nowrap; }
+.share-plan { display: flex; flex-direction: column; align-items: stretch; gap: 10px; margin-bottom: 14px; font-size: 13px; }
+.share-plan > .btn { align-self: flex-start; }
+.share-intro { margin: 0; color: var(--text-2); line-height: 1.5; }
+.share-own { display: flex; align-items: center; gap: 6px; color: var(--text-2); }
+.share-plan .field { margin-bottom: 0; }
+.share-item { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-bottom: 1px solid var(--line-2); background: var(--card); cursor: pointer; }
+.share-item:last-child { border-bottom: 0; }
+.share-item.gone { opacity: .55; cursor: default; }
+.share-item svg { color: var(--muted); flex-shrink: 0; }
+.share-name { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.share-path { font-size: 11.5px; }
+.share-size { font-size: 12px; white-space: nowrap; }
+.share-total { display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--text-2); }
+.share-bar { flex: 1; height: 6px; border-radius: 3px; background: var(--bg-3); overflow: hidden; }
+.share-bar i { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
+.share-total.over { color: var(--err); }
+.share-total.over .share-bar i { background: var(--err); }

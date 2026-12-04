@@ -8,6 +8,7 @@ use crate::error::{AppError, AppResult};
 use crate::ports::{Capture, HistoryStore};
 
 const ROOT: &str = ".officellm/history";
+#[cfg(test)]
 const MANIFEST: &str = "officellm.json";
 
 #[derive(Default)]

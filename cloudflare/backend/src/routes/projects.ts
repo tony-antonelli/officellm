@@ -15,6 +15,8 @@ const MAX_META_JSON = 256 * 1024;
 const MAX_QUERY_HASHES = 1000;
 const LIST_LIMIT = 1000;
 const HASH = /^[0-9a-f]{64}$/;
+const MAX_PROJECT_BYTES = 25 * 1024 * 1024;
+const GZIP = 'gzip';
 
 type ProjectRow = { id: string; owner_id: string; name: string; kind: string; head: string | null; created_at: number; updated_at: number };
 type VersionRow = { id: string; parent: string | null; author_id: string | null; author_name: string | null; message: string; meta: string; files: string; file_count: number; created_at: number };
@@ -146,6 +148,33 @@ projects.delete('/:id', async (c) => {
   return c.body(null, 204);
 });
 
+async function gunzip(bytes: ArrayBuffer, limit: number): Promise<ArrayBuffer | null> {
+  try {
+    const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip')).getReader();
+    const parts: Uint8Array[] = [];
+    let total = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > limit) {
+        await reader.cancel();
+        return null;
+      }
+      parts.push(value);
+    }
+    const out = new Uint8Array(total);
+    let at = 0;
+    for (const p of parts) {
+      out.set(p, at);
+      at += p.byteLength;
+    }
+    return out.buffer;
+  } catch {
+    return null;
+  }
+}
+
 projects.post('/:id/blobs/missing', async (c) => {
   const a = await access(c, 'editor');
   if (a instanceof Response) return a;
@@ -172,11 +201,18 @@ projects.put('/:id/blobs/:hash', async (c) => {
   if (Number.isFinite(length) && length > maxUpload(c.env)) return c.json({ error: 'too_large' }, 413);
   const bytes = await c.req.arrayBuffer();
   if (bytes.byteLength > maxUpload(c.env)) return c.json({ error: 'too_large' }, 413);
-  if ((await sha256HexBytes(bytes)) !== hash) return c.json({ error: 'hash_mismatch' }, 400);
-  await c.env.BUCKET.put(blobKey(a.project.id, hash), bytes, { httpMetadata: { contentType: 'application/octet-stream' } });
+  const encoding = c.req.header('x-blob-encoding');
+  if (encoding && encoding !== GZIP) return c.json({ error: 'invalid_encoding' }, 400);
+  const raw = encoding === GZIP ? await gunzip(bytes, maxUpload(c.env)) : bytes;
+  if (!raw) return c.json({ error: 'invalid_body' }, 400);
+  if ((await sha256HexBytes(raw)) !== hash) return c.json({ error: 'hash_mismatch' }, 400);
+  await c.env.BUCKET.put(blobKey(a.project.id, hash), bytes, {
+    httpMetadata: { contentType: 'application/octet-stream' },
+    customMetadata: encoding === GZIP ? { encoding: GZIP } : {},
+  });
   await c.env.DB.prepare('INSERT INTO project_blobs (project_id, sha256, size, created_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING')
-    .bind(a.project.id, hash, bytes.byteLength, Date.now()).run();
-  return c.json({ hash, size: bytes.byteLength }, 201);
+    .bind(a.project.id, hash, raw.byteLength, Date.now()).run();
+  return c.json({ hash, size: raw.byteLength, stored: bytes.byteLength }, 201);
 });
 
 projects.get('/:id/blobs/:hash', async (c) => {
@@ -186,9 +222,13 @@ projects.get('/:id/blobs/:hash', async (c) => {
   if (!HASH.test(hash)) return c.json({ error: 'invalid_hash' }, 400);
   const obj = await c.env.BUCKET.get(blobKey(a.project.id, hash));
   if (!obj) return c.json({ error: 'not_found' }, 404);
-  return new Response(obj.body, {
-    headers: { 'content-type': 'application/octet-stream', 'content-length': String(obj.size), 'cache-control': 'private, max-age=31536000, immutable' },
-  });
+  const headers: Record<string, string> = {
+    'content-type': 'application/octet-stream',
+    'content-length': String(obj.size),
+    'cache-control': 'private, max-age=31536000, immutable',
+  };
+  if (obj.customMetadata?.encoding === GZIP) headers['x-blob-encoding'] = GZIP;
+  return new Response(obj.body, { headers });
 });
 
 projects.get('/:id/head', async (c) => {
@@ -234,12 +274,16 @@ projects.post('/:id/versions', async (c) => {
 
   if (parent !== a.project.head) return c.json({ error: 'conflict', head: a.project.head }, 409);
   const needed = [...new Set(entries.map(([, h]) => h as string))];
+  const sizes = new Map<string, number>();
   for (let i = 0; i < needed.length; i += 90) {
     const part = needed.slice(i, i + 90);
-    const row = await c.env.DB.prepare(`SELECT COUNT(*) AS n FROM project_blobs WHERE project_id = ? AND sha256 IN (${part.map(() => '?').join(',')})`)
-      .bind(a.project.id, ...part).first<{ n: number }>();
-    if ((row?.n ?? 0) !== part.length) return c.json({ error: 'missing_blobs' }, 400);
+    const rows = await c.env.DB.prepare(`SELECT sha256, size FROM project_blobs WHERE project_id = ? AND sha256 IN (${part.map(() => '?').join(',')})`)
+      .bind(a.project.id, ...part).all<{ sha256: string; size: number }>();
+    for (const r of rows.results) sizes.set(r.sha256, r.size);
   }
+  if (sizes.size !== needed.length) return c.json({ error: 'missing_blobs' }, 400);
+  const total = entries.reduce((n, [, h]) => n + (sizes.get(h as string) ?? 0), 0);
+  if (total > MAX_PROJECT_BYTES) return c.json({ error: 'project_too_large', limit: MAX_PROJECT_BYTES, size: total }, 413);
 
   const now = Date.now();
   const id = `${String(now).padStart(13, '0')}-${randomToken(6)}`;

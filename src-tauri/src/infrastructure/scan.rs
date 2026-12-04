@@ -7,12 +7,6 @@ const SKIP_TOP: [&str; 2] = ["build", ".officellm"];
 const MANIFEST: &str = "officellm.json";
 const SKILLS: &str = ".claude/skills";
 
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct Size {
-    pub files: u64,
-    pub bytes: u64,
-}
-
 fn walker(root: &Path) -> WalkBuilder {
     let mut b = WalkBuilder::new(root);
     b.hidden(true)
@@ -65,19 +59,16 @@ pub fn project_files(dir: &Path) -> Vec<(PathBuf, u64)> {
 pub fn tree_files(root: &Path) -> Vec<(PathBuf, u64)> {
     if root.is_file() {
         let len = root.metadata().map(|m| m.len()).unwrap_or(0);
-        return if len <= MAX_FILE { vec![(root.to_path_buf(), len)] } else { vec![] };
+        return if len <= MAX_FILE {
+            vec![(root.to_path_buf(), len)]
+        } else {
+            vec![]
+        };
     }
     let mut out = vec![];
     collect(walker(root), &mut out);
     out.sort();
     out
-}
-
-pub fn size(files: &[(PathBuf, u64)]) -> Size {
-    Size {
-        files: files.len() as u64,
-        bytes: files.iter().map(|(_, n)| n).sum(),
-    }
 }
 
 #[cfg(test)]
@@ -94,7 +85,12 @@ mod tests {
     fn names(dir: &Path, files: &[(PathBuf, u64)]) -> Vec<String> {
         files
             .iter()
-            .map(|(p, _)| p.strip_prefix(dir).unwrap().to_string_lossy().replace('\\', "/"))
+            .map(|(p, _)| {
+                p.strip_prefix(dir)
+                    .unwrap()
+                    .to_string_lossy()
+                    .replace('\\', "/")
+            })
             .collect()
     }
 
@@ -124,7 +120,7 @@ mod tests {
             names(&dir, &files),
             vec![".claude/skills/viet/SKILL.md", "hinh/a.png", "main.tex"]
         );
-        assert_eq!(size(&files), Size { files: 3, bytes: 4 });
+        assert_eq!(files.iter().map(|(_, n)| n).sum::<u64>(), 4);
         let _ = fs::remove_dir_all(&dir);
     }
 }

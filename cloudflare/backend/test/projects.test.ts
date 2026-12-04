@@ -105,6 +105,32 @@ describe('projects', () => {
     expect((await stranger.json('/v1/invites/accept', 'POST', { token: 'inv_nope' })).status).toBe(410);
   });
 
+  it('accepts gzip blobs, serves them back compressed and caps project size', async () => {
+    const a = await user('hoa');
+    const p = (await (await a.json('/v1/projects', 'POST', { name: 'Nén' })).json()) as { id: string };
+    const text = '\\section{Nén}\n'.repeat(500);
+    const h = await hashOf(text);
+    const gz = await new Response(new Blob([bytes(text)]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer();
+    const put = await a.call(`/v1/projects/${p.id}/blobs/${h}`, { method: 'PUT', body: gz, headers: { 'x-blob-encoding': 'gzip' } });
+    expect(put.status).toBe(201);
+    const info = (await put.json()) as { size: number; stored: number };
+    expect(info.size).toBe(bytes(text).byteLength);
+    expect(info.stored).toBeLessThan(info.size);
+    const got = await a.call(`/v1/projects/${p.id}/blobs/${h}`);
+    expect(got.headers.get('x-blob-encoding')).toBe('gzip');
+    const back = await new Response((await got.blob()).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+    expect(back).toBe(text);
+
+    const bad = await a.call(`/v1/projects/${p.id}/blobs/${h}`, { method: 'PUT', body: bytes(text), headers: { 'x-blob-encoding': 'gzip' } });
+    expect(bad.status).toBe(400);
+
+    await env.DB.prepare('UPDATE project_blobs SET size = ? WHERE project_id = ? AND sha256 = ?').bind(20 * 1024 * 1024, p.id, h).run();
+    const big = await a.json(`/v1/projects/${p.id}/versions`, 'POST', { parent: null, files: { 'a.tex': h, 'b.tex': h } });
+    expect(big.status).toBe(413);
+    expect(((await big.json()) as { error: string }).error).toBe('project_too_large');
+    expect((await a.json(`/v1/projects/${p.id}/versions`, 'POST', { parent: null, files: { 'a.tex': h } })).status).toBe(201);
+  });
+
   it('deletes a project with its blobs', async () => {
     const a = await user('giang');
     const p = (await (await a.json('/v1/projects', 'POST', { name: 'Tạm' })).json()) as { id: string };
