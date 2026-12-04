@@ -7,7 +7,7 @@ import { useT, type Dict } from '../../shared/i18n';
 import { llmName, usableLlms } from '../../shared/llm';
 import type { CloudProject, Llm, Recent } from '../../shared/types';
 import { AppFrame, RailButton, RailGroup, RailSpace, SettingsButton } from '../../shared/ui/Frame';
-import { ICloud, IDoc, IDownload, IFolder, IHome, IPlus, ISearch, ITrash } from '../../shared/ui/Icons';
+import { ICloud, IDoc, IDownload, IFolder, IHome, IPlus, ISearch, ISlides, ITrash } from '../../shared/ui/Icons';
 import LlmStatus from '../../shared/ui/LlmStatus';
 import { useTabActive } from '../../shared/ui/TabContext';
 import { DOC_KINDS } from './docKinds';
@@ -19,17 +19,25 @@ function greeting(t: Dict) {
   return h < 11 ? t.home.morning : h < 14 ? t.home.noon : h < 18 ? t.home.afternoon : t.home.evening;
 }
 
-function Thumb({ project, has }: { project: string; has: boolean }) {
+const artOf = (kind: string) => (kind === 'slides' ? 'slides' : 'docs');
+
+function Paper({ kind }: { kind: string }) {
+  return artOf(kind) === 'slides' ? (
+    <div className="paper slides"><div className="deck"><i className="t" /><i /><i className="s" /></div><div className="deck back" /></div>
+  ) : (
+    <div className="paper docs"><div className="sheet"><i className="t" /><i /><i /><i className="s" /><i /><i /><i className="s" /></div></div>
+  );
+}
+
+function Thumb({ project, has, kind }: { project: string; has: boolean; kind: string }) {
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
     if (has) import('../pdf/thumbs').then((m) => m.thumbnail(project)).then(setUrl).catch(() => setUrl(null));
   }, [project, has]);
-  return (
-    <div className="thumb">
-      {url ? <img src={url} alt="" /> : <div className="thumb-empty"><IDoc size={28} /></div>}
-    </div>
-  );
+  return <div className={`thumb ${artOf(kind)}`}>{url ? <img src={url} alt="" /> : <Paper kind={kind} />}</div>;
 }
+
+const initials = (name: string) => name.trim()[0]?.toUpperCase() || '?';
 
 export default function Home({ llms, onOpen, intent, onIntentDone }: {
   llms: Llm[]; onOpen: (path: string) => void; intent?: 'new' | 'open' | null; onIntentDone?: () => void;
@@ -100,17 +108,25 @@ export default function Home({ llms, onOpen, intent, onIntentDone }: {
     >
       <div className="home">
         <div className="home-inner">
-          <h1 className="home-title">{greeting(t)}</h1>
-          <p className="home-sub">{t.home.sub(available.map((l) => l.name))}</p>
+          <header className="home-hero">
+            <div>
+              <h1 className="home-title">{greeting(t)}</h1>
+              <p className="home-sub">{t.home.sub(available.map((l) => l.name))}</p>
+            </div>
+            <button className="btn ghost" onClick={openFolder}><IFolder size={15} /> {t.rail.openFolder}</button>
+          </header>
 
-          <section>
+          <section className="home-create">
             <div className="section-head"><h2>{t.home.create}</h2></div>
             <div className="new-row">
               {DOC_KINDS.map((k) => (
                 <button key={k.id} className={`new-card ${k.ready ? '' : 'soon'}`} disabled={!k.ready} onClick={() => setCreating(k.id)}>
-                  <div className={`new-art ${k.art}`}>{k.icon}{k.ready && <span className="new-plus"><IPlus size={14} /></span>}</div>
-                  <div className="new-name">{k.name}{!k.ready && <span className="soon-tag">{t.home.soon}</span>}</div>
-                  <div className="new-desc">{t.home.kinds[k.id]}</div>
+                  <span className={`new-art ${k.art}`}>{k.icon}</span>
+                  <span className="new-text">
+                    <span className="new-name">{k.name}{!k.ready && <span className="soon-tag">{t.home.soon}</span>}</span>
+                    <span className="new-desc">{t.home.kinds[k.id]}</span>
+                  </span>
+                  {k.ready && <span className="new-plus"><IPlus size={15} /></span>}
                 </button>
               ))}
             </div>
@@ -126,16 +142,19 @@ export default function Home({ llms, onOpen, intent, onIntentDone }: {
                   <button className="btn sm" disabled={!code.trim() || !!fetching}>{fetching === 'code' ? t.sync.downloading : t.sync.join}</button>
                 </form>
               </div>
-              {cloud && cloud.length === 0 && <div className="hint">{t.sync.sharedEmpty}</div>}
+              {cloud && cloud.length === 0 && <div className="home-empty-line"><ICloud size={15} /> {t.sync.sharedEmpty}</div>}
               {cloud && cloud.length > 0 && (
-                <div className="cloud-list">
+                <div className="cloud-grid">
                   {cloud.map((c) => (
-                    <div key={c.id} className="cloud-row">
-                      <IDoc size={14} />
-                      <span className="ellipsis cloud-name">{c.name}</span>
-                      <span className="muted">{c.role === 'owner' ? t.sync.roles.owner : `${t.sync.roles[c.role]}${c.owner ? ` · ${t.sync.ownedBy(c.owner)}` : ''}`} · {timeAgo(c.updatedAt)}</span>
-                      <button className="btn sm ghost" disabled={!!fetching} onClick={() => download(c.id, (p) => syncApi.clone(c.id, p))}>
-                        <IDownload size={14} /> {fetching === c.id ? t.sync.downloading : t.sync.download}
+                    <div key={c.id} className="cloud-card">
+                      <span className="cloud-face" title={c.owner ?? ''}>{initials(c.owner ?? c.name)}</span>
+                      <span className="cloud-text">
+                        <span className="ellipsis cloud-name">{c.name}</span>
+                        <span className="ellipsis cloud-sub">{c.owner ? t.sync.ownedBy(c.owner) : t.sync.roles[c.role]} · {timeAgo(c.updatedAt)}</span>
+                      </span>
+                      <span className={`role-chip ${c.role}`}>{t.sync.roles[c.role]}</span>
+                      <button className="icon-btn cloud-get" title={t.sync.download} disabled={!!fetching} onClick={() => download(c.id, (p) => syncApi.clone(c.id, p))}>
+                        {fetching === c.id ? <span className="spin" /> : <IDownload size={15} />}
                       </button>
                     </div>
                   ))}
@@ -159,10 +178,11 @@ export default function Home({ llms, onOpen, intent, onIntentDone }: {
               <div className="recent-grid">
                 {shown.map((r) => (
                   <div key={r.path} className={`recent-card ${r.exists ? '' : 'missing'}`} onClick={() => openRecent(r)} title={r.path}>
-                    <Thumb project={r.path} has={r.hasPdf} />
+                    <Thumb project={r.path} has={r.hasPdf} kind={r.kind} />
+                    {!r.exists && <span className="gone-chip">{t.home.missingFolder}</span>}
                     <div className="recent-meta">
-                      <div className="recent-name"><IDoc size={14} /> <span className="ellipsis">{r.name}</span></div>
-                      <div className="recent-sub">{r.exists ? `${llmName(r.llm, llms)} · ${timeAgo(r.opened)}` : t.home.missingFolder}</div>
+                      <div className="recent-name"><span className={`kind-dot ${artOf(r.kind)}`}>{artOf(r.kind) === 'slides' ? <ISlides size={12} /> : <IDoc size={12} />}</span><span className="ellipsis">{r.name}</span></div>
+                      <div className="recent-sub">{llmName(r.llm, llms)} · {timeAgo(r.opened)}</div>
                     </div>
                     <button className="card-x" title={t.home.removeRecent} onClick={(e) => { e.stopPropagation(); projectsApi.removeRecent(r.path).then(reload); }}><ITrash size={14} /></button>
                   </div>

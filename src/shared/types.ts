@@ -12,6 +12,10 @@ export type Manifest = {
   truth: Truth[]; resources: Resource[]; conversations: Conversation[];
 };
 
+export type Access = 'plan' | 'edit' | 'auto' | 'full';
+export type TurnOptions = { model: string | null; effort: string | null; access: Access | null };
+export type ModelChoice = { id: string; name: string; efforts: string[] };
+export type RuntimeChoices = { models: ModelChoice[]; efforts: string[]; access: Access[]; defaultAccess: Access | null };
 export type Recent = { path: string; name: string; kind: string; llm: string; opened: number; exists: boolean; hasPdf: boolean };
 export type Template = { id: string; name: string; description: string; kind: string; main: string };
 export type Llm = { id: string; name: string; available: boolean; supported: boolean; path: string; version: string; hint: string };
@@ -76,6 +80,8 @@ export type ExternalItem = {
   kind: 'file' | 'folder' | 'project'; exists: boolean; files: number; bytes: number;
 };
 export type SharePreview = { files: number; bytes: number; limit: number; external: ExternalItem[] };
+export type Peer = { id: string; name: string; avatarUrl: string | null; device: string; file: string | null; since: number };
+export type Presence = { project: string; people: Peer[] };
 export type Invite = { token: string; role: SyncRole; expiresAt: number };
 export type VersionSummary = {
   id: string; at: number; origin: Origin; label: string; conv: string | null;

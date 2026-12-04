@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use super::process::spawn;
 use super::{detect, file_ref_line, locate, supports_flag, Step};
-use crate::domain::catalog::LlmInfo;
+use crate::domain::catalog::{Access, LlmInfo, ModelChoice, RuntimeChoices};
 use crate::domain::chat::{ChatEvent, Usage};
 use crate::error::AppResult;
 use crate::ports::{AgentRuntime, TurnHandle, TurnRequest, TurnSink};
@@ -21,6 +21,23 @@ const DENY_MESSAGE: &str =
 pub struct ClaudeCode;
 
 const PARTIAL_FLAG: &str = "--include-partial-messages";
+const EFFORT_FLAG: &str = "--effort";
+const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
+const MODELS: [(&str, &str); 4] = [
+    ("fable", "Fable"),
+    ("opus", "Opus"),
+    ("sonnet", "Sonnet"),
+    ("haiku", "Haiku"),
+];
+
+fn mode(access: Option<Access>) -> &'static str {
+    match access {
+        Some(Access::Plan) => "plan",
+        Some(Access::Auto) => "auto",
+        Some(Access::Full) => "bypassPermissions",
+        _ => "acceptEdits",
+    }
+}
 
 fn args(turn: &TurnRequest, partial: bool) -> Vec<String> {
     let mut a: Vec<String> = [
@@ -31,7 +48,7 @@ fn args(turn: &TurnRequest, partial: bool) -> Vec<String> {
         "stream-json",
         "--verbose",
         "--permission-mode",
-        "acceptEdits",
+        mode(turn.options.access),
         "--permission-prompt-tool",
         "stdio",
     ]
@@ -46,6 +63,12 @@ fn args(turn: &TurnRequest, partial: bool) -> Vec<String> {
         a.extend(["--add-dir".into(), d.to_string_lossy().to_string()]);
     }
     a.extend(["--allowedTools".into(), ALLOWED_TOOLS.into()]);
+    if let Some(m) = &turn.options.model {
+        a.extend(["--model".into(), m.clone()]);
+    }
+    if let Some(e) = &turn.options.effort {
+        a.extend([EFFORT_FLAG.into(), e.clone()]);
+    }
     if !turn.session.is_empty() {
         a.extend(["--resume".into(), turn.session.clone()]);
     }
@@ -107,12 +130,48 @@ impl AgentRuntime for ClaudeCode {
         )
     }
 
+    fn choices(&self) -> RuntimeChoices {
+        let Some(bin) = locate(ID) else {
+            return RuntimeChoices::default();
+        };
+        let fable = supports_flag(&bin, "'fable'");
+        let models = MODELS
+            .iter()
+            .filter(|(id, _)| fable || *id != "fable")
+            .map(|(id, name)| ModelChoice {
+                id: id.to_string(),
+                name: name.to_string(),
+                efforts: vec![],
+            })
+            .collect();
+        let efforts = if supports_flag(&bin, EFFORT_FLAG) {
+            EFFORTS.iter().map(|e| e.to_string()).collect()
+        } else {
+            vec![]
+        };
+        let mut access = vec![Access::Plan, Access::Edit];
+        if supports_flag(&bin, "\"auto\"") {
+            access.push(Access::Auto);
+        }
+        access.push(Access::Full);
+        RuntimeChoices {
+            models,
+            efforts,
+            access,
+            default_access: Some(Access::Edit),
+        }
+    }
+
     fn start(&self, turn: TurnRequest, sink: Arc<dyn TurnSink>) -> AppResult<Box<dyn TurnHandle>> {
         let bin = locate(ID).ok_or(tr!(
             "Không thấy lệnh claude. Cài Claude Code rồi mở lại OfficeLLM.",
             "The claude command was not found. Install Claude Code, then reopen OfficeLLM."
         ))?;
         let partial = supports_flag(&bin, PARTIAL_FLAG);
+        let mut turn = turn;
+        if !supports_flag(&bin, EFFORT_FLAG) {
+            turn.options.effort = None;
+        }
         let proc = spawn(&bin, &args(&turn, partial), &turn.dir, &turn.env)?;
         proc.send(&format!("{}\n", user_message(&turn)), false)?;
         let mut parser = Parser::default();
@@ -318,6 +377,7 @@ fn tool_result(c: &Value) -> ChatEvent {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::catalog::TurnOptions;
 
     fn turn(session: &str) -> TurnRequest {
         TurnRequest {
@@ -328,7 +388,32 @@ mod tests {
             extra_dirs: vec![],
             system_note: String::new(),
             env: vec![],
+            options: Default::default(),
         }
+    }
+
+    #[test]
+    fn options_become_flags() {
+        let mut t = turn("abc");
+        t.options = TurnOptions {
+            model: Some("opus".into()),
+            effort: Some("high".into()),
+            access: Some(Access::Plan),
+        };
+        let a = args(&t, false);
+        let at = |f: &str| a.iter().position(|x| x == f).map(|i| a[i + 1].as_str());
+        assert_eq!(at("--model"), Some("opus"));
+        assert_eq!(at("--effort"), Some("high"));
+        assert_eq!(at("--permission-mode"), Some("plan"));
+        assert_eq!(a[a.len() - 2], "--resume");
+        assert_eq!(at_default(), Some("acceptEdits".to_string()));
+    }
+
+    fn at_default() -> Option<String> {
+        let a = args(&turn(""), false);
+        a.iter()
+            .position(|x| x == "--permission-mode")
+            .map(|i| a[i + 1].clone())
     }
 
     #[test]

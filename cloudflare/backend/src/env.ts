@@ -2,6 +2,7 @@ export type Bindings = {
   DB: D1Database;
   KV: KVNamespace;
   BUCKET: R2Bucket;
+  ROOMS: DurableObjectNamespace;
   PUBLIC_URL?: string;
   SESSION_DAYS?: string;
   MAX_UPLOAD_MB?: string;

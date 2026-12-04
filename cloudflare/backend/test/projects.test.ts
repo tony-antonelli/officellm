@@ -2,6 +2,7 @@ import { env } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
 import { sha256HexBytes } from '../src/crypto';
 import app from '../src/index';
+import { keptVersions, pruneProject } from '../src/routes/projects';
 import { createSession } from '../src/sessions';
 
 const BASE = 'https://api.test';
@@ -129,6 +130,104 @@ describe('projects', () => {
     expect(big.status).toBe(413);
     expect(((await big.json()) as { error: string }).error).toBe('project_too_large');
     expect((await a.json(`/v1/projects/${p.id}/versions`, 'POST', { parent: null, files: { 'a.tex': h } })).status).toBe(201);
+  });
+
+  it('keeps recent versions plus one per day', () => {
+    const day = 86_400_000;
+    const now = 100 * day;
+    const rows = [
+      ...Array.from({ length: 5 }, (_, i) => ({ id: `r${i}`, created_at: now - i * 1000 })),
+      { id: 'd1a', created_at: now - day - 10 },
+      { id: 'd1b', created_at: now - day - 20 },
+      { id: 'd2', created_at: now - 2 * day - 5 },
+      { id: 'old', created_at: now - 40 * day },
+    ];
+    const keep = keptVersions(rows, now, { recent: 3, days: 30, slack: 0, graceMs: 0 });
+    expect([...keep].sort()).toEqual(['d1a', 'd2', 'r0', 'r1', 'r2'].sort());
+  });
+
+  it('prunes old versions and the blobs only they used', async () => {
+    const a = await user('khanh');
+    const p = (await (await a.json('/v1/projects', 'POST', { name: 'Dọn' })).json()) as { id: string };
+    let parent: string | null = null;
+    const hashes: string[] = [];
+    for (let i = 0; i < 6; i++) {
+      const h = await upload(a, p.id, `noi dung ${i}`);
+      hashes.push(h);
+      const files: Record<string, string> = { 'main.tex': h };
+      if (i > 0) files['chung.tex'] = hashes[0];
+      const v = (await (await a.json(`/v1/projects/${p.id}/versions`, 'POST', { parent, files })).json()) as { id: string };
+      parent = v.id;
+    }
+    const stray = await upload(a, p.id, 'chua commit');
+    const fresh = await upload(a, p.id, 'vua tai len');
+    const old = Date.now() - 2 * 3_600_000;
+    await env.DB.prepare('UPDATE project_blobs SET created_at = ? WHERE project_id = ? AND sha256 != ?').bind(old, p.id, fresh).run();
+    await env.DB.prepare('UPDATE project_versions SET created_at = created_at - ? WHERE project_id = ?').bind(40 * 86_400_000, p.id).run();
+
+    const r = await pruneProject(env, p.id, { recent: 2, days: 30, slack: 0, graceMs: 3_600_000 });
+    expect(r).toEqual({ versions: 4, blobs: 4 });
+    const left = await env.DB.prepare('SELECT sha256 FROM project_blobs WHERE project_id = ?').bind(p.id).all<{ sha256: string }>();
+    expect(left.results.map((x) => x.sha256).sort()).toEqual([hashes[0], hashes[4], hashes[5], fresh].sort());
+    expect(await env.BUCKET.get(`projects/${p.id}/blobs/${hashes[1]}`)).toBeNull();
+    expect(await env.BUCKET.get(`projects/${p.id}/blobs/${stray}`)).toBeNull();
+    expect(await env.BUCKET.get(`projects/${p.id}/blobs/${hashes[0]}`)).not.toBeNull();
+    const head = (await (await a.call(`/v1/projects/${p.id}/head`)).json()) as { head: { id: string } };
+    expect(head.head.id).toBe(parent);
+  });
+
+  it('streams presence and new versions over the live socket', async () => {
+    const owner = await user('lan');
+    const guest = await user('minh');
+    const p = (await (await owner.json('/v1/projects', 'POST', { name: 'Trực tiếp' })).json()) as { id: string };
+    const inv = (await (await owner.json(`/v1/projects/${p.id}/invites`, 'POST', { role: 'editor' })).json()) as { token: string };
+    await guest.json('/v1/invites/accept', 'POST', { token: inv.token });
+
+    expect((await owner.call(`/v1/projects/${p.id}/live`)).status).toBe(426);
+    const stranger = await user('nam');
+    expect((await stranger.call(`/v1/projects/${p.id}/live`, { headers: { upgrade: 'websocket' } })).status).toBe(404);
+
+    const connect = async (u: Awaited<ReturnType<typeof user>>) => {
+      const res = await u.call(`/v1/projects/${p.id}/live?device=mac`, { headers: { upgrade: 'websocket' } });
+      expect(res.status).toBe(101);
+      const ws = res.webSocket!;
+      const inbox: { type: string; [k: string]: unknown }[] = [];
+      const waiters: (() => void)[] = [];
+      ws.addEventListener('message', (e) => {
+        inbox.push(JSON.parse(e.data as string));
+        waiters.splice(0).forEach((f) => f());
+      });
+      ws.accept();
+      const next = async (pred: (m: { type: string; [k: string]: unknown }) => boolean) => {
+        for (let i = 0; i < 50; i++) {
+          const hit = inbox.find(pred);
+          if (hit) return hit;
+          await new Promise<void>((r) => { waiters.push(r); setTimeout(r, 20); });
+        }
+        throw new Error('no message');
+      };
+      return { ws, next, inbox };
+    };
+
+    const a = await connect(owner);
+    const b = await connect(guest);
+    const both = (m: { type: string; people?: unknown }) => m.type === 'presence' && Array.isArray(m.people) && m.people.length === 2;
+    const seen = (await a.next(both)) as unknown as { people: { name: string; device: string }[] };
+    expect(seen.people.map((x) => x.name).sort()).toEqual(['lan', 'minh']);
+    expect(seen.people[0].device).toBe('mac');
+
+    b.ws.send(JSON.stringify({ type: 'focus', file: 'chuong-2.tex' }));
+    await a.next((m) => m.type === 'presence' && (m.people as { name: string; file: string | null }[]).some((x) => x.name === 'minh' && x.file === 'chuong-2.tex'));
+
+    const h = await upload(owner, p.id, 'truc tiep');
+    const v = (await (await owner.json(`/v1/projects/${p.id}/versions`, 'POST', { parent: null, files: { 'a.tex': h } })).json()) as { id: string };
+    const got = (await b.next((m) => m.type === 'head')) as unknown as { head: string; author: { name: string } };
+    expect(got.head).toBe(v.id);
+    expect(got.author.name).toBe('lan');
+
+    await owner.call(`/v1/projects/${p.id}/members/${guest.id}`, { method: 'DELETE' });
+    await a.next((m) => m.type === 'presence' && (m.people as unknown[]).length === 1);
+    a.ws.close();
   });
 
   it('deletes a project with its blobs', async () => {

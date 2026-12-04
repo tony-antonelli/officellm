@@ -4,7 +4,7 @@ use tauri::State;
 
 use super::AppState;
 use crate::application::sync::SyncService;
-use crate::domain::sync::{CloudProject, Invite, Members, Role, SharePreview, SyncStatus};
+use crate::domain::sync::{CloudProject, Invite, Members, Peer, Role, SharePreview, SyncStatus};
 use crate::error::{AppError, AppResult};
 
 async fn blocking<T: Send + 'static>(
@@ -59,6 +59,16 @@ pub fn sync_watch(s: State<'_, AppState>, path: String) {
 #[tauri::command]
 pub fn sync_poke(s: State<'_, AppState>, path: String) {
     s.sync.poke(Path::new(&path));
+}
+
+#[tauri::command]
+pub fn sync_focus(s: State<'_, AppState>, path: String, file: Option<String>) {
+    s.sync.focus(Path::new(&path), file);
+}
+
+#[tauri::command]
+pub fn sync_people(s: State<'_, AppState>, path: String) -> Vec<Peer> {
+    s.sync.people(Path::new(&path))
 }
 
 #[tauri::command]

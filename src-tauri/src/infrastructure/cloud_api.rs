@@ -8,7 +8,8 @@ use crate::domain::skill::MarketSkill;
 use crate::domain::sync::{CloudProject, CloudVersion, Invite, Members, Role, SyncMeta};
 use crate::error::{AppError, AppResult};
 use crate::ports::{
-    CloudAuth, CloudFail, CloudResult, Exchanged, ProjectCloud, Remote, SkillArchive, SkillMarket,
+    CloudAuth, CloudFail, CloudResult, Exchanged, LiveConn, ProjectCloud, Remote, SkillArchive,
+    SkillMarket,
 };
 
 const DEFAULT_API: &str = match option_env!("OFFICELLM_API") {
@@ -453,6 +454,11 @@ impl ProjectCloud for HttpCloud {
             &format!("/v1/projects/{id}/invites"),
             json!({ "role": role }),
         )
+    }
+
+    fn live(&self, token: &str, id: &str, device: &str) -> CloudResult<Box<dyn LiveConn>> {
+        let url = super::live::ws_url(&self.base, id, device);
+        Ok(Box::new(super::live::WsLive::connect(&url, token)?))
     }
 
     fn accept(&self, token: &str, invite: &str) -> CloudResult<CloudProject> {

@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use super::process::spawn;
 use super::{detect, file_ref_line, Step};
-use crate::domain::catalog::LlmInfo;
+use crate::domain::catalog::{Access, LlmInfo, ModelChoice, RuntimeChoices, TurnOptions};
 use crate::domain::chat::{ChatEvent, Usage};
 use crate::error::AppResult;
 use crate::ports::{AgentRuntime, TurnHandle, TurnRequest, TurnSink};
@@ -14,6 +14,73 @@ const ID: &str = "codex";
 const MAX_RESULT_TEXT: usize = 6000;
 
 pub struct Codex;
+
+fn sandbox(access: Option<Access>) -> &'static str {
+    match access {
+        Some(Access::Plan) => "read-only",
+        Some(Access::Full) => "danger-full-access",
+        _ => "workspace-write",
+    }
+}
+
+fn option_args(o: &TurnOptions) -> Vec<String> {
+    let mut a = vec![
+        "-c".into(),
+        format!("sandbox_mode=\"{}\"", sandbox(o.access)),
+    ];
+    if let Some(m) = &o.model {
+        a.extend(["-m".into(), m.clone()]);
+    }
+    if let Some(e) = &o.effort {
+        a.extend(["-c".into(), format!("model_reasoning_effort=\"{e}\"")]);
+    }
+    a
+}
+
+fn parse_models(raw: &str) -> Vec<ModelChoice> {
+    let v: Value = serde_json::from_str(raw).unwrap_or(Value::Null);
+    v["models"]
+        .as_array()
+        .map(|ms| {
+            ms.iter()
+                .filter(|m| m["visibility"].as_str().unwrap_or("list") == "list")
+                .filter_map(|m| {
+                    let id = m["slug"].as_str().or(m["id"].as_str())?;
+                    Some(ModelChoice {
+                        id: id.to_string(),
+                        name: m["display_name"].as_str().unwrap_or(id).to_string(),
+                        efforts: m["supported_reasoning_levels"]
+                            .as_array()
+                            .map(|l| {
+                                l.iter()
+                                    .filter_map(|x| x["effort"].as_str().map(String::from))
+                                    .collect()
+                            })
+                            .unwrap_or_default(),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn models(bin: &std::path::Path) -> Vec<ModelChoice> {
+    static SEEN: std::sync::OnceLock<std::sync::Mutex<Option<Vec<ModelChoice>>>> =
+        std::sync::OnceLock::new();
+    let seen = SEEN.get_or_init(Default::default);
+    if let Some(v) = seen.lock().unwrap().clone() {
+        return v;
+    }
+    let found = std::process::Command::new(bin)
+        .args(["debug", "models"])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .map(|o| parse_models(&String::from_utf8_lossy(&o.stdout)))
+        .unwrap_or_default();
+    *seen.lock().unwrap() = Some(found.clone());
+    found
+}
 
 impl AgentRuntime for Codex {
     fn id(&self) -> &str {
@@ -32,6 +99,18 @@ impl AgentRuntime for Codex {
         )
     }
 
+    fn choices(&self) -> RuntimeChoices {
+        let models = super::locate(ID).map(|b| models(&b)).unwrap_or_default();
+        RuntimeChoices {
+            models,
+            efforts: ["low", "medium", "high", "xhigh"]
+                .map(String::from)
+                .to_vec(),
+            access: vec![Access::Plan, Access::Edit, Access::Full],
+            default_access: Some(Access::Edit),
+        }
+    }
+
     fn start(&self, turn: TurnRequest, sink: Arc<dyn TurnSink>) -> AppResult<Box<dyn TurnHandle>> {
         let bin = super::locate(ID).ok_or(tr!(
             "Không thấy lệnh codex. Cài Codex CLI rồi mở lại OfficeLLM.",
@@ -41,15 +120,8 @@ impl AgentRuntime for Codex {
         if !turn.session.is_empty() {
             args.extend(["resume".into(), turn.session.clone()]);
         }
-        args.extend(
-            [
-                "--json",
-                "--skip-git-repo-check",
-                "-c",
-                "sandbox_mode=\"workspace-write\"",
-            ]
-            .map(String::from),
-        );
+        args.extend(["--json", "--skip-git-repo-check"].map(String::from));
+        args.extend(option_args(&turn.options));
         let mut refs = vec![];
         for f in &turn.files {
             if f.is_image() {
@@ -196,6 +268,40 @@ fn as_tool(kind: &str, it: &Value) -> Option<(&'static str, Value)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn options_map_to_codex_flags() {
+        let a = option_args(&TurnOptions {
+            model: Some("gpt-6-luna".into()),
+            effort: Some("high".into()),
+            access: Some(Access::Plan),
+        });
+        assert_eq!(
+            a,
+            [
+                "-c",
+                "sandbox_mode=\"read-only\"",
+                "-m",
+                "gpt-6-luna",
+                "-c",
+                "model_reasoning_effort=\"high\""
+            ]
+        );
+        assert_eq!(
+            option_args(&TurnOptions::default()),
+            ["-c", "sandbox_mode=\"workspace-write\""]
+        );
+    }
+
+    #[test]
+    fn lists_only_visible_models() {
+        let raw = r#"{"models":[{"slug":"a","display_name":"A","visibility":"list","supported_reasoning_levels":[{"effort":"low"},{"effort":"high"}]},{"slug":"b","visibility":"hide"}]}"#;
+        let m = parse_models(raw);
+        assert_eq!(m.len(), 1);
+        assert_eq!(m[0].name, "A");
+        assert_eq!(m[0].efforts, ["low", "high"]);
+        assert!(parse_models("not json").is_empty());
+    }
 
     #[test]
     fn command_becomes_tool_then_result() {

@@ -1,16 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { agentsApi, filesApi, syncApi } from '../../shared/api/client';
 import { loadAgents, useAgents, WRITER } from '../../shared/agents';
 import { useT } from '../../shared/i18n';
 import { llmName } from '../../shared/llm';
 import { useRetained } from '../../shared/retained';
-import { useSync } from '../../shared/sync';
-import SyncDialog, { SyncButton } from '../sync/SyncButton';
+import { usePeople, useSync } from '../../shared/sync';
+import ShareMenu from '../sync/SyncButton';
 import type { Conversation, FileRef, Llm, Resource } from '../../shared/types';
 import { AppFrame, type RailBadge } from '../../shared/ui/Frame';
 import { IChat, ICode, IHistory, IImage, ISidebar, ISkill, ITruth } from '../../shared/ui/Icons';
 import { useOpenSettings } from '../../shared/ui/SettingsContext';
-import { useTabActiveRef } from '../../shared/ui/TabContext';
+import { useTabActive, useTabActiveRef } from '../../shared/ui/TabContext';
 import SkillsManager from '../skills/SkillsManager';
 import SourceView, { EMPTY_SOURCE, type SourceState } from '../editor/SourceView';
 import ChatView from '../chat/ChatView';
@@ -82,7 +83,12 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore 
     onTurnEnd: () => { project.reload(); syncApi.poke(path).catch(() => {}); },
   });
   const [sync, setSync] = useSync(path, () => project.reload());
-  const [sharing, setSharing] = useState(false);
+  const tabOn = useTabActive();
+  const people = usePeople(path);
+  const focusFile = view.kind === 'source' ? view.file ?? null : null;
+  useEffect(() => { if (sync?.cloudId) syncApi.focus(path, focusFile).catch(() => {}); }, [path, focusFile, sync?.cloudId]);
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => { setSlot(document.getElementById('frame-actions')); }, []);
   useEffect(() => { if (build?.finishedAt) syncApi.poke(path).catch(() => {}); }, [build?.finishedAt]);
 
   useEffect(() => { if (m && !draftLlm) setDraftLlm(m.llm); }, [m]);
@@ -203,7 +209,6 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore 
           path={path} m={m} llms={llms} chatBadge={chatBadge}
           onHome={onHome} panelOpen={panel.open} current={view.kind} onMode={switchMode}
           onLibrary={(kind) => setView({ kind })}
-          sync={<SyncButton status={sync} onOpen={() => setSharing(true)} />}
         />
       )}
     >
@@ -253,7 +258,7 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore 
             onSource={(s) => openSource(s.file, s.line)} />}
       </div>
       {dropHint && <div className="drop-hint">{dropHint}</div>}
-      {sharing && <SyncDialog path={path} status={sync} setStatus={setSync} onClose={() => setSharing(false)} onOpenFile={(f) => openSource(f)} />}
+      {tabOn && slot && createPortal(<ShareMenu path={path} name={m.name} status={sync} setStatus={setSync} people={people} onOpenFile={(f) => openSource(f)} />, slot)}
     </AppFrame>
   );
 }

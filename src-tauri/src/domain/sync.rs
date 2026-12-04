@@ -88,7 +88,7 @@ pub struct CloudProject {
     pub updated_at: u64,
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Author {
     pub id: String,
     pub name: String,
@@ -107,6 +107,28 @@ pub struct CloudVersion {
     #[serde(default)]
     pub files: FileMap,
     pub created_at: u64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Peer {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub avatar_url: Option<String>,
+    #[serde(default)]
+    pub device: String,
+    #[serde(default)]
+    pub file: Option<String>,
+    #[serde(default)]
+    pub since: u64,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Presence {
+    pub project: String,
+    pub people: Vec<Peer>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -259,7 +281,14 @@ fn push_block(out: &mut String, lines: &[&str]) {
     }
 }
 
-pub fn merge_text(base: &str, local: &str, remote: &str) -> (String, bool) {
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Overlap {
+    Markers,
+    Local,
+    Remote,
+}
+
+pub fn merge_with(base: &str, local: &str, remote: &str, overlap: Overlap) -> (String, bool) {
     let b: Vec<&str> = base.split_inclusive('\n').collect();
     let l: Vec<&str> = local.split_inclusive('\n').collect();
     let r: Vec<&str> = remote.split_inclusive('\n').collect();
@@ -292,6 +321,9 @@ pub fn merge_text(base: &str, local: &str, remote: &str) -> (String, bool) {
             out.extend(a);
         } else if mine.is_empty() {
             out.extend(c);
+        } else if overlap != Overlap::Markers {
+            conflict = true;
+            out.extend(if overlap == Overlap::Local { a } else { c });
         } else {
             conflict = true;
             push_block(&mut text, &out);
@@ -325,17 +357,6 @@ pub fn has_markers(text: &str) -> bool {
         }
     }
     false
-}
-
-pub fn forked_name(path: &str) -> String {
-    let (dir, file) = match path.rfind('/') {
-        Some(i) => (&path[..=i], &path[i + 1..]),
-        None => ("", path),
-    };
-    match file.rfind('.') {
-        Some(i) if i > 0 => format!("{dir}{} (bản trên cloud){}", &file[..i], &file[i..]),
-        _ => format!("{dir}{file} (bản trên cloud)"),
-    }
 }
 
 fn pick<T: PartialEq + Clone>(base: Option<&T>, local: &T, remote: &T) -> T {
@@ -404,6 +425,30 @@ mod tests {
     }
 
     #[test]
+    fn overlapping_edits_can_prefer_one_side() {
+        let base = "a\nb\nc\n";
+        let local = "a\nB local\nc\n";
+        let remote = "a\nB remote\nc\nd\n";
+        assert_eq!(
+            merge_with(base, local, remote, Overlap::Local),
+            ("a\nB local\nc\nd\n".to_string(), true)
+        );
+        assert_eq!(
+            merge_with(base, local, remote, Overlap::Remote),
+            ("a\nB remote\nc\nd\n".to_string(), true)
+        );
+        assert_eq!(
+            merge_with(
+                "a\nb\nc\nd\ne\n",
+                "a\nb\nc\nd\nE\n",
+                "a\nB\nc\nd\ne\n",
+                Overlap::Local
+            ),
+            ("a\nB\nc\nd\nE\n".to_string(), false)
+        );
+    }
+
+    #[test]
     fn plans_each_path_like_a_three_way_merge() {
         let (a, b, c) = (s("a"), s("b"), s("c"));
         assert_eq!(
@@ -441,20 +486,25 @@ mod tests {
         let local = "A\nb\nc\nd\ne\n";
         let remote = "a\nb\nc\nd\nE\nf\n";
         assert_eq!(
-            merge_text(base, local, remote),
+            merge_with(base, local, remote, Overlap::Markers),
             ("A\nb\nc\nd\nE\nf\n".into(), false)
         );
     }
 
     #[test]
     fn same_edit_on_both_sides_is_not_a_conflict() {
-        let (merged, conflict) = merge_text("a\nb\n", "a\nB\n", "a\nB\n");
+        let (merged, conflict) = merge_with("a\nb\n", "a\nB\n", "a\nB\n", Overlap::Markers);
         assert_eq!((merged.as_str(), conflict), ("a\nB\n", false));
     }
 
     #[test]
     fn overlapping_edits_get_markers() {
-        let (merged, conflict) = merge_text("a\nb\nc\n", "a\nmine\nc\n", "a\ntheirs\nc\n");
+        let (merged, conflict) = merge_with(
+            "a\nb\nc\n",
+            "a\nmine\nc\n",
+            "a\ntheirs\nc\n",
+            Overlap::Markers,
+        );
         assert!(conflict);
         assert_eq!(
             merged,
@@ -466,18 +516,9 @@ mod tests {
 
     #[test]
     fn insertions_on_both_sides_and_missing_final_newline() {
-        let (merged, conflict) = merge_text("a\nb", "x\na\nb", "a\nb\ny");
+        let (merged, conflict) = merge_with("a\nb", "x\na\nb", "a\nb\ny", Overlap::Markers);
         assert!(!conflict);
         assert_eq!(merged, "x\na\nb\ny");
-    }
-
-    #[test]
-    fn forks_binary_names_next_to_the_original() {
-        assert_eq!(
-            forked_name("hinh/so-do.png"),
-            "hinh/so-do (bản trên cloud).png"
-        );
-        assert_eq!(forked_name("Makefile"), "Makefile (bản trên cloud)");
     }
 
     #[test]

@@ -6,6 +6,7 @@ pub mod doc_text;
 pub mod fs_skills;
 pub mod fs_store;
 pub mod history_store;
+pub mod live;
 pub mod llm;
 pub mod loopback;
 pub mod menu;

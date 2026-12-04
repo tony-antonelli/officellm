@@ -148,6 +148,7 @@ export default function TabBar(props: {
         <button className="tab-add" title={t.tabs.add} onClick={props.onAdd}><IPlus size={14} /></button>
       </div>
       <div className="frame-drag" data-tauri-drag-region />
+      <div className="frame-actions" id="frame-actions" />
       <AccountMenu />
     </header>
   );

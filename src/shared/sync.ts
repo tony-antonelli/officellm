@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { syncApi } from './api/client';
-import { onSync } from './api/events';
-import type { SyncStatus } from './types';
+import { onPresence, onSync } from './api/events';
+import type { Peer, SyncStatus } from './types';
 
 export function useSync(path: string, onPulled?: () => void) {
   const [status, setStatus] = useState<SyncStatus | null>(null);
@@ -21,4 +21,15 @@ export function useSync(path: string, onPulled?: () => void) {
     return () => { alive = false; un(); };
   }, [path]);
   return [status, setStatus] as const;
+}
+
+export function usePeople(path: string) {
+  const [people, setPeople] = useState<Peer[]>([]);
+  useEffect(() => {
+    let alive = true;
+    syncApi.people(path).then((p) => { if (alive) setPeople(p); }).catch(() => {});
+    const un = onPresence((p) => { if (p.project === path) setPeople(p.people); });
+    return () => { alive = false; un(); };
+  }, [path]);
+  return people;
 }

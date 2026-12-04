@@ -130,6 +130,7 @@ fn compose(app: &tauri::AppHandle) -> AppState {
         sink,
         Arc::new(move || token_src.token()),
         Arc::new(move |dir: &std::path::Path| busy_src.running_in(dir)),
+        Arc::new(NotifyWatcher),
     );
     AppState {
         projects: Arc::new(projects),
@@ -207,6 +208,7 @@ pub fn run() {
             commands::skills::skill_install,
             commands::skills::skill_remove,
             commands::chat::chat_send,
+            commands::chat::llm_choices,
             commands::chat::chat_permission,
             commands::chat::chat_stop,
             commands::chat::chat_running,
@@ -231,6 +233,8 @@ pub fn run() {
             commands::sync::sync_now,
             commands::sync::sync_watch,
             commands::sync::sync_poke,
+            commands::sync::sync_focus,
+            commands::sync::sync_people,
             commands::sync::sync_cloud_list,
             commands::sync::sync_clone,
             commands::sync::sync_accept,

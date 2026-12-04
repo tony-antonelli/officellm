@@ -1,7 +1,8 @@
 use sha2::{Digest, Sha256};
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::domain::history::{FileMap, Version};
 use crate::error::{AppError, AppResult};
@@ -11,8 +12,44 @@ const ROOT: &str = ".officellm/history";
 #[cfg(test)]
 const MANIFEST: &str = "officellm.json";
 
+const INDEX: &str = "index.json";
+const SETTLED: Duration = Duration::from_secs(2);
+
+type Stamp = (u64, u64, String);
+
 #[derive(Default)]
 pub struct FsHistoryStore;
+
+fn stamp_of(meta: &fs::Metadata) -> Option<u64> {
+    let t = meta.modified().ok()?;
+    if SystemTime::now().duration_since(t).unwrap_or_default() < SETTLED {
+        return None;
+    }
+    t.duration_since(UNIX_EPOCH)
+        .ok()
+        .map(|d| d.as_nanos() as u64)
+}
+
+fn load_index(dir: &Path) -> HashMap<String, Stamp> {
+    fs::read(root(dir).join(INDEX))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
+}
+
+fn save_index(dir: &Path, index: &HashMap<String, Stamp>) {
+    let p = root(dir).join(INDEX);
+    let Ok(bytes) = serde_json::to_vec(index) else {
+        return;
+    };
+    if fs::create_dir_all(root(dir)).is_err() {
+        return;
+    }
+    let tmp = p.with_extension(format!("{}.tmp", std::process::id()));
+    if fs::write(&tmp, bytes).is_ok() {
+        let _ = fs::rename(&tmp, &p);
+    }
+}
 
 fn root(dir: &Path) -> PathBuf {
     dir.join(ROOT)
@@ -63,15 +100,39 @@ fn rel_key(dir: &Path, p: &Path) -> Option<String> {
 impl HistoryStore for FsHistoryStore {
     fn capture(&self, dir: &Path, pdf: Option<&Path>) -> AppResult<Capture> {
         let paths = super::scan::project_files(dir);
+        let old = load_index(dir);
+        let mut index = HashMap::with_capacity(paths.len());
         let mut files = FileMap::new();
         let mut newest = 0;
-        for (p, _) in paths {
+        for (p, size) in paths {
             let Some(key) = rel_key(dir, &p) else {
                 continue;
             };
-            let Ok(bytes) = fs::read(&p) else { continue };
+            let Ok(meta) = fs::metadata(&p) else { continue };
             newest = newest.max(mtime(&p));
-            files.insert(key, self.put_blob(dir, &bytes)?);
+            let stamp = stamp_of(&meta);
+            let cached = match (stamp, old.get(&key)) {
+                (Some(t), Some((s, m, h)))
+                    if *s == size && *m == t && blob_path(dir, h).is_file() =>
+                {
+                    Some(h.clone())
+                }
+                _ => None,
+            };
+            let h = match cached {
+                Some(h) => h,
+                None => {
+                    let Ok(bytes) = fs::read(&p) else { continue };
+                    self.put_blob(dir, &bytes)?
+                }
+            };
+            if let Some(t) = stamp {
+                index.insert(key.clone(), (size, t, h.clone()));
+            }
+            files.insert(key, h);
+        }
+        if index != old {
+            save_index(dir, &index);
         }
         let pdf = match pdf {
             Some(p) if p.is_file() && mtime(p) >= newest => {
@@ -174,6 +235,38 @@ mod tests {
         let d = std::env::temp_dir().join(format!("officellm-hist-{}", crate::shared::new_id()));
         fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn capture_reuses_hashes_of_unchanged_files() {
+        let dir = temp();
+        let f = dir.join("main.tex");
+        let old = SystemTime::now() - Duration::from_secs(120);
+        let touch = |body: &str, at: SystemTime| {
+            fs::write(&f, body).unwrap();
+            fs::File::options()
+                .write(true)
+                .open(&f)
+                .unwrap()
+                .set_modified(at)
+                .unwrap();
+        };
+        let s = FsHistoryStore;
+        touch("aaaa", old);
+        let first = s.capture(&dir, None).unwrap().files["main.tex"].clone();
+        touch("bbbb", old);
+        assert_eq!(s.capture(&dir, None).unwrap().files["main.tex"], first);
+        touch("bbbb", old + Duration::from_secs(1));
+        let second = s.capture(&dir, None).unwrap().files["main.tex"].clone();
+        assert_ne!(second, first);
+        assert_eq!(s.read_blob(&dir, &second).unwrap(), b"bbbb");
+        touch("cccc", SystemTime::now());
+        let fresh = s.capture(&dir, None).unwrap().files["main.tex"].clone();
+        assert_eq!(s.read_blob(&dir, &fresh).unwrap(), b"cccc");
+        touch("dddd", SystemTime::now());
+        let again = s.capture(&dir, None).unwrap().files["main.tex"].clone();
+        assert_eq!(s.read_blob(&dir, &again).unwrap(), b"dddd");
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

@@ -1,31 +1,80 @@
 import { ask } from '@tauri-apps/plugin-dialog';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { syncApi } from '../../shared/api/client';
 import { useAccount } from '../../shared/account';
 import { fmtSize, timeAgo } from '../../shared/format';
 import { useT } from '../../shared/i18n';
-import type { Invite, Members, SharePreview, SyncRole, SyncStatus } from '../../shared/types';
-import { ICloud, ICopy, IDoc, IFolder, IRefresh } from '../../shared/ui/Icons';
+import type { Invite, Members, Peer, SharePreview, SyncRole, SyncStatus } from '../../shared/types';
+import { ICheck, ICloud, ICopy, IDoc, IFolder, IRefresh } from '../../shared/ui/Icons';
 import { useOpenSettings } from '../../shared/ui/SettingsContext';
 
 const TONE: Record<SyncStatus['phase'], string> = {
   off: '', signed_out: 'muted', idle: 'ok', syncing: 'run', offline: 'muted', conflict: 'wait', error: 'err',
 };
 
-export function SyncButton({ status, onOpen }: { status: SyncStatus | null; onOpen: () => void }) {
+const PALETTE = ['#2f7de1', '#2f9e8f', '#c2571a', '#8a4fd1', '#c23a6b', '#5f7d1e'];
+const tint = (id: string) => PALETTE[[...id].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) >>> 0, 7) % PALETTE.length];
+
+function Faces({ people }: { people: Peer[] }) {
   const t = useT();
-  const phase = status?.phase ?? 'off';
-  const tone = TONE[phase];
+  const seen = new Set<string>();
+  const unique = people.filter((p) => !seen.has(p.id) && seen.add(p.id));
+  if (!unique.length) return null;
+  const shown = unique.slice(0, 3);
   return (
-    <button className="rail-btn" data-tip={t.sync.tip(t.sync.phase[phase])} aria-label={t.sync.title} onClick={onOpen}>
-      <ICloud />
-      {tone && <span className={`sync-dot ${tone}`} />}
-    </button>
+    <div className="faces">
+      {shown.map((p) => (
+        <span key={p.id} className="face" style={{ borderColor: tint(p.id) }} title={t.sync.viewing(p.name, p.file)}>
+          {p.avatarUrl ? <img src={p.avatarUrl} alt="" /> : <span style={{ background: tint(p.id) }}>{(p.name[0] || '?').toUpperCase()}</span>}
+        </span>
+      ))}
+      {unique.length > shown.length && <span className="face more">{t.sync.more(unique.length - shown.length)}</span>}
+    </div>
   );
 }
 
-export default function SyncDialog({ path, status, setStatus, onClose, onOpenFile }: {
-  path: string; status: SyncStatus | null; setStatus: (s: SyncStatus) => void;
+export default function ShareMenu({ path, name, status, setStatus, onOpenFile, people }: {
+  path: string; name: string; status: SyncStatus | null; setStatus: (s: SyncStatus) => void;
+  onOpenFile: (file: string) => void; people: Peer[];
+}) {
+  const t = useT();
+  const { account } = useAccount();
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const phase = status?.phase ?? 'off';
+  const tone = TONE[phase];
+
+  useEffect(() => {
+    if (!open) return;
+    const down = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    window.addEventListener('mousedown', down);
+    window.addEventListener('keydown', key);
+    return () => { window.removeEventListener('mousedown', down); window.removeEventListener('keydown', key); };
+  }, [open]);
+
+  return (
+    <div className="share" ref={box}>
+      <Faces people={people.filter((p) => p.id !== account?.id)} />
+      <button
+        className={`share-btn ${open ? 'on' : ''}`} title={t.sync.tip(t.sync.phase[phase])}
+        aria-expanded={open} onClick={() => setOpen((v) => !v)}
+      >
+        <ICloud size={15} /> {t.sync.share}
+        {tone && <span className={`sync-dot ${tone}`} />}
+      </button>
+      {open && (
+        <SharePanel
+          path={path} name={name} status={status} setStatus={setStatus}
+          onClose={() => setOpen(false)} onOpenFile={onOpenFile}
+        />
+      )}
+    </div>
+  );
+}
+
+function SharePanel({ path, name, status, setStatus, onClose, onOpenFile }: {
+  path: string; name: string; status: SyncStatus | null; setStatus: (s: SyncStatus) => void;
   onClose: () => void; onOpenFile: (file: string) => void;
 }) {
   const t = useT();
@@ -37,24 +86,25 @@ export default function SyncDialog({ path, status, setStatus, onClose, onOpenFil
   const [inviteRole, setInviteRole] = useState<SyncRole>('editor');
   const [invite, setInvite] = useState<Invite | null>(null);
   const [copied, setCopied] = useState(false);
+  const [preview, setPreview] = useState<SharePreview | null>(null);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
   const linked = !!status?.cloudId;
   const owner = members?.role === 'owner';
+  const phase = status?.phase ?? 'off';
 
   const run = async <T,>(f: () => Promise<T>) => {
     setBusy(true); setError('');
     try { return await f(); } catch (e) { setError(String(e)); return undefined; } finally { setBusy(false); }
   };
-  const loadMembers = () => syncApi.members(path).then(setMembers).catch((e) => setError(String(e)));
-  useEffect(() => { if (linked && account) loadMembers(); }, [linked, !!account]);
-  const [preview, setPreview] = useState<SharePreview | null>(null);
-  const [picked, setPicked] = useState<Set<string>>(new Set());
   useEffect(() => {
-    if (linked || !account) return;
-    syncApi.preview(path).then((p) => {
+    if (!account) return;
+    if (linked) syncApi.members(path).then(setMembers).catch((e) => setError(String(e)));
+    else syncApi.preview(path).then((p) => {
       setPreview(p);
       setPicked(new Set(p.external.filter((e) => e.exists).map((e) => e.id)));
     }).catch((e) => setError(String(e)));
   }, [linked, !!account]);
+
   const total = preview ? preview.bytes + preview.external.filter((e) => picked.has(e.id)).reduce((n, e) => n + e.bytes, 0) : 0;
   const over = !!preview && total > preview.limit;
   const toggle = (id: string) => setPicked((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
@@ -80,137 +130,130 @@ export default function SyncDialog({ path, status, setStatus, onClose, onOpenFil
     setCopied(true);
   };
   const setRole = (user: string, role: SyncRole) => run(async () => setMembers(await syncApi.setRole(path, user, role)));
-  const remove = async (user: string, name: string) => {
-    if (!(await ask(t.sync.removeConfirm(name), { kind: 'warning' }))) return;
+  const remove = async (user: string, who: string) => {
+    if (!(await ask(t.sync.removeConfirm(who), { kind: 'warning' }))) return;
     await run(async () => setMembers(await syncApi.removeMember(path, user)));
   };
 
-  const phase = status?.phase ?? 'off';
   return (
-    <div className="modal-back" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="modal sync-modal" onKeyDown={(e) => { if (e.key === 'Escape') onClose(); }}>
-        <div className="modal-head">
-          <div className="modal-title">{t.sync.title}</div>
-          <div className="modal-sub">{t.sync.sub}</div>
-        </div>
-
-        {!account ? (
-          <div className="sync-empty">
-            <p>{t.sync.signInFirst}</p>
-            <button className="btn primary" onClick={() => { onClose(); openSettings('account'); }}>{t.sync.signIn}</button>
+    <div className="share-pop" role="dialog" aria-label={t.sync.title}>
+      <div className="share-head">
+        <div className="share-title ellipsis">{t.sync.shareTitle(name)}</div>
+        {linked && account && (
+          <div className="share-status">
+            <span className={`sync-dot inline ${TONE[phase]}`} />
+            <span className="ellipsis">{t.sync.phase[phase]}{status && status.lastSync > 0 ? ` · ${timeAgo(status.lastSync)}` : ''}</span>
+            <button className="icon-btn sm" title={t.sync.now} disabled={busy || phase === 'syncing'} onClick={now}><IRefresh size={13} /></button>
           </div>
-        ) : !linked ? (
-          <div className="share-plan">
-            <p className="share-intro">{t.sync.shareIntro}</p>
-            {!preview ? <div className="muted">…</div> : (
-              <>
-                <div className="share-own"><IFolder size={14} /> {t.sync.projectSize(preview.files, fmtSize(preview.bytes))}</div>
-                {preview.external.length > 0 && (
-                  <div className="field">
-                    <span>{t.sync.externalTitle}</span>
-                    <div className="sync-list">
-                      {preview.external.map((e) => (
-                        <label key={e.id} className={`share-item ${e.exists ? '' : 'gone'}`} title={e.path}>
-                          <input type="checkbox" disabled={!e.exists || busy} checked={picked.has(e.id)} onChange={() => toggle(e.id)} />
-                          {e.kind === 'file' ? <IDoc size={14} /> : <IFolder size={14} />}
-                          <span className="share-name">
-                            <span className="ellipsis">{e.name}</span>
-                            <span className="ellipsis muted share-path">{e.path}</span>
-                          </span>
-                          <span className="muted share-size">{e.exists ? t.sync.itemSize(e.files, fmtSize(e.bytes)) : t.sync.missing}</span>
-                        </label>
-                      ))}
-                    </div>
-                    <div className="hint">{t.sync.externalHint}</div>
-                  </div>
-                )}
-                <div className={`share-total ${over ? 'over' : ''}`}>
-                  <div className="share-bar"><i style={{ width: `${Math.min(100, (total / preview.limit) * 100)}%` }} /></div>
-                  <span>{t.sync.total(fmtSize(total), fmtSize(preview.limit))}</span>
-                </div>
-                {over && <div className="banner err">{t.sync.overLimit}</div>}
-                <button className="btn primary" disabled={busy || over} onClick={share}><ICloud /> {busy ? t.sync.sharing : t.sync.share}</button>
-              </>
-            )}
-          </div>
-        ) : (
-          <>
-            <div className="sync-state">
-              <span className={`sync-dot inline ${TONE[phase]}`} />
-              <span>{t.sync.phase[phase]}</span>
-              {status && status.lastSync > 0 && <span className="muted">· {t.sync.lastSync(timeAgo(status.lastSync))}</span>}
-              <button className="btn sm ghost" disabled={busy || phase === 'syncing'} onClick={now}><IRefresh size={14} /> {t.sync.now}</button>
-            </div>
-            {status?.message && <div className={`banner ${phase === 'error' ? 'err' : ''}`}>{status.message}</div>}
-            {status?.role && status.role !== 'owner' && status.role !== 'editor' && <div className="hint">{t.sync.readOnly}</div>}
-
-            {status && status.conflicts.length > 0 && (
-              <div className="field">
-                <span>{t.sync.conflicts}</span>
-                <div className="sync-list">
-                  {status.conflicts.map((f) => (
-                    <button key={f} className="sync-file" onClick={() => { onClose(); onOpenFile(f); }}><code>{f}</code></button>
-                  ))}
-                </div>
-                <div className="hint">{t.sync.conflictsHint}</div>
-              </div>
-            )}
-
-            {members && (
-              <div className="field">
-                <span>{t.sync.members}</span>
-                <div className="sync-list">
-                  {members.members.map((u) => (
-                    <div key={u.id} className="sync-member">
-                      {u.avatarUrl ? <img src={u.avatarUrl} alt="" /> : <span className="sync-avatar">{(u.name[0] || '?').toUpperCase()}</span>}
-                      <span className="ellipsis">{u.name}{u.id === account.id && <span className="muted"> ({t.sync.you})</span>}</span>
-                      {owner && u.role !== 'owner' ? (
-                        <>
-                          <select value={u.role === 'commenter' ? 'viewer' : u.role} disabled={busy} onChange={(e) => setRole(u.id, e.target.value as SyncRole)}>
-                            <option value="editor">{t.sync.roles.editor}</option>
-                            <option value="viewer">{t.sync.roles.viewer}</option>
-                          </select>
-                          <button className="btn sm ghost" disabled={busy} onClick={() => remove(u.id, u.name)}>{t.sync.remove}</button>
-                        </>
-                      ) : <span className="muted sync-role">{t.sync.roles[u.role]}</span>}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {owner && (
-              <div className="field">
-                <span>{t.sync.invite}</span>
-                <div className="path-row">
-                  <select value={inviteRole} onChange={(e) => { setInviteRole(e.target.value as SyncRole); setInvite(null); }}>
-                    <option value="editor">{t.sync.roles.editor}</option>
-                    <option value="viewer">{t.sync.roles.viewer}</option>
-                  </select>
-                  <button className="btn" disabled={busy} onClick={createInvite}>{t.sync.createInvite}</button>
-                </div>
-                {invite && (
-                  <>
-                    <div className="path-row">
-                      <code className="ellipsis sync-token">{invite.token}</code>
-                      <button className="btn ghost" onClick={copy}><ICopy /> {copied ? t.sync.copied : t.sync.copy}</button>
-                    </div>
-                    <div className="hint">{t.sync.inviteHint}</div>
-                  </>
-                )}
-              </div>
-            )}
-          </>
         )}
-
-        {error && <div className="banner err" onClick={() => setError('')}>{error}</div>}
-        <div className="modal-foot">
-          {linked && account && (members && !owner
-            ? <button className="btn ghost danger-soft sync-left" disabled={busy} onClick={leave}>{t.sync.leave}</button>
-            : <button className="btn ghost sync-left" disabled={busy} onClick={unlink}>{t.sync.unlink}</button>)}
-          <button className="btn" onClick={onClose}>{t.common.close}</button>
-        </div>
       </div>
+
+      {!account ? (
+        <div className="share-body">
+          <p className="share-note">{t.sync.signInFirst}</p>
+          <div className="share-foot">
+            <button className="btn primary sm" onClick={() => { onClose(); openSettings('account'); }}>{t.sync.signIn}</button>
+          </div>
+        </div>
+      ) : !linked ? (
+        <div className="share-body">
+          <p className="share-note">{t.sync.shareIntro}</p>
+          {!preview ? <div className="muted share-note">…</div> : (
+            <>
+              <div className="share-own"><IFolder size={13} /> {t.sync.projectSize(preview.files, fmtSize(preview.bytes))}</div>
+              {preview.external.length > 0 && (
+                <>
+                  <div className="share-label" title={t.sync.externalHint}>{t.sync.externalTitle}</div>
+                  <div className="share-list">
+                    {preview.external.map((e) => (
+                      <label key={e.id} className={`share-item ${e.exists ? '' : 'gone'}`} title={e.path}>
+                        <input type="checkbox" disabled={!e.exists || busy} checked={picked.has(e.id)} onChange={() => toggle(e.id)} />
+                        {e.kind === 'file' ? <IDoc size={13} /> : <IFolder size={13} />}
+                        <span className="ellipsis share-name">{e.name}</span>
+                        <span className="muted share-size">{e.exists ? fmtSize(e.bytes) : t.sync.missing}</span>
+                      </label>
+                    ))}
+                  </div>
+                </>
+              )}
+              <div className={`share-total ${over ? 'over' : ''}`}>
+                <div className="share-bar"><i style={{ width: `${Math.min(100, (total / preview.limit) * 100)}%` }} /></div>
+                <span>{t.sync.total(fmtSize(total), fmtSize(preview.limit))}</span>
+              </div>
+              {over && <p className="share-note err">{t.sync.overLimit}</p>}
+              <div className="share-foot">
+                <button className="btn primary sm" disabled={busy || over} onClick={share}>{busy ? t.sync.sharing : t.sync.share}</button>
+              </div>
+            </>
+          )}
+        </div>
+      ) : (
+        <div className="share-body">
+          {status?.message && <p className={`share-note ${phase === 'error' ? 'err' : ''}`}>{status.message}</p>}
+          {status?.role && status.role !== 'owner' && status.role !== 'editor' && <p className="share-note">{t.sync.readOnly}</p>}
+
+          {status && status.conflicts.length > 0 && (
+            <>
+              <div className="share-label" title={t.sync.conflictsHint}>{t.sync.conflicts}</div>
+              <div className="share-list">
+                {status.conflicts.map((f) => (
+                  <button key={f} className="share-item link" onClick={() => { onClose(); onOpenFile(f); }}><IDoc size={13} /><span className="ellipsis">{f}</span></button>
+                ))}
+              </div>
+            </>
+          )}
+
+          {owner && (
+            <div className="share-invite">
+              <select value={inviteRole} onChange={(e) => { setInviteRole(e.target.value as SyncRole); setInvite(null); }}>
+                <option value="editor">{t.sync.roles.editor}</option>
+                <option value="viewer">{t.sync.roles.viewer}</option>
+              </select>
+              <button className="btn sm" disabled={busy} onClick={createInvite}>{t.sync.createInvite}</button>
+            </div>
+          )}
+          {invite && (
+            <div className="share-token" title={t.sync.inviteHint}>
+              <code className="ellipsis">{invite.token}</code>
+              <button className="icon-btn sm" title={copied ? t.sync.copied : t.sync.copy} onClick={copy}>{copied ? <ICheck size={13} /> : <ICopy size={13} />}</button>
+            </div>
+          )}
+
+          {members && (
+            <>
+              <div className="share-label">{t.sync.members}</div>
+              <div className="share-people">
+                {members.members.map((u) => (
+                  <div key={u.id} className="share-person">
+                    {u.avatarUrl ? <img src={u.avatarUrl} alt="" /> : <span className="sync-avatar">{(u.name[0] || '?').toUpperCase()}</span>}
+                    <span className="share-who">
+                      <span className="ellipsis">{u.name}{u.id === account.id && <span className="muted"> ({t.sync.you})</span>}</span>
+                      {u.email && <span className="ellipsis muted">{u.email}</span>}
+                    </span>
+                    {owner && u.role !== 'owner' ? (
+                      <select
+                        value={u.role === 'commenter' ? 'viewer' : u.role} disabled={busy}
+                        onChange={(e) => (e.target.value === 'remove' ? remove(u.id, u.name) : setRole(u.id, e.target.value as SyncRole))}
+                      >
+                        <option value="editor">{t.sync.roles.editor}</option>
+                        <option value="viewer">{t.sync.roles.viewer}</option>
+                        <option value="remove">{t.sync.remove}</option>
+                      </select>
+                    ) : <span className="muted share-role">{t.sync.roles[u.role]}</span>}
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+
+          <div className="share-foot">
+            {members && !owner
+              ? <button className="share-link danger" disabled={busy} onClick={leave}>{t.sync.leave}</button>
+              : <button className="share-link" disabled={busy} onClick={unlink}>{t.sync.unlink}</button>}
+          </div>
+        </div>
+      )}
+      {error && <p className="share-note err" onClick={() => setError('')}>{error}</p>}
     </div>
   );
 }

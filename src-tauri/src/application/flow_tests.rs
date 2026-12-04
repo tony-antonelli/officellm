@@ -12,7 +12,7 @@ use super::registry::{Compilers, Hosts, Llms};
 use super::skills::SkillService;
 use crate::domain::agent::{SessionStatus, ENV_SESSION};
 use crate::domain::build::{BuildState, BuildStatus};
-use crate::domain::catalog::LlmInfo;
+use crate::domain::catalog::{Access, LlmInfo, TurnOptions};
 use crate::domain::chat::ChatEvent;
 use crate::domain::history::Origin;
 use crate::domain::skill::MarketSkill;
@@ -51,6 +51,7 @@ type Env = Vec<(String, String)>;
 struct FakeLlm {
     seen: Arc<Mutex<Vec<String>>>,
     envs: Arc<Mutex<Vec<Env>>>,
+    options: Arc<Mutex<Vec<TurnOptions>>>,
 }
 
 struct NoopHandle;
@@ -77,6 +78,7 @@ impl AgentRuntime for FakeLlm {
     fn start(&self, turn: TurnRequest, sink: Arc<dyn TurnSink>) -> AppResult<Box<dyn TurnHandle>> {
         self.seen.lock().unwrap().push(turn.text.clone());
         self.envs.lock().unwrap().push(turn.env.clone());
+        self.options.lock().unwrap().push(turn.options.clone());
         let main = turn.dir.join("main.tex");
         std::thread::spawn(move || {
             if let Ok(t) = std::fs::read_to_string(&main) {
@@ -254,6 +256,11 @@ fn create_build_and_chat() {
             prompt: "Viết mở đầu".into(),
             files: vec![],
             display: json!({ "text": "Viết mở đầu", "attachments": [], "images": [] }),
+            options: TurnOptions {
+                model: Some("opus".into()),
+                effort: Some("bad value".into()),
+                access: Some(Access::Plan),
+            },
         })
         .unwrap();
     wait_until("lượt kết thúc", Duration::from_secs(5), || {
@@ -265,6 +272,14 @@ fn create_build_and_chat() {
     });
     assert!(chats.running().is_empty());
 
+    assert_eq!(
+        llm.options.lock().unwrap()[0],
+        TurnOptions {
+            model: Some("opus".into()),
+            effort: None,
+            access: Some(Access::Plan),
+        }
+    );
     let prompt = llm.seen.lock().unwrap()[0].clone();
     assert!(
         prompt.starts_with("<officellm-context>")
@@ -342,6 +357,7 @@ fn create_build_and_chat() {
             prompt: "Tiếp".into(),
             files: vec![],
             display: json!({ "text": "Tiếp" }),
+            options: Default::default(),
         })
         .unwrap();
     wait_until("lượt hai kết thúc", Duration::from_secs(5), || {
