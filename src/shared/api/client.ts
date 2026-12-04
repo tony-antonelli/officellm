@@ -1,0 +1,94 @@
+import { invoke } from '@tauri-apps/api/core';
+import type {
+  Account, AccountState, Agent, AgentDraft, AgentSession, AuthProvider, InstalledSkill, MarketSkill, SkillScope, BuildState, ChangedFile, Conversation, FileDiff, VersionSummary, FileRef, FileStat, Llm, LogEntry, Manifest, ProjectCommand, Recent, SourceFile, Template,
+  CloudProject, Invite, Members, SyncRole, SyncStatus,
+} from '../types';
+
+export const projectsApi = {
+  listRecent: () => invoke<Recent[]>('list_recent'),
+  removeRecent: (path: string) => invoke<void>('remove_recent', { path }),
+  listTemplates: () => invoke<Template[]>('list_templates'),
+  defaultParentDir: () => invoke<string>('default_parent_dir'),
+  create: (a: { name: string; parent: string; llm: string; template: string; kind: string }) =>
+    invoke<{ path: string; manifest: Manifest }>('create_project', a),
+  open: (path: string) => invoke<Manifest>('open_project', { path }),
+  apply: (path: string, op: ProjectCommand) => invoke<Manifest>('project_op', { path, op }),
+  createConversation: (path: string, llm: string, purpose: string) => invoke<Conversation>('create_conversation', { path, llm, purpose }),
+  history: (path: string, conv: string) => invoke<LogEntry[]>('read_history', { path, conv }),
+};
+
+export const filesApi = {
+  readPdf: (path: string) => invoke<ArrayBuffer>('read_pdf', { path }),
+  sources: (path: string) => invoke<SourceFile[]>('read_tex_files', { path }),
+  readSource: (path: string, file: string) => invoke<string>('read_source', { path, file }),
+  writeSource: (path: string, file: string, text: string) => invoke<void>('write_source', { path, file, text }),
+  saveAttachment: (path: string, name: string, base64: string) => invoke<string>('save_attachment', { path, name, base64 }),
+  exportPdf: (path: string, dest: string) => invoke<void>('export_pdf', { path, dest }),
+  stat: (paths: string[]) => invoke<FileStat[]>('file_info', { paths }),
+  inspectPaths: (path: string, inputs: string[]) => invoke<FileStat[]>('inspect_paths', { path, inputs }),
+};
+
+export const buildApi = {
+  watch: (path: string) => invoke<BuildState>('watch_project', { path }),
+  unwatch: (path: string) => invoke<void>('unwatch_project', { path }),
+  now: (path: string) => invoke<void>('build_now', { path }),
+};
+
+export const chatApi = {
+  detectLlms: () => invoke<Llm[]>('detect_llms'),
+  send: (a: { path: string; conv: string; prompt: string; files: FileRef[]; display: unknown }) => invoke<void>('chat_send', a),
+  answerPermission: (a: { conv: string; id: string; behavior: 'allow' | 'deny'; always: boolean }) => invoke<void>('chat_permission', a),
+  stop: (conv: string) => invoke<void>('chat_stop', { conv }),
+  running: () => invoke<string[]>('chat_running'),
+};
+
+export const historyApi = {
+  list: (path: string) => invoke<VersionSummary[]>('history_list', { path }),
+  files: (path: string, id: string, againstCurrent: boolean) => invoke<ChangedFile[]>('history_files', { path, id, againstCurrent }),
+  diff: (path: string, id: string, file: string, againstCurrent: boolean) => invoke<FileDiff>('history_diff', { path, id, file, againstCurrent }),
+  checkpoint: (path: string, label: string) => invoke<VersionSummary | null>('history_checkpoint', { path, label }),
+  restore: (path: string, id: string, file?: string) => invoke<VersionSummary>('history_restore', { path, id, file: file ?? null }),
+  openPdf: (path: string, id: string) => invoke<void>('history_open_pdf', { path, id }),
+};
+
+export const accountApi = {
+  state: () => invoke<AccountState>('account_state'),
+  finishOnboarding: () => invoke<AccountState>('account_finish_onboarding'),
+  login: (provider: AuthProvider) => invoke<Account>('account_login', { provider }),
+  cancelLogin: () => invoke<void>('account_cancel_login'),
+  refresh: () => invoke<Account | null>('account_refresh'),
+  logout: () => invoke<void>('account_logout'),
+};
+
+export const syncApi = {
+  status: (path: string) => invoke<SyncStatus>('sync_status', { path }),
+  link: (path: string) => invoke<SyncStatus>('sync_link', { path }),
+  unlink: (path: string) => invoke<SyncStatus>('sync_unlink', { path }),
+  now: (path: string) => invoke<SyncStatus>('sync_now', { path }),
+  watch: (path: string) => invoke<void>('sync_watch', { path }),
+  poke: (path: string) => invoke<void>('sync_poke', { path }),
+  cloud: () => invoke<CloudProject[]>('sync_cloud_list'),
+  clone: (id: string, parent: string) => invoke<string>('sync_clone', { id, parent }),
+  accept: (token: string, parent: string) => invoke<string>('sync_accept', { token, parent }),
+  members: (path: string) => invoke<Members>('sync_members', { path }),
+  invite: (path: string, role: SyncRole) => invoke<Invite>('sync_invite', { path, role }),
+  setRole: (path: string, user: string, role: SyncRole) => invoke<Members>('sync_set_role', { path, user, role }),
+  removeMember: (path: string, user: string) => invoke<Members>('sync_remove_member', { path, user }),
+};
+
+export const agentsApi = {
+  list: () => invoke<Agent[]>('agents_list'),
+  save: (draft: AgentDraft) => invoke<Agent>('agent_save', { draft }),
+  remove: (id: string) => invoke<void>('agent_delete', { id }),
+  reset: (id: string) => invoke<Agent>('agent_reset', { id }),
+  sessions: (path: string) => invoke<AgentSession[]>('agent_sessions', { path }),
+  session: (path: string, conv: string) => invoke<AgentSession | null>('conversation_session', { path, conv }),
+  assign: (path: string, conv: string, agent: string) => invoke<AgentSession>('conversation_set_agent', { path, conv, agent }),
+};
+
+export const skillsApi = {
+  list: (scope: SkillScope, path?: string) => invoke<InstalledSkill[]>('skills_list', { scope, path: path ?? null }),
+  market: (query: string) => invoke<MarketSkill[]>('skills_market', { query }),
+  install: (id: string, scope: SkillScope, path?: string) => invoke<InstalledSkill>('skill_install', { id, scope, path: path ?? null }),
+  remove: (name: string, scope: SkillScope, path?: string) => invoke<void>('skill_remove', { name, scope, path: path ?? null }),
+};

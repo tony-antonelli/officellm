@@ -1,0 +1,503 @@
+use serde_json::Value;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use super::agents::{AgentService, Legacy, SessionService};
+use super::guide;
+use super::history::{Checkpoint, HistoryService};
+use super::registry::{Compilers, Hosts, Llms};
+use super::skills::SkillService;
+use crate::domain::catalog::LlmInfo;
+use crate::domain::chat::{
+    is_plain_call, permission_key, ChatEvent, FileRef, LogEntry, UsageRecord,
+};
+use crate::domain::history::Origin;
+use crate::domain::project::{Change, EntryKind};
+use crate::error::AppResult;
+use crate::ports::{
+    EventSink, ProjectStore, RunSpec, RunWorkspace, TurnHandle, TurnRequest, TurnSink,
+};
+use crate::shared::{head, now_ms};
+
+const LAST_PREVIEW: usize = 160;
+const LABEL_LEN: usize = 80;
+const DEFAULT_PURPOSE: &str = "trao đổi về bài viết";
+
+#[derive(Default)]
+struct Turn {
+    handle: Option<Arc<dyn TurnHandle>>,
+    pending: HashMap<String, (String, Value)>,
+}
+
+#[derive(Default)]
+struct Shared {
+    turns: Mutex<HashMap<String, Turn>>,
+    always: Mutex<HashSet<String>>,
+}
+
+pub struct AgentDeps {
+    pub agents: Arc<AgentService>,
+    pub sessions: Arc<SessionService>,
+    pub skills: Arc<SkillService>,
+    pub hosts: Hosts,
+}
+
+pub struct ChatService {
+    store: Arc<dyn ProjectStore>,
+    llms: Llms,
+    agents: AgentDeps,
+    compilers: Compilers,
+    sink: Arc<dyn EventSink>,
+    history: Arc<HistoryService>,
+    clock_label: fn() -> String,
+    shared: Arc<Shared>,
+}
+
+pub struct SendTurn {
+    pub dir: PathBuf,
+    pub conv: String,
+    pub prompt: String,
+    pub files: Vec<FileRef>,
+    pub display: Value,
+}
+
+impl ChatService {
+    pub fn new(
+        store: Arc<dyn ProjectStore>,
+        llms: Llms,
+        agents: AgentDeps,
+        compilers: Compilers,
+        sink: Arc<dyn EventSink>,
+        history: Arc<HistoryService>,
+        clock_label: fn() -> String,
+    ) -> Self {
+        Self {
+            store,
+            llms,
+            agents,
+            compilers,
+            sink,
+            history,
+            clock_label,
+            shared: Default::default(),
+        }
+    }
+
+    pub fn detect(&self) -> Vec<LlmInfo> {
+        self.llms.all().iter().map(|p| p.info()).collect()
+    }
+
+    pub fn running(&self) -> Vec<String> {
+        self.shared.turns.lock().unwrap().keys().cloned().collect()
+    }
+
+    pub fn running_in(&self, dir: &Path) -> bool {
+        let Ok(m) = self.store.load(dir) else {
+            return false;
+        };
+        let turns = self.shared.turns.lock().unwrap();
+        m.conversations.iter().any(|c| turns.contains_key(&c.id))
+    }
+
+    pub fn send(&self, req: SendTurn) -> AppResult<()> {
+        let SendTurn {
+            dir,
+            conv,
+            prompt,
+            files,
+            display,
+        } = req;
+        if self.shared.turns.lock().unwrap().contains_key(&conv) {
+            return Err(tr!(
+                "Hội thoại này đang chạy, chờ xong hoặc bấm Dừng.",
+                "This conversation is running. Wait for it to finish or press Stop."
+            )
+            .into());
+        }
+        let m = self.store.load(&dir)?;
+        let c = m
+            .conversation(&conv)
+            .cloned()
+            .ok_or(tr!("Không thấy hội thoại.", "Conversation not found."))?;
+        let mut session = self.agents.sessions.ensure(
+            &dir,
+            &conv,
+            Legacy {
+                runtime: &c.llm,
+                session: &c.session_id,
+            },
+        )?;
+        let agent = self.agents.agents.resolve(&session.agent_id)?;
+        let runtime = self.llms.get(agent.runtime_for(&c.llm))?;
+        let host = self.agents.hosts.get(&session.host)?;
+        self.agents
+            .sessions
+            .start(&mut session, runtime.id(), host.id())?;
+
+        let src = guide::sources_with_texts(self.store.as_ref(), &dir, &m);
+        let _ = guide::write_guide(self.store.as_ref(), &self.compilers, &dir, &m, &src);
+        guide::sync_sources(self.store.clone(), self.compilers.clone(), dir.clone());
+        let mut text = prompt;
+        if session.is_fresh() {
+            let purpose = if c.purpose.is_empty() {
+                DEFAULT_PURPOSE
+            } else {
+                &c.purpose
+            };
+            let label = self
+                .compilers
+                .for_kind(m.kind())
+                .map(|x| x.label().to_string())
+                .unwrap_or_else(|_| m.kind().to_string());
+            let body =
+                guide::context_body(&m, &src, purpose, &c.llm, &label, &(self.clock_label)());
+            if !self.store.has_log(&dir, &conv) {
+                self.store.append_log(
+                    &dir,
+                    &conv,
+                    &LogEntry::Context {
+                        text: body.clone(),
+                        purpose: c.purpose.clone(),
+                    },
+                );
+            }
+            text = format!("{}\n\n{text}", guide::wrap_context(&body));
+        } else if let Some(note) = self
+            .store
+            .read_truth_seen(&dir, &conv)
+            .and_then(|before| guide::truth_changes(&before, &src))
+        {
+            text = format!("{}\n\n{text}", guide::wrap_context(&note));
+        }
+        let seen = src.seen();
+        self.store
+            .append_log(&dir, &conv, &LogEntry::user(&display, now_ms()));
+        let said = display.get("text").and_then(|v| v.as_str()).unwrap_or("");
+        let last = head(said, LAST_PREVIEW);
+        let label = head(said.trim(), LABEL_LEN);
+        let _ = self.history.checkpoint(
+            &dir,
+            Checkpoint {
+                origin: Origin::BeforeAi,
+                label: &label,
+                conv: Some(&conv),
+            },
+        );
+        let _ = self.record(
+            &dir,
+            Change::RecordActivity {
+                id: conv.clone(),
+                at: now_ms(),
+                last: Some(last),
+            },
+        );
+
+        let mut extra_dirs = vec![self.store.attachments_dir(&dir)];
+        for t in &src.present {
+            let p = Path::new(&t.path);
+            let d = if t.kind != EntryKind::File {
+                Some(p.to_path_buf())
+            } else {
+                p.parent().map(Path::to_path_buf)
+            };
+            extra_dirs.extend(d.filter(|d| !d.as_os_str().is_empty()));
+        }
+
+        let global = self.agents.skills.global_context();
+        extra_dirs.extend(global.home);
+        let mut brief = agent.brief(guide::SYSTEM_NOTE);
+        if !global.brief.is_empty() {
+            brief.push_str("\n\n");
+            brief.push_str(&global.brief);
+        }
+        let workspace = match host.prepare(RunSpec {
+            session: &session,
+            agent: &agent,
+            project_dir: &dir,
+            extra_dirs,
+            brief: &brief,
+        }) {
+            Ok(w) => w,
+            Err(e) => {
+                let _ = self.agents.sessions.finish(&session.id, false);
+                return Err(e);
+            }
+        };
+        let turn = TurnRequest {
+            dir: workspace.workdir().to_path_buf(),
+            session: session.runtime_session.clone(),
+            text,
+            files,
+            extra_dirs: workspace.extra_dirs(),
+            system_note: brief,
+            env: workspace.env(),
+        };
+
+        self.shared
+            .turns
+            .lock()
+            .unwrap()
+            .insert(conv.clone(), Turn::default());
+        let recorder = Arc::new(TurnRecorder {
+            conv: conv.clone(),
+            dir: dir.clone(),
+            store: self.store.clone(),
+            sink: self.sink.clone(),
+            history: self.history.clone(),
+            sessions: self.agents.sessions.clone(),
+            session_id: session.id.clone(),
+            workspace: Mutex::new(Some(workspace)),
+            label,
+            runtime: runtime.id().to_string(),
+            shared: self.shared.clone(),
+            buf: Default::default(),
+        });
+        self.sink.chat(&conv, &ChatEvent::Start);
+        match runtime.start(turn, recorder.clone()) {
+            Ok(h) => {
+                if let Some(t) = self.shared.turns.lock().unwrap().get_mut(&conv) {
+                    t.handle = Some(Arc::from(h));
+                }
+                self.store.write_truth_seen(&dir, &conv, &seen);
+                Ok(())
+            }
+            Err(e) => {
+                recorder.release(false);
+                self.shared.turns.lock().unwrap().remove(&conv);
+                self.sink.chat(
+                    &conv,
+                    &ChatEvent::End {
+                        code: None,
+                        stderr: e.to_string(),
+                    },
+                );
+                Err(e)
+            }
+        }
+    }
+
+    fn record(&self, dir: &Path, change: Change) -> AppResult<()> {
+        record(self.store.as_ref(), dir, change)
+    }
+
+    pub fn answer_permission(
+        &self,
+        conv: &str,
+        id: &str,
+        allow: bool,
+        always: bool,
+    ) -> AppResult<()> {
+        let (handle, tool, input) = {
+            let mut turns = self.shared.turns.lock().unwrap();
+            let t = turns
+                .get_mut(conv)
+                .ok_or(tr!("Hội thoại đã dừng.", "The conversation has stopped."))?;
+            let (tool, input) = t.pending.remove(id).ok_or(tr!(
+                "Yêu cầu đã được trả lời.",
+                "That request was already answered."
+            ))?;
+            (
+                t.handle.clone().ok_or(tr!(
+                    "Hội thoại đang khởi động.",
+                    "The conversation is still starting."
+                ))?,
+                tool,
+                input,
+            )
+        };
+        if allow && always {
+            self.shared
+                .always
+                .lock()
+                .unwrap()
+                .insert(permission_key(&tool, &input));
+        }
+        handle.answer_permission(id, allow, &input)?;
+        let behavior = if allow { "allow" } else { "deny" };
+        self.sink.chat(
+            conv,
+            &ChatEvent::PermissionResolved {
+                id: id.into(),
+                behavior: behavior.into(),
+                always,
+            },
+        );
+        Ok(())
+    }
+
+    pub fn forget(&self, dir: &Path, conv: &str) {
+        let _ = self.agents.sessions.forget(dir, conv);
+    }
+
+    pub fn stop(&self, conv: &str) {
+        let handle = self
+            .shared
+            .turns
+            .lock()
+            .unwrap()
+            .get(conv)
+            .and_then(|t| t.handle.clone());
+        if let Some(h) = handle {
+            h.stop();
+        }
+    }
+}
+
+fn record(store: &dyn ProjectStore, dir: &Path, change: Change) -> AppResult<()> {
+    let mut change = Some(change);
+    store
+        .update(dir, &mut |m| {
+            if let Some(c) = change.take() {
+                m.apply(c);
+            }
+            Ok(())
+        })
+        .map(|_| ())
+}
+
+#[derive(Default)]
+struct Buffers {
+    text: String,
+    thinking: String,
+    last_text: String,
+    session: String,
+}
+
+struct TurnRecorder {
+    conv: String,
+    dir: PathBuf,
+    store: Arc<dyn ProjectStore>,
+    sink: Arc<dyn EventSink>,
+    history: Arc<HistoryService>,
+    sessions: Arc<SessionService>,
+    session_id: String,
+    workspace: Mutex<Option<Box<dyn RunWorkspace>>>,
+    label: String,
+    runtime: String,
+    shared: Arc<Shared>,
+    buf: Mutex<Buffers>,
+}
+
+impl TurnRecorder {
+    fn log(&self, e: LogEntry) {
+        self.store.append_log(&self.dir, &self.conv, &e);
+    }
+
+    fn release(&self, ok: bool) {
+        let _ = self.sessions.finish(&self.session_id, ok);
+        if let Some(w) = self.workspace.lock().unwrap().take() {
+            w.release(ok);
+        }
+    }
+}
+
+impl TurnSink for TurnRecorder {
+    fn event(&self, ev: ChatEvent) {
+        {
+            let mut b = self.buf.lock().unwrap();
+            match &ev {
+                ChatEvent::Session { id } => {
+                    if b.session != *id {
+                        b.session = id.clone();
+                        let _ = self.sessions.bind(&self.session_id, id);
+                    }
+                }
+                ChatEvent::TextStart => b.text.clear(),
+                ChatEvent::TextDelta { text } => b.text.push_str(text),
+                ChatEvent::TextEnd => {
+                    let t = std::mem::take(&mut b.text);
+                    if !t.trim().is_empty() {
+                        b.last_text = t.clone();
+                        self.log(LogEntry::Assistant { text: t });
+                    }
+                }
+                ChatEvent::ThinkingStart => b.thinking.clear(),
+                ChatEvent::ThinkingDelta { text } => b.thinking.push_str(text),
+                ChatEvent::ThinkingEnd => {
+                    let t = std::mem::take(&mut b.thinking);
+                    if !t.trim().is_empty() {
+                        self.log(LogEntry::Thinking { text: t });
+                    }
+                }
+                ChatEvent::Assistant { text } if !text.trim().is_empty() => {
+                    b.last_text = text.clone()
+                }
+                ChatEvent::Usage(usage) => self.store.append_usage(
+                    &self.dir,
+                    &UsageRecord {
+                        conv: self.conv.clone(),
+                        at: now_ms(),
+                        runtime: self.runtime.clone(),
+                        usage: *usage,
+                    },
+                ),
+                ChatEvent::Permission {
+                    id, tool, input, ..
+                } => {
+                    if let Some(t) = self.shared.turns.lock().unwrap().get_mut(&self.conv) {
+                        t.pending.insert(id.clone(), (tool.clone(), input.clone()));
+                    }
+                }
+                _ => {}
+            }
+        }
+        if let Some(e) = ev.as_log() {
+            self.log(e);
+        }
+        self.sink.chat(&self.conv, &ev);
+    }
+
+    fn auto_allow(&self, tool: &str, input: &Value) -> bool {
+        let search = tool == "Bash"
+            && self.store.search_command().is_some_and(|prefix| {
+                input
+                    .get("command")
+                    .and_then(|v| v.as_str())
+                    .is_some_and(|c| is_plain_call(c, &prefix))
+            });
+        search
+            || self
+                .shared
+                .always
+                .lock()
+                .unwrap()
+                .contains(&permission_key(tool, input))
+    }
+
+    fn finish(&self, code: Option<i32>, stderr: String) {
+        let last = head(&self.buf.lock().unwrap().last_text, LAST_PREVIEW);
+        let _ = record(
+            self.store.as_ref(),
+            &self.dir,
+            Change::RecordActivity {
+                id: self.conv.clone(),
+                at: now_ms(),
+                last: Some(last),
+            },
+        );
+        let failed = code.map(|c| c != 0).unwrap_or(false);
+        self.release(!failed);
+        if failed && !stderr.trim().is_empty() {
+            self.log(LogEntry::Error {
+                text: stderr.trim().to_string(),
+            });
+        }
+        let _ = self.history.checkpoint(
+            &self.dir,
+            Checkpoint {
+                origin: Origin::AfterAi,
+                label: &self.label,
+                conv: Some(&self.conv),
+            },
+        );
+        self.shared.turns.lock().unwrap().remove(&self.conv);
+        self.sink.chat(
+            &self.conv,
+            &ChatEvent::End {
+                code,
+                stderr: if failed { stderr } else { String::new() },
+            },
+        );
+    }
+}

@@ -1,0 +1,182 @@
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { useAccount } from '../shared/account';
+import { chatApi } from '../shared/api/client';
+import { useT } from '../shared/i18n';
+import { onMenu } from '../shared/api/events';
+import type { Llm } from '../shared/types';
+import { OpenSettings, type SettingsPage } from '../shared/ui/SettingsContext';
+import { TabActive } from '../shared/ui/TabContext';
+import type { OnboardingIntent } from '../features/onboarding/Onboarding';
+import Home from '../features/home/Home';
+import type { TabMeta } from '../features/workspace/Workspace';
+import { hideSplash } from './splash';
+import TabBar, { type TabInfo } from './TabBar';
+import { useTabs, type Tab } from './useTabs';
+import { useTabSleep } from './useTabSleep';
+import { useNavHistory, type Place, type Restore } from './useNavHistory';
+import type { View } from '../features/workspace/view';
+
+const Onboarding = lazy(() => import('../features/onboarding/Onboarding'));
+const SettingsDialog = lazy(() => import('../features/settings/SettingsDialog'));
+const Workspace = lazy(() => import('../features/workspace/Workspace'));
+
+const PageLoading = () => <div className="page-loading" aria-busy="true"><span className="spinner" /></div>;
+
+const baseName = (p: string) => p.replace(/\/+$/, '').split('/').pop() || p;
+
+function Ready() {
+  useEffect(() => { hideSplash(); }, []);
+  return null;
+}
+
+export default function App() {
+  const tabs = useTabs();
+  const [llms, setLlms] = useState<Llm[]>([]);
+  const [detecting, setDetecting] = useState(true);
+  const account = useAccount();
+  const [intent, setIntent] = useState<OnboardingIntent>(null);
+  const clearIntent = useCallback(() => setIntent(null), []);
+  const finishOnboarding = (next: OnboardingIntent) => {
+    const active = tabs.tabs.find((x) => x.id === tabs.active);
+    if (next && active?.project) tabs.add();
+    setIntent(next);
+  };
+  const [meta, setMeta] = useState<Record<string, TabMeta>>({});
+  const [settings, setSettings] = useState<SettingsPage | null>(null);
+  const t = useT();
+  const openSettings = useCallback((page?: SettingsPage) => setSettings(page ?? 'account'), []);
+  const closeSettings = useCallback(() => setSettings(null), []);
+  const tabsRef = useRef(tabs);
+  tabsRef.current = tabs;
+  const [views, setViews] = useState<Record<string, View>>({});
+  const [restore, setRestore] = useState<Restore | null>(null);
+  const reportView = useCallback((id: string, v: View) => setViews((all) => (all[id] === v ? all : { ...all, [id]: v })), []);
+  const activeTab = tabs.tabs.find((x) => x.id === tabs.active);
+  const place: Place = activeTab?.project ? { project: activeTab.project, view: views[activeTab.id] } : { project: null };
+  const go = useCallback((p: Place) => {
+    const tb = tabsRef.current;
+    if (!p.project) { tb.goHome(); return; }
+    const existing = tb.tabs.find((x) => x.project === p.project);
+    if (existing) tb.select(existing.id);
+    else tb.add(p.project);
+    if (p.view) setRestore({ project: p.project, view: p.view, token: Date.now() });
+  }, []);
+  const nav = useNavHistory(place, go);
+  const sleep = useTabSleep(tabs.tabs, tabs.active, meta, views);
+  const navRef = useRef(nav);
+  navRef.current = nav;
+
+  useEffect(() => {
+    chatApi.detectLlms().then(setLlms).catch(() => setLlms([])).finally(() => setDetecting(false));
+  }, []);
+  useEffect(() => {
+    const h = (e: WheelEvent) => { if (e.ctrlKey && !(e.target as HTMLElement)?.closest?.('.pdf-container')) e.preventDefault(); };
+    window.addEventListener('wheel', h, { passive: false });
+    return () => window.removeEventListener('wheel', h);
+  }, []);
+
+  useEffect(() => onMenu((action) => {
+    const t = tabsRef.current;
+    if (action === 'new_tab') t.add();
+    if (action === 'close_tab') t.close(t.active);
+    if (action === 'settings') setSettings('account');
+  }), []);
+
+  useEffect(() => {
+    const mouse = (e: MouseEvent) => {
+      if (e.button === 3) { e.preventDefault(); navRef.current.back(); }
+      if (e.button === 4) { e.preventDefault(); navRef.current.forward(); }
+    };
+    window.addEventListener('mouseup', mouse);
+    return () => window.removeEventListener('mouseup', mouse);
+  }, []);
+
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const t = tabsRef.current;
+      const typing = (e.target as HTMLElement)?.closest?.('input, textarea, [contenteditable="true"], .cm-editor');
+      if (e.metaKey && !e.shiftKey && !e.altKey && !e.ctrlKey && !typing && (e.key === '[' || e.key === ']')) {
+        e.preventDefault();
+        if (e.key === '[') navRef.current.back(); else navRef.current.forward();
+        return;
+      }
+      if (e.ctrlKey && e.key === 'Tab') { e.preventDefault(); t.step(e.shiftKey ? -1 : 1); return; }
+      if (!e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === ',') { e.preventDefault(); setSettings((p) => p ?? 'account'); return; }
+      if (/^[1-9]$/.test(e.key)) { e.preventDefault(); t.nth(Number(e.key)); return; }
+      if (e.shiftKey && (e.key === '[' || e.key === '{')) { e.preventDefault(); t.step(-1); }
+      if (e.shiftKey && (e.key === ']' || e.key === '}')) { e.preventDefault(); t.step(1); }
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, []);
+
+  useEffect(() => {
+    const open = new Set(tabs.tabs.map((t) => t.id));
+    setMeta((m) => (Object.keys(m).every((id) => open.has(id)) ? m : Object.fromEntries(Object.entries(m).filter(([id]) => open.has(id)))));
+  }, [tabs.tabs]);
+
+  const reportMeta = useCallback((id: string, m: TabMeta) => setMeta((all) => (
+    all[id]?.title === m.title && all[id]?.busy === m.busy ? all : { ...all, [id]: m }
+  )), []);
+
+  const info = (tab: Tab): TabInfo => (tab.project
+    ? { title: meta[tab.id]?.title || baseName(tab.project), busy: meta[tab.id]?.busy || '' }
+    : { title: t.tabs.home, busy: '' });
+
+  const current = tabs.tabs.find((x) => x.id === tabs.active);
+  const currentTitle = current ? info(current).title : '';
+  useEffect(() => { document.title = currentTitle ? `${currentTitle} · OfficeLLM` : 'OfficeLLM'; }, [currentTitle]);
+
+  if (!account.loaded) return <div className="frame" />;
+  if (!account.onboarded) {
+    return (
+      <div className="frame">
+        <Suspense fallback={null}>
+          <Ready />
+          <Onboarding llms={llms} detecting={detecting} onFinish={finishOnboarding} />
+        </Suspense>
+      </div>
+    );
+  }
+
+  return (
+    <OpenSettings.Provider value={openSettings}>
+    <div className="frame">
+      <TabBar
+        tabs={tabs.tabs} active={tabs.active} info={info}
+        onSelect={tabs.select} onClose={tabs.close} onAdd={() => tabs.add()} onMove={tabs.move} nav={nav}
+      />
+      {tabs.tabs.map((t) => {
+        const on = t.id === tabs.active;
+        if (t.project && !sleep.live.has(t.id)) return <div key={t.id} className="frame-page" hidden />;
+        const moved = restore?.project === t.project ? restore : null;
+        const wake = sleep.wake(t.id);
+        const back = wake && (!moved || wake.token > moved.token) ? wake : moved;
+        return (
+          <div key={t.id} className="frame-page" hidden={!on}>
+            <TabActive.Provider value={on}>
+              {t.project
+                ? (
+                  <Suspense fallback={<PageLoading />}>
+                    {on && <Ready />}
+                    <Workspace
+                      key={t.project} path={t.project} llms={llms} onHome={tabs.goHome} onMeta={(m) => reportMeta(t.id, m)}
+                      onView={(v) => reportView(t.id, v)} restore={back}
+                    />
+                  </Suspense>
+                )
+                : <>{on && <Ready />}<Home llms={llms} onOpen={(p) => tabs.openProject(t.id, p)} intent={on ? intent : null} onIntentDone={clearIntent} /></>}
+            </TabActive.Provider>
+          </div>
+        );
+      })}
+      {settings && (
+        <Suspense fallback={null}>
+          <SettingsDialog llms={llms} detecting={detecting} page={settings} onPage={setSettings} onClose={closeSettings} />
+        </Suspense>
+      )}
+    </div>
+    </OpenSettings.Provider>
+  );
+}

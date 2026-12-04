@@ -1,0 +1,339 @@
+import { Hono, type Context } from 'hono';
+import { randomToken, sha256Hex, sha256HexBytes } from '../crypto';
+import type { AppEnv, Bindings } from '../env';
+import { requireUser } from '../sessions';
+
+export type Role = 'owner' | 'editor' | 'commenter' | 'viewer';
+
+const RANK: Record<Role, number> = { viewer: 0, commenter: 1, editor: 2, owner: 3 };
+const INVITE_ROLES: Role[] = ['editor', 'commenter', 'viewer'];
+const INVITE_PREFIX = 'inv_';
+const INVITE_DAYS = 7;
+const MAX_FILES = 5000;
+const MAX_FILES_JSON = 1_500_000;
+const MAX_META_JSON = 256 * 1024;
+const MAX_QUERY_HASHES = 1000;
+const LIST_LIMIT = 1000;
+const HASH = /^[0-9a-f]{64}$/;
+
+type ProjectRow = { id: string; owner_id: string; name: string; kind: string; head: string | null; created_at: number; updated_at: number };
+type VersionRow = { id: string; parent: string | null; author_id: string | null; author_name: string | null; message: string; meta: string; files: string; file_count: number; created_at: number };
+type Ctx = Context<AppEnv>;
+
+const blobKey = (projectId: string, hash: string) => `projects/${projectId}/blobs/${hash}`;
+
+const maxUpload = (env: Bindings) => {
+  const n = Number(env.MAX_UPLOAD_MB);
+  return (Number.isFinite(n) && n > 0 ? n : 100) * 1024 * 1024;
+};
+
+const validPath = (p: string) =>
+  p.length > 0
+  && p.length <= 512
+  && !p.startsWith('/')
+  && !p.includes('\\')
+  && !/[\u0000-\u001f]/.test(p)
+  && p.split('/').every((s) => s !== '' && s !== '.' && s !== '..');
+
+const cleanName = (v: unknown) => (typeof v === 'string' ? v.trim().slice(0, 120) : '');
+
+const describeProject = (p: ProjectRow, role: Role) => ({
+  id: p.id,
+  name: p.name,
+  kind: p.kind,
+  head: p.head,
+  role,
+  createdAt: p.created_at,
+  updatedAt: p.updated_at,
+});
+
+const describeVersion = (v: VersionRow, withFiles: boolean) => ({
+  id: v.id,
+  parent: v.parent,
+  author: v.author_id ? { id: v.author_id, name: v.author_name ?? '' } : null,
+  message: v.message,
+  meta: JSON.parse(v.meta),
+  fileCount: v.file_count,
+  createdAt: v.created_at,
+  ...(withFiles ? { files: JSON.parse(v.files) } : {}),
+});
+
+async function access(c: Ctx, need: Role): Promise<{ project: ProjectRow; role: Role } | Response> {
+  const id = c.req.param('id') ?? '';
+  const row = await c.env.DB.prepare(
+    'SELECT p.*, m.role AS role FROM projects p JOIN project_members m ON m.project_id = p.id AND m.user_id = ? WHERE p.id = ?',
+  ).bind(c.get('user').id, id).first<ProjectRow & { role: Role }>();
+  if (!row) return c.json({ error: 'not_found' }, 404);
+  if (RANK[row.role] < RANK[need]) return c.json({ error: 'forbidden', role: row.role }, 403);
+  const { role, ...project } = row;
+  return { project, role };
+}
+
+async function readVersion(env: Bindings, projectId: string, versionId: string, withFiles: boolean) {
+  const row = await env.DB.prepare(
+    'SELECT v.*, u.name AS author_name FROM project_versions v LEFT JOIN users u ON u.id = v.author_id WHERE v.project_id = ? AND v.id = ?',
+  ).bind(projectId, versionId).first<VersionRow>();
+  return row ? describeVersion(row, withFiles) : null;
+}
+
+export async function deleteProjectData(env: Bindings, projectId: string) {
+  const prefix = `projects/${projectId}/`;
+  let cursor: string | undefined;
+  do {
+    const page = await env.BUCKET.list({ prefix, cursor, limit: LIST_LIMIT });
+    if (page.objects.length) await env.BUCKET.delete(page.objects.map((o) => o.key));
+    cursor = page.truncated ? page.cursor : undefined;
+  } while (cursor);
+  await env.DB.prepare('DELETE FROM projects WHERE id = ?').bind(projectId).run();
+}
+
+export async function deleteOwnedProjects(env: Bindings, userId: string) {
+  const owned = await env.DB.prepare('SELECT id FROM projects WHERE owner_id = ?').bind(userId).all<{ id: string }>();
+  for (const p of owned.results) await deleteProjectData(env, p.id);
+}
+
+export const projects = new Hono<AppEnv>();
+
+projects.use('*', requireUser);
+
+projects.get('/', async (c) => {
+  const rows = await c.env.DB.prepare(
+    `SELECT p.*, m.role AS role, u.name AS owner_name FROM project_members m
+     JOIN projects p ON p.id = m.project_id JOIN users u ON u.id = p.owner_id
+     WHERE m.user_id = ? ORDER BY p.updated_at DESC LIMIT 500`,
+  ).bind(c.get('user').id).all<ProjectRow & { role: Role; owner_name: string }>();
+  return c.json({ projects: rows.results.map((r) => ({ ...describeProject(r, r.role), owner: r.owner_name })) });
+});
+
+projects.post('/', async (c) => {
+  const body = await c.req.json<{ name?: unknown; kind?: unknown }>().catch(() => null);
+  const name = cleanName(body?.name);
+  const kind = typeof body?.kind === 'string' && /^[a-z]{1,20}$/.test(body.kind) ? body.kind : 'docs';
+  if (!name) return c.json({ error: 'invalid_name' }, 400);
+  const id = crypto.randomUUID();
+  const now = Date.now();
+  const user = c.get('user');
+  await c.env.DB.batch([
+    c.env.DB.prepare('INSERT INTO projects (id, owner_id, name, kind, head, created_at, updated_at) VALUES (?, ?, ?, ?, NULL, ?, ?)')
+      .bind(id, user.id, name, kind, now, now),
+    c.env.DB.prepare('INSERT INTO project_members (project_id, user_id, role, added_at) VALUES (?, ?, ?, ?)')
+      .bind(id, user.id, 'owner', now),
+  ]);
+  return c.json(describeProject({ id, owner_id: user.id, name, kind, head: null, created_at: now, updated_at: now }, 'owner'), 201);
+});
+
+projects.get('/:id', async (c) => {
+  const a = await access(c, 'viewer');
+  if (a instanceof Response) return a;
+  return c.json(describeProject(a.project, a.role));
+});
+
+projects.patch('/:id', async (c) => {
+  const a = await access(c, 'editor');
+  if (a instanceof Response) return a;
+  const body = await c.req.json<{ name?: unknown }>().catch(() => null);
+  const name = cleanName(body?.name);
+  if (!name) return c.json({ error: 'invalid_name' }, 400);
+  const now = Date.now();
+  await c.env.DB.prepare('UPDATE projects SET name = ?, updated_at = ? WHERE id = ?').bind(name, now, a.project.id).run();
+  return c.json(describeProject({ ...a.project, name, updated_at: now }, a.role));
+});
+
+projects.delete('/:id', async (c) => {
+  const a = await access(c, 'owner');
+  if (a instanceof Response) return a;
+  await deleteProjectData(c.env, a.project.id);
+  return c.body(null, 204);
+});
+
+projects.post('/:id/blobs/missing', async (c) => {
+  const a = await access(c, 'editor');
+  if (a instanceof Response) return a;
+  const body = await c.req.json<{ hashes?: unknown }>().catch(() => null);
+  const hashes = Array.isArray(body?.hashes) ? [...new Set(body.hashes.filter((h): h is string => typeof h === 'string' && HASH.test(h)))] : null;
+  if (!hashes || hashes.length > MAX_QUERY_HASHES) return c.json({ error: 'invalid_hashes' }, 400);
+  if (!hashes.length) return c.json({ missing: [] });
+  const known = new Set<string>();
+  for (let i = 0; i < hashes.length; i += 90) {
+    const part = hashes.slice(i, i + 90);
+    const rows = await c.env.DB.prepare(`SELECT sha256 FROM project_blobs WHERE project_id = ? AND sha256 IN (${part.map(() => '?').join(',')})`)
+      .bind(a.project.id, ...part).all<{ sha256: string }>();
+    for (const r of rows.results) known.add(r.sha256);
+  }
+  return c.json({ missing: hashes.filter((h) => !known.has(h)) });
+});
+
+projects.put('/:id/blobs/:hash', async (c) => {
+  const a = await access(c, 'editor');
+  if (a instanceof Response) return a;
+  const hash = c.req.param('hash');
+  if (!HASH.test(hash)) return c.json({ error: 'invalid_hash' }, 400);
+  const length = Number(c.req.header('content-length'));
+  if (Number.isFinite(length) && length > maxUpload(c.env)) return c.json({ error: 'too_large' }, 413);
+  const bytes = await c.req.arrayBuffer();
+  if (bytes.byteLength > maxUpload(c.env)) return c.json({ error: 'too_large' }, 413);
+  if ((await sha256HexBytes(bytes)) !== hash) return c.json({ error: 'hash_mismatch' }, 400);
+  await c.env.BUCKET.put(blobKey(a.project.id, hash), bytes, { httpMetadata: { contentType: 'application/octet-stream' } });
+  await c.env.DB.prepare('INSERT INTO project_blobs (project_id, sha256, size, created_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING')
+    .bind(a.project.id, hash, bytes.byteLength, Date.now()).run();
+  return c.json({ hash, size: bytes.byteLength }, 201);
+});
+
+projects.get('/:id/blobs/:hash', async (c) => {
+  const a = await access(c, 'viewer');
+  if (a instanceof Response) return a;
+  const hash = c.req.param('hash');
+  if (!HASH.test(hash)) return c.json({ error: 'invalid_hash' }, 400);
+  const obj = await c.env.BUCKET.get(blobKey(a.project.id, hash));
+  if (!obj) return c.json({ error: 'not_found' }, 404);
+  return new Response(obj.body, {
+    headers: { 'content-type': 'application/octet-stream', 'content-length': String(obj.size), 'cache-control': 'private, max-age=31536000, immutable' },
+  });
+});
+
+projects.get('/:id/head', async (c) => {
+  const a = await access(c, 'viewer');
+  if (a instanceof Response) return a;
+  const head = a.project.head ? await readVersion(c.env, a.project.id, a.project.head, true) : null;
+  return c.json({ project: describeProject(a.project, a.role), head });
+});
+
+projects.get('/:id/versions', async (c) => {
+  const a = await access(c, 'viewer');
+  if (a instanceof Response) return a;
+  const limit = Math.min(Math.max(Number(c.req.query('limit')) || 50, 1), 200);
+  const rows = await c.env.DB.prepare(
+    'SELECT v.*, u.name AS author_name FROM project_versions v LEFT JOIN users u ON u.id = v.author_id WHERE v.project_id = ? ORDER BY v.created_at DESC LIMIT ?',
+  ).bind(a.project.id, limit).all<VersionRow>();
+  return c.json({ versions: rows.results.map((r) => describeVersion(r, false)) });
+});
+
+projects.get('/:id/versions/:vid', async (c) => {
+  const a = await access(c, 'viewer');
+  if (a instanceof Response) return a;
+  const v = await readVersion(c.env, a.project.id, c.req.param('vid'), true);
+  return v ? c.json(v) : c.json({ error: 'not_found' }, 404);
+});
+
+projects.post('/:id/versions', async (c) => {
+  const a = await access(c, 'editor');
+  if (a instanceof Response) return a;
+  const body = await c.req.json<{ parent?: unknown; message?: unknown; meta?: unknown; files?: unknown }>().catch(() => null);
+  const parent = body?.parent === null || body?.parent === undefined ? null : typeof body.parent === 'string' ? body.parent : undefined;
+  const files = body?.files;
+  if (parent === undefined || !files || typeof files !== 'object' || Array.isArray(files)) return c.json({ error: 'invalid_version' }, 400);
+  const entries = Object.entries(files as Record<string, unknown>);
+  if (entries.length > MAX_FILES) return c.json({ error: 'too_many_files' }, 413);
+  if (!entries.every(([p, h]) => validPath(p) && typeof h === 'string' && HASH.test(h))) return c.json({ error: 'invalid_files' }, 400);
+  const filesJson = JSON.stringify(Object.fromEntries(entries.sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0))));
+  if (filesJson.length > MAX_FILES_JSON) return c.json({ error: 'too_large' }, 413);
+  const meta = body?.meta && typeof body.meta === 'object' && !Array.isArray(body.meta) ? body.meta : {};
+  const metaJson = JSON.stringify(meta);
+  if (metaJson.length > MAX_META_JSON) return c.json({ error: 'too_large' }, 413);
+  const message = typeof body?.message === 'string' ? body.message.slice(0, 500) : '';
+
+  if (parent !== a.project.head) return c.json({ error: 'conflict', head: a.project.head }, 409);
+  const needed = [...new Set(entries.map(([, h]) => h as string))];
+  for (let i = 0; i < needed.length; i += 90) {
+    const part = needed.slice(i, i + 90);
+    const row = await c.env.DB.prepare(`SELECT COUNT(*) AS n FROM project_blobs WHERE project_id = ? AND sha256 IN (${part.map(() => '?').join(',')})`)
+      .bind(a.project.id, ...part).first<{ n: number }>();
+    if ((row?.n ?? 0) !== part.length) return c.json({ error: 'missing_blobs' }, 400);
+  }
+
+  const now = Date.now();
+  const id = `${String(now).padStart(13, '0')}-${randomToken(6)}`;
+  const user = c.get('user');
+  const name = typeof (meta as { name?: unknown }).name === 'string' ? cleanName((meta as { name: string }).name) : '';
+  const [, moved] = await c.env.DB.batch([
+    c.env.DB.prepare(
+      'INSERT INTO project_versions (id, project_id, parent, author_id, message, meta, files, file_count, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    ).bind(id, a.project.id, parent, user.id, message, metaJson, filesJson, entries.length, now),
+    c.env.DB.prepare(
+      "UPDATE projects SET head = ?, updated_at = ?, name = CASE WHEN ? = '' THEN name ELSE ? END WHERE id = ? AND head IS ?",
+    ).bind(id, now, name, name, a.project.id, parent),
+  ]);
+  if (!moved.meta.changes) {
+    await c.env.DB.prepare('DELETE FROM project_versions WHERE id = ?').bind(id).run();
+    const fresh = await c.env.DB.prepare('SELECT head FROM projects WHERE id = ?').bind(a.project.id).first<{ head: string | null }>();
+    return c.json({ error: 'conflict', head: fresh?.head ?? null }, 409);
+  }
+  return c.json(await readVersion(c.env, a.project.id, id, false), 201);
+});
+
+projects.get('/:id/members', async (c) => {
+  const a = await access(c, 'viewer');
+  if (a instanceof Response) return a;
+  const rows = await c.env.DB.prepare(
+    'SELECT u.id, u.name, u.email, u.avatar_url, m.role, m.added_at FROM project_members m JOIN users u ON u.id = m.user_id WHERE m.project_id = ? ORDER BY m.added_at',
+  ).bind(a.project.id).all<{ id: string; name: string; email: string | null; avatar_url: string | null; role: Role; added_at: number }>();
+  return c.json({
+    role: a.role,
+    members: rows.results.map((r) => ({ id: r.id, name: r.name, email: r.email, avatarUrl: r.avatar_url, role: r.role, addedAt: r.added_at })),
+  });
+});
+
+projects.patch('/:id/members/:uid', async (c) => {
+  const a = await access(c, 'owner');
+  if (a instanceof Response) return a;
+  const body = await c.req.json<{ role?: unknown }>().catch(() => null);
+  const role = body?.role as Role;
+  if (!INVITE_ROLES.includes(role)) return c.json({ error: 'invalid_role' }, 400);
+  const uid = c.req.param('uid');
+  if (uid === a.project.owner_id) return c.json({ error: 'owner_role_fixed' }, 400);
+  const r = await c.env.DB.prepare('UPDATE project_members SET role = ? WHERE project_id = ? AND user_id = ?').bind(role, a.project.id, uid).run();
+  return r.meta.changes ? c.json({ id: uid, role }) : c.json({ error: 'not_found' }, 404);
+});
+
+projects.delete('/:id/members/:uid', async (c) => {
+  const uid = c.req.param('uid');
+  const self = uid === c.get('user').id;
+  const a = await access(c, self ? 'viewer' : 'owner');
+  if (a instanceof Response) return a;
+  if (uid === a.project.owner_id) return c.json({ error: 'owner_cannot_leave' }, 400);
+  await c.env.DB.prepare('DELETE FROM project_members WHERE project_id = ? AND user_id = ?').bind(a.project.id, uid).run();
+  return c.body(null, 204);
+});
+
+projects.post('/:id/invites', async (c) => {
+  const a = await access(c, 'owner');
+  if (a instanceof Response) return a;
+  const body = await c.req.json<{ role?: unknown }>().catch(() => null);
+  const role = (body?.role ?? 'editor') as Role;
+  if (!INVITE_ROLES.includes(role)) return c.json({ error: 'invalid_role' }, 400);
+  const token = INVITE_PREFIX + randomToken(24);
+  const now = Date.now();
+  const expiresAt = now + INVITE_DAYS * 86_400_000;
+  await c.env.DB.prepare('INSERT INTO project_invites (id, project_id, role, created_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)')
+    .bind(await sha256Hex(token), a.project.id, role, c.get('user').id, now, expiresAt).run();
+  return c.json({ token, role, expiresAt }, 201);
+});
+
+export const invites = new Hono<AppEnv>();
+
+invites.use('*', requireUser);
+
+invites.post('/accept', async (c) => {
+  const body = await c.req.json<{ token?: unknown }>().catch(() => null);
+  const token = typeof body?.token === 'string' ? body.token.trim() : '';
+  if (!token.startsWith(INVITE_PREFIX)) return c.json({ error: 'invalid_invite' }, 400);
+  const invite = await c.env.DB.prepare('SELECT * FROM project_invites WHERE id = ?')
+    .bind(await sha256Hex(token)).first<{ id: string; project_id: string; role: Role; expires_at: number }>();
+  if (!invite || invite.expires_at <= Date.now()) return c.json({ error: 'invite_expired' }, 410);
+  const user = c.get('user');
+  const existing = await c.env.DB.prepare('SELECT role FROM project_members WHERE project_id = ? AND user_id = ?')
+    .bind(invite.project_id, user.id).first<{ role: Role }>();
+  const now = Date.now();
+  if (!existing) {
+    await c.env.DB.batch([
+      c.env.DB.prepare('INSERT INTO project_members (project_id, user_id, role, added_at) VALUES (?, ?, ?, ?)').bind(invite.project_id, user.id, invite.role, now),
+      c.env.DB.prepare('UPDATE project_invites SET uses = uses + 1 WHERE id = ?').bind(invite.id),
+    ]);
+  } else if (RANK[invite.role] > RANK[existing.role]) {
+    await c.env.DB.prepare('UPDATE project_members SET role = ? WHERE project_id = ? AND user_id = ?').bind(invite.role, invite.project_id, user.id).run();
+  }
+  const project = await c.env.DB.prepare('SELECT * FROM projects WHERE id = ?').bind(invite.project_id).first<ProjectRow>();
+  if (!project) return c.json({ error: 'invite_expired' }, 410);
+  const role = existing && RANK[existing.role] >= RANK[invite.role] ? existing.role : invite.role;
+  return c.json(describeProject(project, role));
+});

@@ -1,0 +1,331 @@
+use serde::{Deserialize, Serialize};
+use std::path::{Component, Path, PathBuf};
+
+#[derive(Serialize, Deserialize, Clone, Default, Debug)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Template {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub kind: String,
+    pub main: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Default, Debug)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Recent {
+    pub path: String,
+    pub name: String,
+    pub kind: String,
+    pub llm: String,
+    pub opened: u64,
+    pub exists: bool,
+    pub has_pdf: bool,
+}
+
+#[derive(Serialize, Clone, Default, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct LlmInfo {
+    pub id: String,
+    pub name: String,
+    pub available: bool,
+    pub supported: bool,
+    pub path: String,
+    pub version: String,
+    pub hint: String,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct FileStat {
+    pub path: String,
+    pub exists: bool,
+    pub is_dir: bool,
+    pub size: u64,
+}
+
+#[derive(Serialize, Clone, Debug)]
+pub struct SourceFile {
+    pub file: String,
+    pub text: String,
+}
+
+fn clean_path_input(line: &str) -> String {
+    let t = line.trim();
+    let t = t
+        .strip_prefix('"')
+        .and_then(|x| x.strip_suffix('"'))
+        .or_else(|| t.strip_prefix('\'').and_then(|x| x.strip_suffix('\'')))
+        .unwrap_or(t);
+    let t = t.strip_prefix("file://").unwrap_or(t);
+    let t = t.replace("\\ ", " ");
+    percent_decode(&t)
+}
+
+fn percent_decode(s: &str) -> String {
+    if !s.contains('%') {
+        return s.to_string();
+    }
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let Some(v) = s
+                .get(i + 1..i + 3)
+                .and_then(|h| u8::from_str_radix(h, 16).ok())
+            {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8(out).unwrap_or_else(|_| s.to_string())
+}
+
+pub fn resolve_path_input(input: &str, base: &Path, home: &Path) -> PathBuf {
+    let raw = clean_path_input(input);
+    let p = if raw == "~" {
+        home.to_path_buf()
+    } else if let Some(rest) = raw.strip_prefix("~/") {
+        home.join(rest)
+    } else {
+        PathBuf::from(&raw)
+    };
+    let joined = if p.is_absolute() { p } else { base.join(p) };
+    let mut out = PathBuf::new();
+    for c in joined.components() {
+        match c {
+            Component::ParentDir => {
+                out.pop();
+            }
+            Component::CurDir => {}
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod path_tests {
+    use super::*;
+
+    #[test]
+    fn resolves_home_relative_quoted_and_file_urls() {
+        let base = Path::new("/work/thesis");
+        let home = Path::new("/Users/an");
+        let r = |s: &str| resolve_path_input(s, base, home);
+        assert_eq!(r("~/code/app"), PathBuf::from("/Users/an/code/app"));
+        assert_eq!(r("~"), PathBuf::from("/Users/an"));
+        assert_eq!(
+            r("  \"/opt/My Docs/a.pdf\"  "),
+            PathBuf::from("/opt/My Docs/a.pdf")
+        );
+        assert_eq!(r("'/tmp/x'"), PathBuf::from("/tmp/x"));
+        assert_eq!(
+            r("file:///Users/an/T%C3%A0i%20li%E1%BB%87u/b.md"),
+            PathBuf::from("/Users/an/Tài liệu/b.md")
+        );
+        assert_eq!(
+            r("/Users/an/My\\ Code/"),
+            PathBuf::from("/Users/an/My Code")
+        );
+        assert_eq!(r("../api/src"), PathBuf::from("/work/api/src"));
+        assert_eq!(r("./docs"), PathBuf::from("/work/thesis/docs"));
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MapNode {
+    pub name: String,
+    pub depth: usize,
+    pub files: usize,
+    pub key: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct FolderMap {
+    pub nodes: Vec<MapNode>,
+    pub truncated: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct SeenTruth {
+    pub path: String,
+    pub description: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum TextStatus {
+    #[default]
+    Pending,
+    Ready,
+    NoText,
+    Failed,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct OutlineEntry {
+    pub level: usize,
+    pub title: String,
+    pub page: Option<usize>,
+    pub line: Option<usize>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct TextCopy {
+    pub source: String,
+    pub file: String,
+    pub size: u64,
+    pub modified: u64,
+    pub pages: usize,
+    pub chars: usize,
+    pub status: TextStatus,
+    pub outline: Vec<OutlineEntry>,
+}
+
+impl TextCopy {
+    pub fn outline_lines(&self, budget: usize) -> Vec<String> {
+        let o = &self.outline;
+        if o.is_empty() || budget == 0 {
+            return vec![];
+        }
+        let top = o.iter().map(|e| e.level).min().unwrap_or(1);
+        let mut depth = top;
+        while o.iter().filter(|e| e.level <= depth + 1).count() <= budget
+            && o.iter().any(|e| e.level > depth)
+        {
+            depth += 1;
+        }
+        let shown: Vec<usize> = (0..o.len()).filter(|&i| o[i].level <= depth).collect();
+        let mut out: Vec<String> = shown
+            .iter()
+            .take(budget)
+            .map(|&i| {
+                let e = &o[i];
+                let at = match (e.page, e.line) {
+                    (Some(p), _) => {
+                        let end = o[i + 1..]
+                            .iter()
+                            .find(|n| n.level <= e.level && n.page.is_some())
+                            .and_then(|n| n.page)
+                            .map(|n| n.saturating_sub(1).max(p))
+                            .unwrap_or(self.pages.max(p));
+                        if end > p {
+                            format!(" — tr. {p}–{end}")
+                        } else {
+                            format!(" — tr. {p}")
+                        }
+                    }
+                    (None, Some(l)) => format!(" — dòng {l}"),
+                    _ => String::new(),
+                };
+                format!("{}- {}{at}", "  ".repeat(e.level - top), e.title)
+            })
+            .collect();
+        if shown.len() > budget {
+            out.push(format!("- … còn {} mục", shown.len() - budget));
+        }
+        out
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CodeSymbol {
+    pub sig: String,
+    pub refs: usize,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CodeFile {
+    pub path: String,
+    pub score: usize,
+    pub symbols: Vec<CodeSymbol>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CodeMap {
+    pub files: Vec<CodeFile>,
+    pub scanned: usize,
+    pub truncated: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SearchStats {
+    pub files: usize,
+    pub bytes: u64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SearchHit {
+    pub path: String,
+    pub origin: String,
+    pub line: usize,
+    pub page: Option<usize>,
+    pub snippet: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct IndexItem {
+    pub read: PathBuf,
+    pub show: String,
+    pub origin: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(level: usize, title: &str, page: usize) -> OutlineEntry {
+        OutlineEntry {
+            level,
+            title: title.into(),
+            page: Some(page),
+            line: None,
+        }
+    }
+
+    #[test]
+    fn outline_lines_show_page_ranges_within_budget() {
+        let c = TextCopy {
+            pages: 30,
+            outline: vec![
+                entry(1, "Chương 1", 3),
+                entry(2, "1.1", 4),
+                entry(2, "1.2", 6),
+                entry(1, "Chương 2", 10),
+                entry(2, "2.1", 10),
+            ],
+            ..Default::default()
+        };
+        assert_eq!(
+            c.outline_lines(10),
+            [
+                "- Chương 1 — tr. 3–9",
+                "  - 1.1 — tr. 4–5",
+                "  - 1.2 — tr. 6–9",
+                "- Chương 2 — tr. 10–30",
+                "  - 2.1 — tr. 10–30",
+            ]
+        );
+        assert_eq!(
+            c.outline_lines(3),
+            ["- Chương 1 — tr. 3–9", "- Chương 2 — tr. 10–30"]
+        );
+        assert_eq!(
+            c.outline_lines(1),
+            ["- Chương 1 — tr. 3–9", "- … còn 1 mục"]
+        );
+    }
+}

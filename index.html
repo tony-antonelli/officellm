@@ -4,9 +4,49 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>OfficeLLM</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #ffffff; }
+      #splash {
+        position: fixed; inset: 0; z-index: 2147483000;
+        display: grid; place-items: center;
+        background: #ffffff;
+        font: 500 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        color: #18181b;
+        transition: opacity 180ms ease;
+        cursor: default; user-select: none; -webkit-user-select: none;
+      }
+      #splash.out { opacity: 0; pointer-events: none; }
+      #splash .sp-box { display: grid; justify-items: center; gap: 14px; animation: sp-in 260ms ease-out both; }
+      #splash img { width: 56px; height: 56px; animation: sp-breathe 1.8s ease-in-out infinite; }
+      #splash .sp-name { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
+      #splash .sp-bar { width: 120px; height: 2px; border-radius: 2px; background: #eceef1; overflow: hidden; }
+      #splash .sp-bar::after {
+        content: ""; display: block; width: 40%; height: 100%; border-radius: inherit;
+        background: #18181b; animation: sp-slide 1.1s ease-in-out infinite;
+      }
+      @keyframes sp-in { from { opacity: 0; transform: translateY(4px); } }
+      @keyframes sp-breathe { 50% { transform: scale(0.96); opacity: 0.85; } }
+      @keyframes sp-slide { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+      @media (prefers-reduced-motion: reduce) {
+        #splash .sp-box, #splash img, #splash .sp-bar::after { animation: none; }
+      }
+    </style>
   </head>
   <body>
+    <div id="splash" data-tauri-drag-region role="status" aria-label="OfficeLLM">
+      <div class="sp-box" data-tauri-drag-region>
+        <img src="/src/assets/app-mark.svg" alt="" data-tauri-drag-region />
+        <div class="sp-name" data-tauri-drag-region>OfficeLLM</div>
+        <div class="sp-bar" data-tauri-drag-region></div>
+      </div>
+    </div>
     <div id="root"></div>
+    <script>
+      setTimeout(function () {
+        var s = document.getElementById('splash');
+        if (s) s.remove();
+      }, 20000);
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

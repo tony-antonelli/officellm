@@ -1,0 +1,40 @@
+import { useT, type Dict } from '../i18n';
+import type { Llm } from '../types';
+import { RailButton, RailPopover } from './Frame';
+import { ICpu } from './Icons';
+
+function version(l: Llm, t: Dict) {
+  if (!l.supported) return t.llm.soon;
+  if (!l.available) return t.llm.notInstalled;
+  return l.version.match(/\d+\.\d+(\.\d+)?/)?.[0] || t.llm.installed;
+}
+
+export default function LlmStatus({ llms }: { llms: Llm[] }) {
+  const t = useT();
+  const ready = llms.some((l) => l.available && l.supported);
+  return (
+    <RailPopover
+      align="bottom"
+      trigger={(open, toggle) => (
+        <RailButton tip={t.llm.title} expanded={open} onClick={toggle}>
+          <ICpu />
+          <span className={`rail-status ${ready ? 'ok' : ''}`} />
+        </RailButton>
+      )}
+    >
+      {() => (
+        <>
+          <div className="rail-menu-head">{t.llm.title}</div>
+          {llms.length === 0 && <div className="rail-menu-note">{t.llm.detecting}</div>}
+          {llms.map((l) => (
+            <div key={l.id} className={`llm-row ${l.available ? 'ok' : ''}`} title={l.available ? `${l.path}\n${l.version}` : l.hint}>
+              <span className="llm-dot" />
+              <span className="llm-name">{l.name}</span>
+              <span className="llm-ver">{version(l, t)}</span>
+            </div>
+          ))}
+        </>
+      )}
+    </RailPopover>
+  );
+}

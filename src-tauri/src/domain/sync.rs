@@ -1,0 +1,514 @@
+use serde::{Deserialize, Serialize};
+use similar::{capture_diff_slices, Algorithm, DiffOp};
+use std::collections::HashMap;
+
+use super::history::FileMap;
+use super::project::{EntryKind, Resource, Truth};
+
+pub const SHARE_LIMIT: u64 = 25 * 1024 * 1024;
+pub const SHARED_DIR: &str = "tri-thuc";
+
+pub const MARK_LOCAL: &str = "<<<<<<< bản trên máy này";
+pub const MARK_SPLIT: &str = "=======";
+pub const MARK_REMOTE: &str = ">>>>>>> bản trên cloud";
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Role {
+    Owner,
+    Editor,
+    Commenter,
+    #[default]
+    Viewer,
+}
+
+impl Role {
+    pub fn can_write(self) -> bool {
+        matches!(self, Role::Owner | Role::Editor)
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SyncMeta {
+    pub name: String,
+    pub kind: String,
+    pub main: String,
+    pub template: String,
+    pub truth: Vec<Truth>,
+    pub resources: Vec<Resource>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SyncState {
+    pub cloud_id: String,
+    pub role: Role,
+    pub base: Option<String>,
+    pub base_files: FileMap,
+    pub base_meta: Option<SyncMeta>,
+    pub conflicts: Vec<String>,
+    pub last_sync: u64,
+}
+
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SyncPhase {
+    Off,
+    SignedOut,
+    Idle,
+    Syncing,
+    Offline,
+    Conflict,
+    Error,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncStatus {
+    pub project: String,
+    pub phase: SyncPhase,
+    pub cloud_id: Option<String>,
+    pub role: Option<Role>,
+    pub last_sync: u64,
+    pub conflicts: Vec<String>,
+    pub message: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudProject {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    pub head: Option<String>,
+    pub role: Role,
+    #[serde(default)]
+    pub owner: Option<String>,
+    pub updated_at: u64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Author {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudVersion {
+    pub id: String,
+    pub parent: Option<String>,
+    pub author: Option<Author>,
+    #[serde(default)]
+    pub message: String,
+    #[serde(default)]
+    pub meta: SyncMeta,
+    #[serde(default)]
+    pub files: FileMap,
+    pub created_at: u64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Member {
+    pub id: String,
+    pub name: String,
+    pub email: Option<String>,
+    pub avatar_url: Option<String>,
+    pub role: Role,
+    pub added_at: u64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Members {
+    pub role: Role,
+    pub members: Vec<Member>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Invite {
+    pub token: String,
+    pub role: Role,
+    pub expires_at: u64,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum ExternalSource {
+    Truth,
+    Resource,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct ExternalItem {
+    pub id: String,
+    pub source: ExternalSource,
+    pub name: String,
+    pub path: String,
+    pub kind: EntryKind,
+    pub exists: bool,
+    pub files: u64,
+    pub bytes: u64,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct SharePreview {
+    pub files: u64,
+    pub bytes: u64,
+    pub limit: u64,
+    pub external: Vec<ExternalItem>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum PathPlan {
+    Keep,
+    Take(String),
+    Delete,
+    Merge,
+}
+
+pub fn plan_path(
+    base: Option<&String>,
+    local: Option<&String>,
+    remote: Option<&String>,
+) -> PathPlan {
+    if local == remote || remote == base {
+        return PathPlan::Keep;
+    }
+    if local == base {
+        return match remote {
+            Some(h) => PathPlan::Take(h.clone()),
+            None => PathPlan::Delete,
+        };
+    }
+    match (local, remote) {
+        (None, Some(h)) => PathPlan::Take(h.clone()),
+        (Some(_), None) => PathPlan::Keep,
+        _ => PathPlan::Merge,
+    }
+}
+
+struct Hunk<'a> {
+    start: usize,
+    end: usize,
+    lines: Vec<&'a str>,
+}
+
+fn hunks<'a>(base: &[&'a str], other: &[&'a str]) -> Vec<Hunk<'a>> {
+    let mut out: Vec<Hunk<'a>> = vec![];
+    for op in capture_diff_slices(Algorithm::Myers, base, other) {
+        let (start, end, lines) = match op {
+            DiffOp::Equal { .. } => continue,
+            DiffOp::Delete {
+                old_index, old_len, ..
+            } => (old_index, old_index + old_len, vec![]),
+            DiffOp::Insert {
+                old_index,
+                new_index,
+                new_len,
+            } => (
+                old_index,
+                old_index,
+                other[new_index..new_index + new_len].to_vec(),
+            ),
+            DiffOp::Replace {
+                old_index,
+                old_len,
+                new_index,
+                new_len,
+            } => (
+                old_index,
+                old_index + old_len,
+                other[new_index..new_index + new_len].to_vec(),
+            ),
+        };
+        match out.last_mut() {
+            Some(prev) if prev.end == start => {
+                prev.end = end;
+                prev.lines.extend(lines);
+            }
+            _ => out.push(Hunk { start, end, lines }),
+        }
+    }
+    out
+}
+
+fn side_text<'a>(base: &[&'a str], from: usize, to: usize, side: &[&Hunk<'a>]) -> Vec<&'a str> {
+    let mut out = vec![];
+    let mut pos = from;
+    for h in side {
+        out.extend_from_slice(&base[pos..h.start]);
+        out.extend_from_slice(&h.lines);
+        pos = h.end;
+    }
+    out.extend_from_slice(&base[pos..to]);
+    out
+}
+
+fn push_block(out: &mut String, lines: &[&str]) {
+    for l in lines {
+        out.push_str(l);
+    }
+    if !out.is_empty() && !out.ends_with('\n') {
+        out.push('\n');
+    }
+}
+
+pub fn merge_text(base: &str, local: &str, remote: &str) -> (String, bool) {
+    let b: Vec<&str> = base.split_inclusive('\n').collect();
+    let l: Vec<&str> = local.split_inclusive('\n').collect();
+    let r: Vec<&str> = remote.split_inclusive('\n').collect();
+    let mut all: Vec<(bool, Hunk)> = hunks(&b, &l)
+        .into_iter()
+        .map(|h| (true, h))
+        .chain(hunks(&b, &r).into_iter().map(|h| (false, h)))
+        .collect();
+    all.sort_by_key(|(_, h)| (h.start, h.end));
+
+    let mut out: Vec<&str> = vec![];
+    let mut text = String::new();
+    let mut conflict = false;
+    let mut pos = 0;
+    let mut i = 0;
+    while i < all.len() {
+        let (gs, mut ge) = (all[i].1.start, all[i].1.end);
+        let mut j = i + 1;
+        while j < all.len() && all[j].1.start <= ge {
+            ge = ge.max(all[j].1.end);
+            j += 1;
+        }
+        let group = &all[i..j];
+        out.extend_from_slice(&b[pos..gs]);
+        let mine: Vec<&Hunk> = group.iter().filter(|(s, _)| *s).map(|(_, h)| h).collect();
+        let theirs: Vec<&Hunk> = group.iter().filter(|(s, _)| !*s).map(|(_, h)| h).collect();
+        let a = side_text(&b, gs, ge, &mine);
+        let c = side_text(&b, gs, ge, &theirs);
+        if theirs.is_empty() || a == c {
+            out.extend(a);
+        } else if mine.is_empty() {
+            out.extend(c);
+        } else {
+            conflict = true;
+            push_block(&mut text, &out);
+            out.clear();
+            text.push_str(MARK_LOCAL);
+            text.push('\n');
+            push_block(&mut text, &a);
+            text.push_str(MARK_SPLIT);
+            text.push('\n');
+            push_block(&mut text, &c);
+            text.push_str(MARK_REMOTE);
+            text.push('\n');
+        }
+        pos = ge;
+        i = j;
+    }
+    out.extend_from_slice(&b[pos..]);
+    for l in out {
+        text.push_str(l);
+    }
+    (text, conflict)
+}
+
+pub fn has_markers(text: &str) -> bool {
+    let mut open = false;
+    for l in text.lines() {
+        if l.starts_with("<<<<<<< ") {
+            open = true;
+        } else if open && l.starts_with(">>>>>>> ") {
+            return true;
+        }
+    }
+    false
+}
+
+pub fn forked_name(path: &str) -> String {
+    let (dir, file) = match path.rfind('/') {
+        Some(i) => (&path[..=i], &path[i + 1..]),
+        None => ("", path),
+    };
+    match file.rfind('.') {
+        Some(i) if i > 0 => format!("{dir}{} (bản trên cloud){}", &file[..i], &file[i..]),
+        _ => format!("{dir}{file} (bản trên cloud)"),
+    }
+}
+
+fn pick<T: PartialEq + Clone>(base: Option<&T>, local: &T, remote: &T) -> T {
+    if Some(local) == base {
+        remote.clone()
+    } else {
+        local.clone()
+    }
+}
+
+fn merge_by_id<T: PartialEq + Clone>(
+    base: &[T],
+    local: &[T],
+    remote: &[T],
+    id: fn(&T) -> &str,
+) -> Vec<T> {
+    let b: HashMap<&str, &T> = base.iter().map(|x| (id(x), x)).collect();
+    let r: HashMap<&str, &T> = remote.iter().map(|x| (id(x), x)).collect();
+    let mut out = vec![];
+    for l in local {
+        let k = id(l);
+        match (b.get(k), r.get(k)) {
+            (bb, Some(rr)) => out.push(pick(bb.copied(), l, *rr)),
+            (Some(bb), None) if *bb == l => {}
+            _ => out.push(l.clone()),
+        }
+    }
+    let l: HashMap<&str, &T> = local.iter().map(|x| (id(x), x)).collect();
+    for rr in remote {
+        let k = id(rr);
+        if l.contains_key(k) {
+            continue;
+        }
+        match b.get(k) {
+            Some(bb) if *bb == rr => {}
+            _ => out.push(rr.clone()),
+        }
+    }
+    out
+}
+
+pub fn merge_meta(base: Option<&SyncMeta>, local: &SyncMeta, remote: &SyncMeta) -> SyncMeta {
+    let empty = SyncMeta::default();
+    let b = base.unwrap_or(&empty);
+    let has = base.is_some();
+    SyncMeta {
+        name: pick(has.then_some(&b.name), &local.name, &remote.name),
+        kind: pick(has.then_some(&b.kind), &local.kind, &remote.kind),
+        main: pick(has.then_some(&b.main), &local.main, &remote.main),
+        template: pick(
+            has.then_some(&b.template),
+            &local.template,
+            &remote.template,
+        ),
+        truth: merge_by_id(&b.truth, &local.truth, &remote.truth, |t| &t.id),
+        resources: merge_by_id(&b.resources, &local.resources, &remote.resources, |r| &r.id),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn s(x: &str) -> Option<String> {
+        Some(x.to_string())
+    }
+
+    #[test]
+    fn plans_each_path_like_a_three_way_merge() {
+        let (a, b, c) = (s("a"), s("b"), s("c"));
+        assert_eq!(
+            plan_path(a.as_ref(), a.as_ref(), b.as_ref()),
+            PathPlan::Take("b".into())
+        );
+        assert_eq!(
+            plan_path(a.as_ref(), b.as_ref(), a.as_ref()),
+            PathPlan::Keep
+        );
+        assert_eq!(
+            plan_path(a.as_ref(), b.as_ref(), b.as_ref()),
+            PathPlan::Keep
+        );
+        assert_eq!(plan_path(a.as_ref(), a.as_ref(), None), PathPlan::Delete);
+        assert_eq!(
+            plan_path(a.as_ref(), None, b.as_ref()),
+            PathPlan::Take("b".into())
+        );
+        assert_eq!(plan_path(a.as_ref(), b.as_ref(), None), PathPlan::Keep);
+        assert_eq!(
+            plan_path(a.as_ref(), b.as_ref(), c.as_ref()),
+            PathPlan::Merge
+        );
+        assert_eq!(plan_path(None, b.as_ref(), c.as_ref()), PathPlan::Merge);
+        assert_eq!(
+            plan_path(None, None, c.as_ref()),
+            PathPlan::Take("c".into())
+        );
+    }
+
+    #[test]
+    fn merges_edits_in_different_places() {
+        let base = "a\nb\nc\nd\ne\n";
+        let local = "A\nb\nc\nd\ne\n";
+        let remote = "a\nb\nc\nd\nE\nf\n";
+        assert_eq!(
+            merge_text(base, local, remote),
+            ("A\nb\nc\nd\nE\nf\n".into(), false)
+        );
+    }
+
+    #[test]
+    fn same_edit_on_both_sides_is_not_a_conflict() {
+        let (merged, conflict) = merge_text("a\nb\n", "a\nB\n", "a\nB\n");
+        assert_eq!((merged.as_str(), conflict), ("a\nB\n", false));
+    }
+
+    #[test]
+    fn overlapping_edits_get_markers() {
+        let (merged, conflict) = merge_text("a\nb\nc\n", "a\nmine\nc\n", "a\ntheirs\nc\n");
+        assert!(conflict);
+        assert_eq!(
+            merged,
+            format!("a\n{MARK_LOCAL}\nmine\n{MARK_SPLIT}\ntheirs\n{MARK_REMOTE}\nc\n")
+        );
+        assert!(has_markers(&merged));
+        assert!(!has_markers("<<<<<<< chỉ một dòng\n"));
+    }
+
+    #[test]
+    fn insertions_on_both_sides_and_missing_final_newline() {
+        let (merged, conflict) = merge_text("a\nb", "x\na\nb", "a\nb\ny");
+        assert!(!conflict);
+        assert_eq!(merged, "x\na\nb\ny");
+    }
+
+    #[test]
+    fn forks_binary_names_next_to_the_original() {
+        assert_eq!(
+            forked_name("hinh/so-do.png"),
+            "hinh/so-do (bản trên cloud).png"
+        );
+        assert_eq!(forked_name("Makefile"), "Makefile (bản trên cloud)");
+    }
+
+    #[test]
+    fn merges_metadata_lists_by_id() {
+        let t = |id: &str, d: &str| Truth {
+            id: id.into(),
+            description: d.into(),
+            ..Default::default()
+        };
+        let base = SyncMeta {
+            name: "A".into(),
+            truth: vec![t("1", ""), t("2", "")],
+            ..Default::default()
+        };
+        let local = SyncMeta {
+            name: "A".into(),
+            truth: vec![t("1", "sửa ở máy"), t("3", "")],
+            ..Default::default()
+        };
+        let remote = SyncMeta {
+            name: "B".into(),
+            truth: vec![t("1", ""), t("2", ""), t("4", "")],
+            ..Default::default()
+        };
+        let m = merge_meta(Some(&base), &local, &remote);
+        assert_eq!(m.name, "B");
+        let got: Vec<(&str, &str)> = m
+            .truth
+            .iter()
+            .map(|x| (x.id.as_str(), x.description.as_str()))
+            .collect();
+        assert_eq!(got, vec![("1", "sửa ở máy"), ("3", ""), ("4", "")]);
+    }
+}

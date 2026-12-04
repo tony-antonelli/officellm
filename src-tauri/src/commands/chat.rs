@@ -1,0 +1,54 @@
+use serde_json::Value;
+use std::path::PathBuf;
+use tauri::State;
+
+use super::AppState;
+use crate::application::chat::SendTurn;
+use crate::domain::catalog::LlmInfo;
+use crate::domain::chat::FileRef;
+use crate::error::AppResult;
+
+#[tauri::command]
+pub fn detect_llms(s: State<'_, AppState>) -> Vec<LlmInfo> {
+    s.chats.detect()
+}
+
+#[tauri::command]
+pub fn chat_send(
+    s: State<'_, AppState>,
+    path: String,
+    conv: String,
+    prompt: String,
+    files: Vec<FileRef>,
+    display: Value,
+) -> AppResult<()> {
+    s.chats.send(SendTurn {
+        dir: PathBuf::from(path),
+        conv,
+        prompt,
+        files,
+        display,
+    })
+}
+
+#[tauri::command]
+pub fn chat_permission(
+    s: State<'_, AppState>,
+    conv: String,
+    id: String,
+    behavior: String,
+    always: bool,
+) -> AppResult<()> {
+    s.chats
+        .answer_permission(&conv, &id, behavior == "allow", always)
+}
+
+#[tauri::command]
+pub fn chat_stop(s: State<'_, AppState>, conv: String) {
+    s.chats.stop(&conv)
+}
+
+#[tauri::command]
+pub fn chat_running(s: State<'_, AppState>) -> Vec<String> {
+    s.chats.running()
+}

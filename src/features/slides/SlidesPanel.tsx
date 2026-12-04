@@ -1,0 +1,333 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as RMouseEvent } from 'react';
+import { save } from '@tauri-apps/plugin-dialog';
+import { buildApi, filesApi } from '../../shared/api/client';
+import { newLocalId } from '../../shared/format';
+import { useT } from '../../shared/i18n';
+import type { BuildState, Manifest } from '../../shared/types';
+import { ICode, ICopy, IExport, IPlay, IPlus, IPointer, IRefresh, IRegion, ITrash } from '../../shared/ui/Icons';
+import { useTabActive, useTabActiveRef } from '../../shared/ui/TabContext';
+import type { SlideAttachment } from '../chat/attachments';
+import {
+  BLANK_SLIDE, cleanHtml, EMPTY_DECK, lineOf, parseDeck, saveDeck, selectorOf, SLIDE_H, SLIDE_W, textOf, uniqueSlideFile,
+  type DeckData,
+} from './deck';
+import Presenter from './Presenter';
+import SlideFrame from './SlideFrame';
+
+type Tool = 'none' | 'select' | 'region';
+type Box = { x: number; y: number; w: number; h: number };
+type Menu = { x: number; y: number; index: number };
+
+const THUMB_W = 132;
+const INLINE = new Set(['SPAN', 'EM', 'STRONG', 'B', 'I', 'A', 'SMALL', 'SUB', 'SUP', 'CODE', 'MARK', 'BR', 'TSPAN']);
+const MEDIA = new Set(['IMG', 'SVG', 'CANVAS', 'VIDEO', 'PICTURE']);
+
+function pick(el: Element | null): Element | null {
+  let cur = el;
+  while (cur && INLINE.has(cur.tagName.toUpperCase()) && cur.parentElement && !cur.parentElement.classList.contains('slide')) cur = cur.parentElement;
+  while (cur && cur.closest('svg') && cur.tagName.toUpperCase() !== 'SVG') cur = cur.parentElement;
+  if (!cur || cur.tagName === 'BODY' || cur.tagName === 'HTML') return null;
+  return cur;
+}
+
+function boxOf(el: Element): Box {
+  const r = el.getBoundingClientRect();
+  return { x: r.left, y: r.top, w: r.width, h: r.height };
+}
+
+const intersects = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+function regionElements(doc: Document, box: Box): Element[] {
+  const root = doc.querySelector('.slide');
+  if (!root) return [];
+  const hits = [...root.querySelectorAll('*')].filter((el) => {
+    if (el.closest('.notes')) return false;
+    const b = boxOf(el);
+    if (!b.w || !b.h || !intersects(b, box)) return false;
+    const tag = el.tagName.toUpperCase();
+    if (MEDIA.has(tag)) return true;
+    if (el.closest('svg')) return false;
+    const own = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent?.trim());
+    return own && !INLINE.has(tag);
+  });
+  return hits.filter((el) => !hits.some((o) => o !== el && o.contains(el))).slice(0, 10);
+}
+
+export default function SlidesPanel({ path, m, build, onAttach, onSource }: {
+  path: string; m: Manifest; build: BuildState | null;
+  onAttach: (a: SlideAttachment) => void; onSource: (file: string, line?: number) => void;
+}) {
+  const t = useT();
+  const s = t.slides;
+  const main = m.main || 'deck.json';
+  const [data, setData] = useState<DeckData>(EMPTY_DECK);
+  const [loaded, setLoaded] = useState(false);
+  const [current, setCurrent] = useState(0);
+  const [tool, setTool] = useState<Tool>('none');
+  const [hover, setHover] = useState<Box | null>(null);
+  const [drag, setDrag] = useState<{ x0: number; y0: number; box: Box } | null>(null);
+  const [menu, setMenu] = useState<Menu | null>(null);
+  const [presenting, setPresenting] = useState(false);
+  const [playKey, setPlayKey] = useState(0);
+  const [note, setNote] = useState('');
+  const [dragFrom, setDragFrom] = useState<number | null>(null);
+  const [dropAt, setDropAt] = useState<number | null>(null);
+  const [stageW, setStageW] = useState(640);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const docRef = useRef<Document | null>(null);
+  const currentFile = useRef<string | null>(null);
+  const live = useTabActiveRef();
+  const visible = useTabActive();
+
+  const flash = (text: string) => { setNote(text); window.setTimeout(() => setNote(''), 3500); };
+
+  const load = useCallback(() => filesApi.sources(path)
+    .then((files) => {
+      const next = parseDeck(files, main);
+      setData(next);
+      setLoaded(true);
+      const keep = currentFile.current ? next.slides.findIndex((x) => x.file === currentFile.current) : -1;
+      setCurrent((c) => (keep >= 0 ? keep : Math.max(0, Math.min(c, next.slides.length - 1))));
+    })
+    .catch((e) => { setLoaded(true); flash(String(e)); }), [path, main]);
+
+  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { if (build && build.status !== 'building') void load(); }, [build?.status, build?.version, build?.finishedAt]);
+
+  const slides = data.slides;
+  const slide = slides[current];
+  useEffect(() => { currentFile.current = slide?.file || null; }, [slide?.file]);
+  useEffect(() => { setPlayKey((k) => k + 1); }, [current]);
+
+  useLayoutEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const fit = () => {
+      const w = el.clientWidth - 48;
+      const h = el.clientHeight - 48;
+      setStageW(Math.max(160, Math.floor(Math.min(w, h * (SLIDE_W / SLIDE_H)))));
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [loaded, visible]);
+
+  const scale = stageW / SLIDE_W;
+
+  const local = (e: { clientX: number; clientY: number }) => {
+    const r = boxRef.current!.getBoundingClientRect();
+    return { x: (e.clientX - r.left) / scale, y: (e.clientY - r.top) / scale };
+  };
+
+  const attach = (mode: 'element' | 'region', els: Element[], box: Box) => {
+    if (!slide || !els.length) { flash(s.nothingHere); return; }
+    const text = slide.html;
+    const first = els[0];
+    const html = els.map((el) => cleanHtml(el, els.length > 1 ? 600 : 1500)).join('\n');
+    onAttach({
+      id: newLocalId(), type: 'slide', mode, slide: current + 1, file: slide.file, title: slide.title,
+      selector: mode === 'element' ? selectorOf(first) : els.map(selectorOf).join(' ; '),
+      line: lineOf(text, first), text: els.map(textOf).filter(Boolean).join('\n'), html,
+      box: { x: Math.round(box.x), y: Math.round(box.y), w: Math.round(box.w), h: Math.round(box.h) },
+    });
+  };
+
+  const onMove = (e: RMouseEvent) => {
+    const d = docRef.current;
+    if (!d) return;
+    const p = local(e);
+    if (drag) {
+      const box = { x: Math.min(drag.x0, p.x), y: Math.min(drag.y0, p.y), w: Math.abs(p.x - drag.x0), h: Math.abs(p.y - drag.y0) };
+      setDrag({ ...drag, box });
+      return;
+    }
+    if (tool !== 'select') return;
+    const el = pick(d.elementFromPoint(p.x, p.y));
+    setHover(el ? boxOf(el) : null);
+  };
+
+  const onDown = (e: RMouseEvent) => {
+    if (e.button !== 0 || !docRef.current) return;
+    const p = local(e);
+    if (tool === 'region') { setDrag({ x0: p.x, y0: p.y, box: { x: p.x, y: p.y, w: 0, h: 0 } }); return; }
+    if (tool === 'select') {
+      const el = pick(docRef.current.elementFromPoint(p.x, p.y));
+      if (el) attach('element', [el], boxOf(el));
+    }
+  };
+
+  const onUp = () => {
+    const d = docRef.current;
+    if (!drag || !d) return;
+    const box = drag.box;
+    setDrag(null);
+    if (box.w < 12 || box.h < 12) return;
+    attach('region', regionElements(d, box), box);
+  };
+
+  const order = data.slides.map((x) => x.file);
+
+  const write = async (next: string[], focus?: string) => {
+    if (!data.deck) return;
+    currentFile.current = focus ?? currentFile.current;
+    try {
+      await saveDeck(path, main, data.deck, next);
+      await load();
+    } catch (e) { flash(String(e)); }
+  };
+
+  const move = (from: number, to: number) => {
+    if (from === to || from + 1 === to) return;
+    const next = [...order];
+    const [f] = next.splice(from, 1);
+    next.splice(to > from ? to - 1 : to, 0, f);
+    void write(next, f);
+  };
+
+  const duplicate = async (i: number) => {
+    const src = slides[i];
+    if (!src || src.missing) return;
+    const file = uniqueSlideFile(Object.keys(data.texts), src.file.split('/').pop() || 'slide.html');
+    try { await filesApi.writeSource(path, file, src.html); } catch (e) { flash(String(e)); return; }
+    const next = [...order];
+    next.splice(i + 1, 0, file);
+    void write(next, file);
+  };
+
+  const addAfter = async (i: number) => {
+    const file = uniqueSlideFile(Object.keys(data.texts), 'slide.html');
+    try { await filesApi.writeSource(path, file, BLANK_SLIDE); } catch (e) { flash(String(e)); return; }
+    const next = [...order];
+    next.splice(i + 1, 0, file);
+    void write(next, file);
+  };
+
+  const remove = (i: number) => {
+    const f = order[i];
+    if (!f || !confirm(s.removeConfirm(i + 1))) return;
+    currentFile.current = order[i + 1] || order[i - 1] || null;
+    void write(order.filter((_, j) => j !== i));
+  };
+
+  const exportHtml = async () => {
+    const dest = await save({ title: s.exportTitle, defaultPath: `${m.name}.html`, filters: [{ name: 'HTML', extensions: ['html'] }] });
+    if (!dest) return;
+    try { await filesApi.exportPdf(path, dest); flash(s.exported(dest.split('/').pop() || dest)); }
+    catch (e) { flash(String(e)); }
+  };
+
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      if (!live.current || presenting) return;
+      const el = e.target as HTMLElement;
+      const typing = el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable || !!el.closest?.('.cm-editor'));
+      if (e.key === 'F5' || ((e.metaKey || e.ctrlKey) && e.key === 'Enter')) { e.preventDefault(); setPresenting(true); return; }
+      if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
+      const key = e.key.toLowerCase();
+      if (key === 'r') setTool((v) => (v === 'region' ? 'none' : 'region'));
+      else if (key === 'v') setTool((v) => (v === 'select' ? 'none' : 'select'));
+      else if (e.key === 'Escape') { setTool('none'); setMenu(null); }
+    };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [presenting]);
+
+  useEffect(() => { setHover(null); setDrag(null); }, [tool, current]);
+  useEffect(() => {
+    if (!menu) return;
+    const close = () => setMenu(null);
+    window.addEventListener('mousedown', close);
+    return () => window.removeEventListener('mousedown', close);
+  }, [menu]);
+
+  const onStripKey = (e: React.KeyboardEvent) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowRight') { e.preventDefault(); setCurrent((c) => Math.min(slides.length - 1, c + 1)); }
+    else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') { e.preventDefault(); setCurrent((c) => Math.max(0, c - 1)); }
+    else if ((e.key === 'Delete' || e.key === 'Backspace') && slides.length > 1) { e.preventDefault(); remove(current); }
+  };
+
+  const st = build?.status || 'idle';
+  const info = st === 'building' ? build?.reason : build?.finishedAt ? new Date(build.finishedAt).toLocaleTimeString(t.locale) : '';
+  const errs = (build?.errors || []).filter(Boolean);
+  const overlayBox = drag?.box || (tool === 'select' ? hover : null);
+  const thumbs = useMemo(() => slides, [slides]);
+
+  return (
+    <section className="pdf-side slides-side">
+      <header className="pdf-toolbar" data-tauri-drag-region>
+        <span className={`pill ${st}`}><span className="pill-dot" />{s.status[st] || st}</span>
+        <span className="muted ellipsis">{note || (tool === 'select' ? s.selectHint : tool === 'region' ? s.regionHint : info)}</span>
+        <span className="spacer" data-tauri-drag-region />
+        <div className="seg">
+          <button className={tool === 'select' ? 'active' : ''} onClick={() => setTool((v) => (v === 'select' ? 'none' : 'select'))} title={s.selectTip}><IPointer /></button>
+          <button className={tool === 'region' ? 'active' : ''} onClick={() => setTool((v) => (v === 'region' ? 'none' : 'region'))} title={s.regionTip}><IRegion /></button>
+        </div>
+        <span className="page-info">{slides.length ? `${current + 1}/${slides.length}` : ''}</span>
+        <button className="icon-btn" onClick={() => buildApi.now(path)} title={s.rebuild}><IRefresh /></button>
+        <button className="icon-btn" onClick={exportHtml} title={s.exportTip}><IExport /></button>
+        <button className="btn primary sm" disabled={!slides.some((x) => !x.missing)} onClick={() => setPresenting(true)} title={s.presentTip}><IPlay size={13} /> {s.present}</button>
+      </header>
+      {(st === 'error' || data.error) && <div className="build-errors">{[data.error && s.deckError(data.error), ...errs].filter(Boolean).join('\n')}</div>}
+      <div className="sl-body">
+        <ol className="sl-strip" tabIndex={0} onKeyDown={onStripKey} aria-label={s.title}>
+          {thumbs.map((x, i) => (
+            <li key={`${x.file}-${i}`}
+              className={`sl-thumb ${i === current ? 'on' : ''} ${dragFrom === i ? 'dragging' : ''} ${dropAt === i ? 'drop-before' : ''} ${dropAt === slides.length && i === slides.length - 1 ? 'drop-after' : ''}`}
+              draggable onDragStart={(e) => { setDragFrom(i); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(i)); }}
+              onDragOver={(e) => { e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); setDropAt(e.clientY > r.top + r.height / 2 ? i + 1 : i); }}
+              onDragEnd={() => { setDragFrom(null); setDropAt(null); }}
+              onDrop={(e) => { e.preventDefault(); if (dragFrom !== null && dropAt !== null) move(dragFrom, dropAt); setDragFrom(null); setDropAt(null); }}
+              onClick={() => setCurrent(i)}
+              onDoubleClick={() => onSource(x.file)}
+              onContextMenu={(e) => { e.preventDefault(); setCurrent(i); setMenu({ x: e.clientX, y: e.clientY, index: i }); }}
+              title={x.title || x.file}>
+              <span className="sl-num">{i + 1}</span>
+              {x.missing
+                ? <div className="sl-frame sl-missing" style={{ width: THUMB_W, height: THUMB_W * (SLIDE_H / SLIDE_W) }}>{s.missing}</div>
+                : <SlideFrame slide={x} theme={data.theme} dir={path} width={THUMB_W} mode="thumb" lazy />}
+            </li>
+          ))}
+          {data.deck && <li className="sl-add"><button onClick={() => addAfter(slides.length - 1)} title={s.add}><IPlus size={14} /></button></li>}
+        </ol>
+        <div className="sl-main">
+          <div className="sl-stage" ref={stageRef}>
+            {!loaded ? <div className="muted">{t.workspace.opening}</div>
+              : !slide ? <div className="sl-empty muted">{data.deck ? s.empty : s.noDeck(main)}</div>
+              : slide.missing ? <div className="sl-empty muted">{s.missingFile(slide.file)}</div>
+              : (
+                <div className={`sl-stage-box tool-${tool}`} ref={boxRef} style={{ width: stageW }}>
+                  <SlideFrame slide={slide} theme={data.theme} dir={path} width={stageW} mode="stage" playKey={playKey} onDoc={(d) => { docRef.current = d; }} />
+                  <div className="sl-overlay" onMouseMove={onMove} onMouseDown={onDown} onMouseUp={onUp} onMouseLeave={() => { setHover(null); }}
+                    onDoubleClick={() => tool === 'none' && setPlayKey((k) => k + 1)}>
+                    {overlayBox && (
+                      <div className={`sl-mark ${drag ? 'region' : ''}`}
+                        style={{ left: overlayBox.x * scale, top: overlayBox.y * scale, width: overlayBox.w * scale, height: overlayBox.h * scale }} />
+                    )}
+                  </div>
+                </div>
+              )}
+          </div>
+          {slide && !slide.missing && (
+            <div className="sl-notes">
+              <span className="sl-notes-label">{s.notes}</span>
+              <span className={slide.notes ? '' : 'muted'}>{slide.notes || s.noNotes}</span>
+              <button className="icon-btn sm" title={s.openSource} onClick={() => onSource(slide.file)}><ICode size={13} /></button>
+            </div>
+          )}
+        </div>
+      </div>
+      {menu && (
+        <div className="menu sl-menu" style={{ left: menu.x, top: menu.y }} onMouseDown={(e) => e.stopPropagation()}>
+          <button onClick={() => { setMenu(null); void addAfter(menu.index); }}><IPlus size={13} /> {s.add}</button>
+          <button onClick={() => { setMenu(null); void duplicate(menu.index); }}><ICopy size={13} /> {s.duplicate}</button>
+          <button onClick={() => { setMenu(null); onSource(slides[menu.index].file); }}><ICode size={13} /> {s.openSource}</button>
+          <button className="danger" disabled={slides.length < 2} onClick={() => { setMenu(null); remove(menu.index); }}><ITrash size={13} /> {s.remove}</button>
+        </div>
+      )}
+      {presenting && <Presenter data={data} dir={path} start={Math.max(0, slides.filter((x, i) => i < current && !x.missing).length)}
+        onClose={(at) => { setPresenting(false); const live = slides.filter((x) => !x.missing); const f = live[at]?.file; if (f) setCurrent(slides.findIndex((x) => x.file === f)); }} />}
+    </section>
+  );
+}

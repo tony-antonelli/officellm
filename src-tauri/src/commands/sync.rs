@@ -1,0 +1,96 @@
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use tauri::State;
+
+use super::AppState;
+use crate::application::sync::SyncService;
+use crate::domain::sync::{CloudProject, Invite, Members, Role, SyncStatus};
+use crate::error::{AppError, AppResult};
+
+async fn blocking<T: Send + 'static>(
+    s: &State<'_, AppState>,
+    f: impl FnOnce(Arc<SyncService>) -> AppResult<T> + Send + 'static,
+) -> AppResult<T> {
+    let svc = s.sync.clone();
+    tauri::async_runtime::spawn_blocking(move || f(svc))
+        .await
+        .map_err(|e| AppError::msg(e.to_string()))?
+}
+
+#[tauri::command]
+pub fn sync_status(s: State<'_, AppState>, path: String) -> SyncStatus {
+    s.sync.status(Path::new(&path))
+}
+
+#[tauri::command]
+pub async fn sync_link(s: State<'_, AppState>, path: String) -> AppResult<SyncStatus> {
+    blocking(&s, move |svc| svc.link(Path::new(&path))).await
+}
+
+#[tauri::command]
+pub async fn sync_unlink(s: State<'_, AppState>, path: String) -> AppResult<SyncStatus> {
+    blocking(&s, move |svc| svc.unlink(Path::new(&path))).await
+}
+
+#[tauri::command]
+pub async fn sync_now(s: State<'_, AppState>, path: String) -> AppResult<SyncStatus> {
+    blocking(&s, move |svc| Ok(svc.sync(Path::new(&path)))).await
+}
+
+#[tauri::command]
+pub fn sync_watch(s: State<'_, AppState>, path: String) {
+    s.sync.watch(Path::new(&path));
+}
+
+#[tauri::command]
+pub fn sync_poke(s: State<'_, AppState>, path: String) {
+    s.sync.poke(Path::new(&path));
+}
+
+#[tauri::command]
+pub async fn sync_cloud_list(s: State<'_, AppState>) -> AppResult<Vec<CloudProject>> {
+    blocking(&s, |svc| svc.list()).await
+}
+
+#[tauri::command]
+pub async fn sync_clone(s: State<'_, AppState>, id: String, parent: String) -> AppResult<PathBuf> {
+    blocking(&s, move |svc| svc.clone_project(&id, Path::new(&parent))).await
+}
+
+#[tauri::command]
+pub async fn sync_accept(
+    s: State<'_, AppState>,
+    token: String,
+    parent: String,
+) -> AppResult<PathBuf> {
+    blocking(&s, move |svc| svc.accept(&token, Path::new(&parent))).await
+}
+
+#[tauri::command]
+pub async fn sync_members(s: State<'_, AppState>, path: String) -> AppResult<Members> {
+    blocking(&s, move |svc| svc.members(Path::new(&path))).await
+}
+
+#[tauri::command]
+pub async fn sync_invite(s: State<'_, AppState>, path: String, role: Role) -> AppResult<Invite> {
+    blocking(&s, move |svc| svc.invite(Path::new(&path), role)).await
+}
+
+#[tauri::command]
+pub async fn sync_set_role(
+    s: State<'_, AppState>,
+    path: String,
+    user: String,
+    role: Role,
+) -> AppResult<Members> {
+    blocking(&s, move |svc| svc.set_role(Path::new(&path), &user, role)).await
+}
+
+#[tauri::command]
+pub async fn sync_remove_member(
+    s: State<'_, AppState>,
+    path: String,
+    user: String,
+) -> AppResult<Members> {
+    blocking(&s, move |svc| svc.remove_member(Path::new(&path), &user)).await
+}

@@ -1,0 +1,427 @@
+use serde::Deserialize;
+use serde_json::json;
+use std::time::Duration;
+
+use crate::domain::account::Account;
+use crate::domain::history::FileMap;
+use crate::domain::skill::MarketSkill;
+use crate::domain::sync::{CloudProject, CloudVersion, Invite, Members, Role, SyncMeta};
+use crate::error::{AppError, AppResult};
+use crate::ports::{
+    CloudAuth, CloudFail, CloudResult, Exchanged, ProjectCloud, Remote, SkillArchive, SkillMarket,
+};
+
+const DEFAULT_API: &str = match option_env!("OFFICELLM_API") {
+    Some(url) => url,
+    None => "http://127.0.0.1:8787",
+};
+
+pub struct HttpCloud {
+    base: String,
+    agent: ureq::Agent,
+    bulk: ureq::Agent,
+}
+
+const MAX_BLOB: u64 = 200 * 1024 * 1024;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct User {
+    id: String,
+    name: String,
+    email: Option<String>,
+    avatar_url: Option<String>,
+}
+
+impl From<User> for Account {
+    fn from(u: User) -> Self {
+        Account {
+            id: u.id,
+            name: u.name,
+            email: u.email,
+            avatar_url: u.avatar_url,
+            provider: String::new(),
+        }
+    }
+}
+
+const MAX_ARCHIVE: u64 = 60 * 1024 * 1024;
+
+#[derive(Deserialize)]
+struct MarketList {
+    skills: Vec<MarketSkill>,
+}
+
+#[derive(Deserialize)]
+struct Providers {
+    providers: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ExchangeReply {
+    token: String,
+    expires_at: u64,
+    user: User,
+}
+
+fn offline(e: ureq::Error) -> AppError {
+    match e {
+        ureq::Error::StatusCode(code) => AppError::msg(tr!(
+            "Máy chủ OfficeLLM trả lỗi {}. Hãy thử lại.",
+            "The OfficeLLM server returned error {}. Please try again.",
+            code
+        )),
+        other => AppError::msg(tr!(
+            "Không kết nối được máy chủ OfficeLLM ({}).",
+            "Could not reach the OfficeLLM server ({}).",
+            other
+        )),
+    }
+}
+
+impl HttpCloud {
+    pub fn from_env() -> Self {
+        let base = std::env::var("OFFICELLM_API")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| DEFAULT_API.to_string());
+        let agent = ureq::Agent::config_builder()
+            .timeout_global(Some(Duration::from_secs(20)))
+            .build()
+            .into();
+        let bulk = ureq::Agent::config_builder()
+            .timeout_connect(Some(Duration::from_secs(20)))
+            .timeout_global(Some(Duration::from_secs(600)))
+            .build()
+            .into();
+        Self {
+            base: base.trim_end_matches('/').to_string(),
+            agent,
+            bulk,
+        }
+    }
+
+    fn url(&self, path: &str) -> String {
+        format!("{}{}", self.base, path)
+    }
+}
+
+impl CloudAuth for HttpCloud {
+    fn base_url(&self) -> String {
+        self.base.clone()
+    }
+
+    fn providers(&self) -> AppResult<Vec<String>> {
+        let mut r = self
+            .agent
+            .get(self.url("/auth/providers"))
+            .call()
+            .map_err(offline)?;
+        Ok(r.body_mut()
+            .read_json::<Providers>()
+            .map_err(offline)?
+            .providers)
+    }
+
+    fn exchange(&self, code: &str, verifier: &str, device: &str) -> AppResult<Exchanged> {
+        let reply: ExchangeReply = match self
+            .agent
+            .post(self.url("/auth/exchange"))
+            .send_json(json!({ "code": code, "verifier": verifier, "device": device }))
+        {
+            Ok(mut r) => r.body_mut().read_json().map_err(offline)?,
+            Err(ureq::Error::StatusCode(400)) => {
+                return Err(tr!(
+                    "Mã đăng nhập đã hết hạn. Hãy đăng nhập lại.",
+                    "The sign-in code expired. Please sign in again."
+                )
+                .into())
+            }
+            Err(e) => return Err(offline(e)),
+        };
+        Ok(Exchanged {
+            token: reply.token,
+            expires_at: reply.expires_at,
+            account: reply.user.into(),
+        })
+    }
+
+    fn me(&self, token: &str) -> AppResult<Remote<Account>> {
+        match self
+            .agent
+            .get(self.url("/v1/me"))
+            .header("authorization", &format!("Bearer {token}"))
+            .call()
+        {
+            Ok(mut r) => Ok(Remote::Ok(
+                r.body_mut().read_json::<User>().map_err(offline)?.into(),
+            )),
+            Err(ureq::Error::StatusCode(401)) => Ok(Remote::Unauthorized),
+            Err(e) => Err(offline(e)),
+        }
+    }
+
+    fn logout(&self, token: &str) -> AppResult<()> {
+        match self
+            .agent
+            .post(self.url("/auth/logout"))
+            .header("authorization", &format!("Bearer {token}"))
+            .send_empty()
+        {
+            Ok(_) | Err(ureq::Error::StatusCode(401)) => Ok(()),
+            Err(e) => Err(offline(e)),
+        }
+    }
+}
+
+impl SkillMarket for HttpCloud {
+    fn list(&self, query: &str) -> AppResult<Vec<MarketSkill>> {
+        let mut req = self.agent.get(self.url("/v1/market/skills"));
+        if !query.trim().is_empty() {
+            req = req.query("q", query.trim());
+        }
+        let mut r = req.call().map_err(offline)?;
+        Ok(r.body_mut()
+            .read_json::<MarketList>()
+            .map_err(offline)?
+            .skills)
+    }
+
+    fn archive(&self, id: &str) -> AppResult<SkillArchive> {
+        let path = format!("/v1/market/skills/{}/archive", urlencoding_path(id));
+        let mut r = match self.agent.get(self.url(&path)).call() {
+            Ok(r) => r,
+            Err(ureq::Error::StatusCode(404)) => {
+                return Err(tr!(
+                    "Skill này không còn trên Market.",
+                    "This skill is no longer on the Market."
+                )
+                .into())
+            }
+            Err(e) => return Err(offline(e)),
+        };
+        let header = |name: &str| {
+            r.headers()
+                .get(name)
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or_default()
+                .to_string()
+        };
+        let version = header("x-skill-version");
+        let sha256 = header("x-skill-sha256");
+        let bytes = r
+            .body_mut()
+            .with_config()
+            .limit(MAX_ARCHIVE)
+            .read_to_vec()
+            .map_err(offline)?;
+        Ok(SkillArchive {
+            bytes,
+            version,
+            sha256,
+        })
+    }
+}
+
+fn urlencoding_path(s: &str) -> String {
+    s.bytes()
+        .map(|b| match b {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_' | b'.' => (b as char).to_string(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+fn fail(e: ureq::Error) -> CloudFail {
+    match e {
+        ureq::Error::StatusCode(401) => CloudFail::Unauthorized,
+        ureq::Error::StatusCode(403) => CloudFail::Forbidden,
+        ureq::Error::StatusCode(404) | ureq::Error::StatusCode(410) => CloudFail::NotFound,
+        ureq::Error::StatusCode(409) => CloudFail::Conflict,
+        ureq::Error::StatusCode(code) => CloudFail::Other(tr!(
+            "Máy chủ OfficeLLM trả lỗi {}.",
+            "The OfficeLLM server returned error {}.",
+            code
+        )),
+        other => CloudFail::Offline(other.to_string()),
+    }
+}
+
+fn bearer(token: &str) -> String {
+    format!("Bearer {token}")
+}
+
+#[derive(Deserialize)]
+struct ProjectList {
+    projects: Vec<CloudProject>,
+}
+
+#[derive(Deserialize)]
+struct HeadReply {
+    project: CloudProject,
+    head: Option<CloudVersion>,
+}
+
+#[derive(Deserialize)]
+struct Missing {
+    missing: Vec<String>,
+}
+
+impl HttpCloud {
+    fn get_json<T: serde::de::DeserializeOwned>(&self, token: &str, path: &str) -> CloudResult<T> {
+        let mut r = self
+            .agent
+            .get(self.url(path))
+            .header("authorization", &bearer(token))
+            .call()
+            .map_err(fail)?;
+        r.body_mut()
+            .with_config()
+            .limit(MAX_BLOB)
+            .read_json()
+            .map_err(fail)
+    }
+
+    fn send_json<T: serde::de::DeserializeOwned>(
+        &self,
+        token: &str,
+        method: &str,
+        path: &str,
+        body: serde_json::Value,
+    ) -> CloudResult<T> {
+        let url = self.url(path);
+        let auth = bearer(token);
+        let res = match method {
+            "PATCH" => self
+                .agent
+                .patch(&url)
+                .header("authorization", &auth)
+                .send_json(body),
+            _ => self
+                .agent
+                .post(&url)
+                .header("authorization", &auth)
+                .send_json(body),
+        };
+        res.map_err(fail)?.body_mut().read_json().map_err(fail)
+    }
+}
+
+impl ProjectCloud for HttpCloud {
+    fn create(&self, token: &str, name: &str, kind: &str) -> CloudResult<CloudProject> {
+        self.send_json(
+            token,
+            "POST",
+            "/v1/projects",
+            json!({ "name": name, "kind": kind }),
+        )
+    }
+
+    fn list(&self, token: &str) -> CloudResult<Vec<CloudProject>> {
+        Ok(self
+            .get_json::<ProjectList>(token, "/v1/projects")?
+            .projects)
+    }
+
+    fn head(&self, token: &str, id: &str) -> CloudResult<(CloudProject, Option<CloudVersion>)> {
+        let r: HeadReply = self.get_json(token, &format!("/v1/projects/{id}/head"))?;
+        Ok((r.project, r.head))
+    }
+
+    fn missing(&self, token: &str, id: &str, hashes: &[String]) -> CloudResult<Vec<String>> {
+        let mut out = vec![];
+        for part in hashes.chunks(900) {
+            let r: Missing = self.send_json(
+                token,
+                "POST",
+                &format!("/v1/projects/{id}/blobs/missing"),
+                json!({ "hashes": part }),
+            )?;
+            out.extend(r.missing);
+        }
+        Ok(out)
+    }
+
+    fn upload(&self, token: &str, id: &str, hash: &str, bytes: &[u8]) -> CloudResult<()> {
+        self.bulk
+            .put(self.url(&format!("/v1/projects/{id}/blobs/{hash}")))
+            .header("authorization", &bearer(token))
+            .header("content-type", "application/octet-stream")
+            .send(bytes)
+            .map_err(fail)?;
+        Ok(())
+    }
+
+    fn download(&self, token: &str, id: &str, hash: &str) -> CloudResult<Vec<u8>> {
+        let mut r = self
+            .bulk
+            .get(self.url(&format!("/v1/projects/{id}/blobs/{hash}")))
+            .header("authorization", &bearer(token))
+            .call()
+            .map_err(fail)?;
+        r.body_mut()
+            .with_config()
+            .limit(MAX_BLOB)
+            .read_to_vec()
+            .map_err(fail)
+    }
+
+    fn commit(
+        &self,
+        token: &str,
+        id: &str,
+        parent: Option<&str>,
+        message: &str,
+        meta: &SyncMeta,
+        files: &FileMap,
+    ) -> CloudResult<CloudVersion> {
+        self.send_json(
+            token,
+            "POST",
+            &format!("/v1/projects/{id}/versions"),
+            json!({ "parent": parent, "message": message, "meta": meta, "files": files }),
+        )
+    }
+
+    fn members(&self, token: &str, id: &str) -> CloudResult<Members> {
+        self.get_json(token, &format!("/v1/projects/{id}/members"))
+    }
+
+    fn set_role(&self, token: &str, id: &str, user: &str, role: Role) -> CloudResult<()> {
+        self.send_json::<serde_json::Value>(
+            token,
+            "PATCH",
+            &format!("/v1/projects/{id}/members/{user}"),
+            json!({ "role": role }),
+        )?;
+        Ok(())
+    }
+
+    fn remove_member(&self, token: &str, id: &str, user: &str) -> CloudResult<()> {
+        self.agent
+            .delete(self.url(&format!("/v1/projects/{id}/members/{user}")))
+            .header("authorization", &bearer(token))
+            .call()
+            .map_err(fail)?;
+        Ok(())
+    }
+
+    fn invite(&self, token: &str, id: &str, role: Role) -> CloudResult<Invite> {
+        self.send_json(
+            token,
+            "POST",
+            &format!("/v1/projects/{id}/invites"),
+            json!({ "role": role }),
+        )
+    }
+
+    fn accept(&self, token: &str, invite: &str) -> CloudResult<CloudProject> {
+        self.send_json(
+            token,
+            "POST",
+            "/v1/invites/accept",
+            json!({ "token": invite }),
+        )
+    }
+}
