@@ -66,9 +66,11 @@ export default function App() {
   const navRef = useRef(nav);
   navRef.current = nav;
 
-  useEffect(() => {
+  const detect = useCallback(() => {
+    setDetecting(true);
     chatApi.detectLlms().then(setLlms).catch(() => setLlms([])).finally(() => setDetecting(false));
   }, []);
+  useEffect(detect, [detect]);
   useEffect(() => {
     const h = (e: WheelEvent) => { if (e.ctrlKey && !(e.target as HTMLElement)?.closest?.('.pdf-container')) e.preventDefault(); };
     window.addEventListener('wheel', h, { passive: false });
@@ -134,7 +136,7 @@ export default function App() {
       <div className="frame">
         <Suspense fallback={null}>
           <Ready />
-          <Onboarding llms={llms} detecting={detecting} onFinish={finishOnboarding} />
+          <Onboarding llms={llms} detecting={detecting} onRedetect={detect} onFinish={finishOnboarding} />
         </Suspense>
       </div>
     );

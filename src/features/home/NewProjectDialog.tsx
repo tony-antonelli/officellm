@@ -2,9 +2,11 @@ import { useEffect, useState } from 'react';
 import { open } from '@tauri-apps/plugin-dialog';
 import { projectsApi } from '../../shared/api/client';
 import { queuePrompt } from '../../shared/pendingPrompt';
+import { LlmIcon } from '../../shared/ui/LlmIcon';
 import { useT } from '../../shared/i18n';
 import type { Llm, Recent, Template } from '../../shared/types';
 import { IFolder } from '../../shared/ui/Icons';
+import { getSettings } from '../../shared/settings';
 
 export default function NewProjectDialog({ kind, llms, onClose, onCreated }: {
   kind: string; llms: Llm[]; onClose: () => void; onCreated: (path: string) => void;
@@ -14,7 +16,10 @@ export default function NewProjectDialog({ kind, llms, onClose, onCreated }: {
   const [templates, setTemplates] = useState<Template[]>([]);
   const [template, setTemplate] = useState('');
   const usable = llms.filter((l) => l.supported);
-  const [llm, setLlm] = useState(() => (llms.find((l) => l.available && l.supported)?.id) || 'claude');
+  const [llm, setLlm] = useState(() => {
+    const ok = llms.filter((l) => l.available && l.supported);
+    return (ok.find((l) => l.id === getSettings().llm) ?? ok[0])?.id || 'claude';
+  });
   const [parent, setParent] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -29,7 +34,7 @@ export default function NewProjectDialog({ kind, llms, onClose, onCreated }: {
     projectsApi.defaultParentDir().then(setParent);
     if (slides) projectsApi.listRecent().then((r) => setDocs(r.filter((x) => x.exists && (x.kind || 'docs') === 'docs'))).catch(() => {});
   }, []);
-  useEffect(() => { if (!llms.find((l) => l.id === llm && l.available)) { const a = llms.find((l) => l.available && l.supported); if (a) setLlm(a.id); } }, [llms]);
+  useEffect(() => { if (!llms.find((l) => l.id === llm && l.available)) { const ok = llms.filter((l) => l.available && l.supported); const a = ok.find((l) => l.id === getSettings().llm) ?? ok[0]; if (a) setLlm(a.id); } }, [llms]);
 
   const pick = async () => {
     const d = await open({ directory: true, title: t.newProject.chooseTitle, defaultPath: parent });
@@ -95,7 +100,7 @@ export default function NewProjectDialog({ kind, llms, onClose, onCreated }: {
           <div className="choice-row">
             {usable.map((l) => (
               <button key={l.id} disabled={!l.available} className={`choice small ${llm === l.id ? 'on' : ''}`} onClick={() => setLlm(l.id)} title={l.available ? l.path : l.hint}>
-                <div className="choice-name">{l.name}</div>
+                <div className="choice-name"><LlmIcon id={l.id} size={14} /> {l.name}</div>
                 <div className="choice-desc">{l.available ? (l.version || t.newProject.installed) : t.newProject.notInstalled}</div>
               </button>
             ))}

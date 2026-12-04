@@ -4,6 +4,7 @@ import { useT, type Dict } from '../../shared/i18n';
 import { llmName, usableLlms } from '../../shared/llm';
 import type { Agent, AgentDraft, Llm } from '../../shared/types';
 import { ICheck, IClose, ICpu, IEdit, IInfo, IList, IPen, IPlus, IRestore, ISkill, ISpark, ITrash, IUser } from '../../shared/ui/Icons';
+import { LlmIcon } from '../../shared/ui/LlmIcon';
 
 const EMPTY: AgentDraft = { id: null, name: '', description: '', runtime: null, instructions: '', skills: [] };
 
@@ -115,7 +116,7 @@ export default function AgentsSettings({ llms }: { llms: Llm[] }) {
               </div>
               {agentDescription(agent, t) && <div className="agent-desc">{agentDescription(agent, t)}</div>}
               <div className="skill-metas">
-                <span className="skill-meta"><ICpu size={12} /><span>{agent.runtime ? llmName(agent.runtime, llms) : a.anyLlm}</span></span>
+                <span className="skill-meta">{agent.runtime ? <LlmIcon id={agent.runtime} size={12} /> : <ICpu size={12} />}<span>{agent.runtime ? llmName(agent.runtime, llms) : a.anyLlm}</span></span>
                 <span className="skill-meta"><ISkill size={12} /><span>{a.skillCount(agent.skills.length)}</span></span>
                 {agent.instructions.trim() && <span className="skill-meta"><IList size={12} /><span>{a.instructions}</span></span>}
               </div>

@@ -1,15 +1,21 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { open } from '@tauri-apps/plugin-dialog';
 import { filesApi } from '../../shared/api/client';
 import { fmtSize, toBase64 } from '../../shared/format';
 import { useT } from '../../shared/i18n';
 import { agentName, findAgent, useAgents, WRITER } from '../../shared/agents';
 import { llmName, usableLlms } from '../../shared/llm';
+import { LlmIcon } from '../../shared/ui/LlmIcon';
 import { useRetained } from '../../shared/retained';
 import { useTurnOptions } from '../../shared/turnOptions';
 import type { Access, Conversation, FileRef, Llm, TurnOptions } from '../../shared/types';
-import { IClip, IClose, IFile } from '../../shared/ui/Icons';
+import Pick from './Pick';
+import { IBolt, IClose, IEdit, IFile, IList, IPlus, IShield, ISpark, IUser } from '../../shared/ui/Icons';
 import { filesToAttachments, packMessage, slideWhere, whereText, type Attachment, type Display } from './attachments';
+
+const ACCESS_ICON: Record<Access, ReactNode> = {
+  plan: <IList size={14} />, edit: <IEdit size={14} />, auto: <IShield size={14} />, full: <IBolt size={14} />,
+};
 
 export type SendFn = (prompt: string, display: Display, files: FileRef[], options?: TurnOptions) => void;
 
@@ -115,41 +121,47 @@ export default function ChatView(props: {
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }}
           />
           <div className="composer-row">
-            <button className="icon-btn attach-btn" title={t.chat.attachTip} onClick={pick}><IClip /></button>
+            <button className="pick-btn icon" title={t.chat.attachTip} onClick={pick}><IPlus size={16} /></button>
             {locked
-              ? (agent && agent.id !== WRITER && <span className="agent-chip" title={t.agents.locked}>{agentName(agent, t)}</span>)
+              ? (agent && agent.id !== WRITER && <span className="pick-btn static" title={t.agents.locked}><IUser size={14} /><span className="ellipsis">{agentName(agent, t)}</span></span>)
               : agents.length > 1 && (
-                <select className="agent-select" value={agent?.id ?? WRITER} onChange={(e) => props.setDraftAgent(e.target.value)} title={t.agents.pick}>
-                  {agents.map((a) => <option key={a.id} value={a.id}>{agentName(a, t)}</option>)}
-                </select>
+                <Pick
+                  icon={<IUser size={14} />} label={agentName(agent ?? agents[0], t)} title={t.agents.pick}
+                  value={agent?.id ?? WRITER} onPick={props.setDraftAgent}
+                  items={agents.map((a) => ({ value: a.id, label: agentName(a, t) }))}
+                />
               )}
-            {locked || fixedLlm
-              ? <span className="llm-tag" title={fixedLlm ? t.agents.fixedRuntime(llmName(fixedLlm, props.llms)) : t.chat.lockedLlm}>{llmName(llmId, props.llms)}</span>
-              : (
-                <select className="llm-select" value={llmId} onChange={(e) => props.setDraftLlm(e.target.value)} title={t.chat.pickLlm}>
-                  {usableLlms(props.llms).map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
-                </select>
-              )}
-            {turn.choices && turn.choices.models.length > 0 && (
-              <select className="llm-select opt-select" value={turn.opts.model ?? ''} title={t.chat.model} onChange={(e) => turn.set({ model: e.target.value || null })}>
-                <option value="">{t.chat.modelDefault}</option>
-                {turn.choices.models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-              </select>
+            {turn.choices && access && turn.choices.access.length > 0 && (
+              <Pick
+                icon={ACCESS_ICON[access]} label={t.chat.accesses[access]} tone={`access-${access}`}
+                title={`${t.chat.access}: ${t.chat.accessTips[access]}`} value={access}
+                onPick={(v) => turn.set({ access: v as Access })}
+                items={turn.choices.access.map((a) => ({ value: a, label: t.chat.accesses[a], tip: t.chat.accessTips[a], icon: ACCESS_ICON[a], warn: a === 'full' }))}
+              />
             )}
+            <Pick
+              icon={<LlmIcon id={llmId} size={14} />} title={locked || fixedLlm ? (fixedLlm ? t.agents.fixedRuntime(llmName(fixedLlm, props.llms)) : t.chat.lockedLlm) : t.chat.pickLlm}
+              label={turn.choices?.models.find((m) => m.id === turn.opts.model)?.name ?? llmName(llmId, props.llms)}
+              value={turn.opts.model ?? ''}
+              onPick={(v) => (v.startsWith('llm:') ? props.setDraftLlm(v.slice(4)) : turn.set({ model: v || null }))}
+              items={[
+                ...(locked || fixedLlm ? [] : usableLlms(props.llms).map((l) => ({
+                  value: `llm:${l.id}`, label: l.name, icon: <LlmIcon id={l.id} size={14} />, section: t.chat.runtime, on: l.id === llmId,
+                }))),
+                { value: '', label: t.chat.modelDefault, section: llmName(llmId, props.llms), tip: t.chat.modelDefaultTip },
+                ...(turn.choices?.models ?? []).map((m) => ({ value: m.id, label: m.name, section: llmName(llmId, props.llms) })),
+              ]}
+            />
             {turn.efforts.length > 0 && (
-              <select className="llm-select opt-select" value={turn.opts.effort ?? ''} title={t.chat.effort} onChange={(e) => turn.set({ effort: e.target.value || null })}>
-                <option value="">{t.chat.effortDefault}</option>
-                {turn.efforts.map((x) => <option key={x} value={x}>{t.chat.efforts[x] ?? x}</option>)}
-              </select>
-            )}
-            {turn.choices && turn.choices.access.length > 0 && access && (
-              <select
-                className={`llm-select opt-select access ${access}`} value={access}
-                title={`${t.chat.access}: ${t.chat.accessTips[access]}`}
-                onChange={(e) => turn.set({ access: e.target.value as Access })}
-              >
-                {turn.choices.access.map((a) => <option key={a} value={a} title={t.chat.accessTips[a]}>{t.chat.accesses[a]}</option>)}
-              </select>
+              <>
+                <span className="pick-sep" />
+                <Pick
+                  label={turn.opts.effort ? t.chat.effortShort[turn.opts.effort] ?? turn.opts.effort : t.chat.effortDefault}
+                  title={t.chat.effort} value={turn.opts.effort ?? ''}
+                  onPick={(v) => turn.set({ effort: v || null })}
+                  items={[{ value: '', label: t.chat.effortDefault, section: t.chat.effortTitle }, ...turn.efforts.map((e) => ({ value: e, label: t.chat.efforts[e] ?? e, section: t.chat.effortTitle }))]}
+                />
+              </>
             )}
             <span className="chat-status">{props.waiting ? t.chat.waiting : props.running ? t.chat.working(llmName(llmId, props.llms)) : ''}</span>
             {props.running

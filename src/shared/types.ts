@@ -16,6 +16,7 @@ export type Access = 'plan' | 'edit' | 'auto' | 'full';
 export type TurnOptions = { model: string | null; effort: string | null; access: Access | null };
 export type ModelChoice = { id: string; name: string; efforts: string[] };
 export type RuntimeChoices = { models: ModelChoice[]; efforts: string[]; access: Access[]; defaultAccess: Access | null };
+export type SetupItem = { id: string; status: 'ok' | 'fixed' | 'missing'; detail: string };
 export type Recent = { path: string; name: string; kind: string; llm: string; opened: number; exists: boolean; hasPdf: boolean };
 export type Template = { id: string; name: string; description: string; kind: string; main: string };
 export type Llm = { id: string; name: string; available: boolean; supported: boolean; path: string; version: string; hint: string };

@@ -1,3 +1,4 @@
+pub mod app_ui;
 pub mod catalog;
 pub mod cloud_api;
 pub mod code_map;
@@ -9,6 +10,7 @@ pub mod history_store;
 pub mod live;
 pub mod llm;
 pub mod loopback;
+pub mod mcp_http;
 pub mod menu;
 pub mod opener;
 pub mod run_host;

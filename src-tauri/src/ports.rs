@@ -6,8 +6,8 @@ use crate::domain::account::{Account, Callback, Session};
 use crate::domain::agent::{Agent, AgentSession};
 use crate::domain::build::{BuildState, CompileOutput};
 use crate::domain::catalog::{
-    CodeMap, FileStat, FolderMap, IndexItem, LlmInfo, Recent, RuntimeChoices, SearchStats, SeenTruth,
-    SourceFile, Template, TextCopy, TurnOptions,
+    CodeMap, FileStat, FolderMap, IndexItem, LlmInfo, Recent, RuntimeChoices, SearchStats,
+    SeenTruth, SourceFile, Template, TextCopy, TurnOptions,
 };
 use crate::domain::chat::{ChatEvent, FileRef, LogEntry, UsageRecord};
 use crate::domain::history::{FileMap, Version};
@@ -132,6 +132,28 @@ pub struct TurnRequest {
     pub system_note: String,
     pub env: Vec<(String, String)>,
     pub options: TurnOptions,
+    pub tools: Option<ToolServer>,
+}
+
+pub const TOOL_SERVER_NAME: &str = "officellm";
+pub const TOOL_TOKEN_ENV: &str = "OFFICELLM_MCP_TOKEN";
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ToolServer {
+    pub url: String,
+    pub token: String,
+    pub config: PathBuf,
+}
+
+pub trait ToolHost: Send + Sync {
+    fn tools(&self) -> Vec<Value>;
+    fn call(&self, name: &str, args: Value) -> AppResult<Value>;
+}
+
+pub trait AppUi: Send + Sync {
+    fn confirm(&self, message: &str) -> bool;
+    fn action(&self, action: Value);
+    fn trash(&self, path: &Path) -> AppResult<()>;
 }
 
 pub trait TurnSink: Send + Sync {

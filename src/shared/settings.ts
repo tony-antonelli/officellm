@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { useSyncExternalStore } from 'react';
 
 export type Lang = 'vi' | 'en';
-export type Settings = { lang: Lang };
+export type Settings = { lang: Lang; llm?: string; useCases?: string[]; useOther?: string };
 
 const KEY = 'officellm.settings';
 const DEFAULTS: Settings = { lang: 'vi' };
