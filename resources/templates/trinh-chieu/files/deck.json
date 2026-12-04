@@ -1,0 +1,10 @@
+{
+  "title": "{{TEN_DU_AN}}",
+  "theme": "theme.css",
+  "slides": [
+    "slides/01-bia.html",
+    "slides/02-noi-dung.html",
+    "slides/03-hai-cot.html",
+    "slides/04-ket-luan.html"
+  ]
+}

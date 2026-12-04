@@ -1,0 +1,89 @@
+.slide {
+  position: relative;
+  width: 1920px;
+  height: 1080px;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+.slide *,
+.slide *::before,
+.slide *::after {
+  box-sizing: border-box;
+}
+.notes {
+  display: none;
+}
+.ol-play [data-anim],
+.ol-stepping [data-step].ol-shown {
+  animation-duration: var(--ol-dur, 700ms);
+  animation-delay: var(--ol-delay, 0ms);
+  animation-timing-function: cubic-bezier(0.2, 0.7, 0.2, 1);
+  animation-fill-mode: both;
+  animation-name: ol-fade;
+}
+.ol-play [data-anim="rise"],
+.ol-stepping [data-step][data-anim="rise"].ol-shown {
+  animation-name: ol-rise;
+}
+.ol-play [data-anim="zoom"],
+.ol-stepping [data-step][data-anim="zoom"].ol-shown {
+  animation-name: ol-zoom;
+}
+.ol-play [data-anim="pop"],
+.ol-stepping [data-step][data-anim="pop"].ol-shown {
+  animation-name: ol-pop;
+}
+.ol-play [data-anim="slide-left"],
+.ol-stepping [data-step][data-anim="slide-left"].ol-shown {
+  animation-name: ol-slide-left;
+}
+.ol-play [data-anim="slide-right"],
+.ol-stepping [data-step][data-anim="slide-right"].ol-shown {
+  animation-name: ol-slide-right;
+}
+.ol-play [data-anim="draw"],
+.ol-stepping [data-step][data-anim="draw"].ol-shown {
+  animation-name: ol-draw;
+}
+.ol-play [data-anim="none"],
+.ol-stepping [data-step][data-anim="none"].ol-shown {
+  animation-name: none;
+}
+.ol-stepping [data-step]:not(.ol-shown) {
+  visibility: hidden;
+}
+.ol-static *,
+.ol-static *::before,
+.ol-static *::after {
+  animation: none !important;
+  transition: none !important;
+}
+@keyframes ol-fade {
+  from { opacity: 0; }
+}
+@keyframes ol-rise {
+  from { opacity: 0; transform: translateY(48px); }
+}
+@keyframes ol-zoom {
+  from { opacity: 0; transform: scale(0.86); }
+}
+@keyframes ol-pop {
+  0% { opacity: 0; transform: scale(0.6); }
+  70% { opacity: 1; transform: scale(1.06); }
+}
+@keyframes ol-slide-left {
+  from { opacity: 0; transform: translateX(120px); }
+}
+@keyframes ol-slide-right {
+  from { opacity: 0; transform: translateX(-120px); }
+}
+@keyframes ol-draw {
+  from { clip-path: inset(0 100% 0 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ol-play [data-anim],
+  .ol-stepping [data-step].ol-shown {
+    animation-name: ol-fade !important;
+    animation-duration: 1ms !important;
+  }
+}

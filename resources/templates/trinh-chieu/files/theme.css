@@ -1,0 +1,150 @@
+:root {
+  --bg: #fbfaf7;
+  --ink: #17171c;
+  --muted: #6b6b76;
+  --accent: #2f5bea;
+  --accent-soft: #e7edff;
+  --line: #e4e2dc;
+  --font: -apple-system, "SF Pro Display", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+}
+
+.slide {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font);
+  padding: 120px 140px;
+  display: flex;
+  flex-direction: column;
+  gap: 40px;
+}
+
+.slide h1,
+.slide h2,
+.slide p,
+.slide ul {
+  margin: 0;
+}
+
+.eyebrow {
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.title {
+  font-size: 112px;
+  line-height: 1.02;
+  font-weight: 750;
+  letter-spacing: -0.025em;
+}
+
+.heading {
+  font-size: 72px;
+  line-height: 1.08;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.lead {
+  font-size: 40px;
+  line-height: 1.4;
+  color: var(--muted);
+  max-width: 1400px;
+}
+
+.bullets {
+  list-style: none;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  font-size: 40px;
+  line-height: 1.35;
+}
+
+.bullets li {
+  position: relative;
+  padding-left: 48px;
+}
+
+.bullets li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0.5em;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 56px;
+  flex: 1;
+}
+
+.card {
+  background: #fff;
+  border: 2px solid var(--line);
+  border-radius: 28px;
+  padding: 56px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.card h2 {
+  font-size: 48px;
+  font-weight: 700;
+}
+
+.card p {
+  font-size: 34px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.slide .stat {
+  font-size: 120px;
+  line-height: 1;
+  font-weight: 750;
+  color: var(--accent);
+  letter-spacing: -0.03em;
+}
+
+.cover {
+  justify-content: center;
+  background:
+    radial-gradient(circle at 88% 12%, var(--accent-soft) 0, transparent 38%),
+    var(--bg);
+}
+
+.cover .rule {
+  width: 160px;
+  height: 10px;
+  border-radius: 5px;
+  background: var(--accent);
+}
+
+.footer {
+  margin-top: auto;
+  font-size: 26px;
+  color: var(--muted);
+  display: flex;
+  justify-content: space-between;
+}
+
+.closing {
+  justify-content: center;
+  align-items: flex-start;
+  background: var(--ink);
+  color: #fff;
+}
+
+.closing .lead {
+  color: #b9b9c6;
+}

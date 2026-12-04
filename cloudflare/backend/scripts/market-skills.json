@@ -1,0 +1,31 @@
+{
+  "source": "../../../resources/skills",
+  "author": "OfficeLLM",
+  "skills": {
+    "ptit-do-an": {
+      "title": "Đồ án tốt nghiệp PTIT",
+      "summary": "Quy cách trình bày theo QĐ 4228/QĐ-HV: bìa, mục lục, danh mục, tài liệu tham khảo, khung chương và mẫu trang.",
+      "tags": ["ptit", "đồ án", "quy cách", "latex"]
+    },
+    "bachelor-thesis-planning": {
+      "title": "Lên đề tài và kế hoạch đồ án",
+      "summary": "Tìm, mài đề tài và lập đề cương, kế hoạch viết từ ý tưởng, mã nguồn hoặc dữ liệu đã có.",
+      "tags": ["đồ án", "đề cương", "kế hoạch"]
+    },
+    "bachelor-thesis-writing": {
+      "title": "Viết đồ án theo chương",
+      "summary": "Viết nháp, viết lại từng mục và chương, biến kết quả dự án thành văn bản đồ án.",
+      "tags": ["đồ án", "viết", "chương"]
+    },
+    "bachelor-thesis-review": {
+      "title": "Rà đồ án trước khi nộp",
+      "summary": "Rà tính trung thực, lập luận, cấu trúc, định dạng và văn phong; luyện bảo vệ với hội đồng giả.",
+      "tags": ["đồ án", "rà soát", "bảo vệ"]
+    },
+    "academic-prose": {
+      "title": "Văn phong học thuật",
+      "summary": "Viết, dịch, sửa và rà văn bản học thuật tiếng Việt và tiếng Anh, bỏ dấu vết văn AI.",
+      "tags": ["văn phong", "học thuật", "dịch"]
+    }
+  }
+}

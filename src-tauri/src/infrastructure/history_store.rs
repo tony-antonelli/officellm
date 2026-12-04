@@ -1,0 +1,212 @@
+use sha2::{Digest, Sha256};
+use std::fs;
+use std::path::{Component, Path, PathBuf};
+use std::time::UNIX_EPOCH;
+
+use crate::domain::history::{FileMap, Version};
+use crate::error::{AppError, AppResult};
+use crate::ports::{Capture, HistoryStore};
+
+const ROOT: &str = ".officellm/history";
+const MANIFEST: &str = "officellm.json";
+
+#[derive(Default)]
+pub struct FsHistoryStore;
+
+fn root(dir: &Path) -> PathBuf {
+    dir.join(ROOT)
+}
+
+fn blob_path(dir: &Path, hash: &str) -> PathBuf {
+    let (a, b) = hash.split_at(2.min(hash.len()));
+    root(dir).join("blobs").join(a).join(b)
+}
+
+fn hash(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+fn mtime(p: &Path) -> u64 {
+    fs::metadata(p)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+pub(crate) fn safe_rel(dir: &Path, rel: &str) -> AppResult<PathBuf> {
+    let p = Path::new(rel);
+    if rel.is_empty() || p.components().any(|c| !matches!(c, Component::Normal(_))) {
+        return Err(AppError::msg(tr!(
+            "Đường dẫn không hợp lệ: {}",
+            "Invalid path: {}",
+            rel
+        )));
+    }
+    Ok(dir.join(p))
+}
+
+fn rel_key(dir: &Path, p: &Path) -> Option<String> {
+    let rel = p.strip_prefix(dir).ok()?;
+    let parts: Vec<String> = rel
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().to_string())
+        .collect();
+    Some(parts.join("/"))
+}
+
+impl HistoryStore for FsHistoryStore {
+    fn capture(&self, dir: &Path, pdf: Option<&Path>) -> AppResult<Capture> {
+        let paths = super::scan::project_files(dir);
+        let mut files = FileMap::new();
+        let mut newest = 0;
+        for (p, _) in paths {
+            let Some(key) = rel_key(dir, &p) else {
+                continue;
+            };
+            let Ok(bytes) = fs::read(&p) else { continue };
+            newest = newest.max(mtime(&p));
+            files.insert(key, self.put_blob(dir, &bytes)?);
+        }
+        let pdf = match pdf {
+            Some(p) if p.is_file() && mtime(p) >= newest => {
+                Some(self.put_blob(dir, &fs::read(p)?)?)
+            }
+            _ => None,
+        };
+        Ok(Capture { files, pdf })
+    }
+
+    fn project_files(&self, dir: &Path) -> Vec<(PathBuf, u64)> {
+        super::scan::project_files(dir)
+    }
+
+    fn tree_files(&self, root: &Path) -> Vec<(PathBuf, u64)> {
+        super::scan::tree_files(root)
+    }
+
+    fn read_blob(&self, dir: &Path, hash: &str) -> AppResult<Vec<u8>> {
+        if hash.len() < 3 || !hash.chars().all(|c| c.is_ascii_hexdigit()) {
+            return Err(AppError::msg(tr!(
+                "Mã nội dung không hợp lệ.",
+                "Invalid content hash."
+            )));
+        }
+        fs::read(blob_path(dir, hash)).map_err(|e| {
+            AppError::msg(tr!(
+                "Không đọc được bản lưu: {}",
+                "Could not read the saved copy: {}",
+                e
+            ))
+        })
+    }
+
+    fn put_blob(&self, dir: &Path, bytes: &[u8]) -> AppResult<String> {
+        let h = hash(bytes);
+        let p = blob_path(dir, &h);
+        if !p.is_file() {
+            if let Some(parent) = p.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            let tmp = p.with_extension("tmp");
+            fs::write(&tmp, bytes)?;
+            fs::rename(&tmp, &p)?;
+        }
+        Ok(h)
+    }
+
+    fn save(&self, dir: &Path, v: &Version) -> AppResult<()> {
+        let d = root(dir).join("versions");
+        fs::create_dir_all(&d)?;
+        let p = d.join(format!("{}.json", v.id));
+        let tmp = p.with_extension("tmp");
+        fs::write(&tmp, serde_json::to_vec(v)?)?;
+        fs::rename(&tmp, &p)?;
+        Ok(())
+    }
+
+    fn list(&self, dir: &Path) -> Vec<Version> {
+        let Ok(rd) = fs::read_dir(root(dir).join("versions")) else {
+            return vec![];
+        };
+        let mut out: Vec<Version> = rd
+            .flatten()
+            .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
+            .filter_map(|e| fs::read(e.path()).ok())
+            .filter_map(|b| serde_json::from_slice(&b).ok())
+            .collect();
+        out.sort_by(|a, b| a.at.cmp(&b.at).then_with(|| a.id.cmp(&b.id)));
+        out
+    }
+
+    fn read_file(&self, dir: &Path, rel: &str) -> Option<Vec<u8>> {
+        fs::read(safe_rel(dir, rel).ok()?).ok()
+    }
+
+    fn write_file(&self, dir: &Path, rel: &str, bytes: &[u8]) -> AppResult<()> {
+        let p = safe_rel(dir, rel)?;
+        if let Some(parent) = p.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(&p, bytes)?;
+        Ok(())
+    }
+
+    fn remove_file(&self, dir: &Path, rel: &str) -> AppResult<()> {
+        let p = safe_rel(dir, rel)?;
+        if p.is_file() {
+            fs::remove_file(&p)?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp() -> PathBuf {
+        let d = std::env::temp_dir().join(format!("officellm-hist-{}", crate::shared::new_id()));
+        fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn capture_skips_internal_files_and_dedups() {
+        let dir = temp();
+        fs::write(dir.join("main.tex"), "x").unwrap();
+        fs::write(dir.join("copy.tex"), "x").unwrap();
+        fs::write(dir.join(MANIFEST), "{}").unwrap();
+        fs::create_dir_all(dir.join("build")).unwrap();
+        fs::create_dir_all(dir.join(".officellm")).unwrap();
+        fs::write(dir.join(".officellm/x"), "y").unwrap();
+        fs::create_dir_all(dir.join("chuong")).unwrap();
+        fs::write(dir.join("chuong/c1.tex"), "c1").unwrap();
+        let s = FsHistoryStore;
+        let stale = s.capture(&dir, Some(&dir.join("build/main.pdf"))).unwrap();
+        assert!(stale.pdf.is_none());
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        fs::write(dir.join("build/main.pdf"), "pdf").unwrap();
+        let c = s.capture(&dir, Some(&dir.join("build/main.pdf"))).unwrap();
+        let keys: Vec<&str> = c.files.keys().map(String::as_str).collect();
+        assert_eq!(keys, vec!["chuong/c1.tex", "copy.tex", "main.tex"]);
+        assert_eq!(c.files["copy.tex"], c.files["main.tex"]);
+        assert_eq!(s.read_blob(&dir, &c.files["chuong/c1.tex"]).unwrap(), b"c1");
+        assert!(c.pdf.is_some());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn rejects_escaping_paths() {
+        let dir = temp();
+        let s = FsHistoryStore;
+        assert!(s.write_file(&dir, "../evil.tex", b"x").is_err());
+        assert!(s.write_file(&dir, "/etc/evil", b"x").is_err());
+        assert!(s.read_blob(&dir, "../../x").is_err());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+}

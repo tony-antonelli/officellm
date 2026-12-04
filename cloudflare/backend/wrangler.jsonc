@@ -1,0 +1,62 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "officellm-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "observability": { "enabled": true },
+  "vars": {
+    "PUBLIC_URL": "",
+    "SESSION_DAYS": "90",
+    "MAX_UPLOAD_MB": "100"
+  },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "officellm", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }
+  ],
+  "kv_namespaces": [
+    { "binding": "KV", "id": "00000000000000000000000000000000" }
+  ],
+  "r2_buckets": [
+    { "binding": "BUCKET", "bucket_name": "officellm-files" }
+  ],
+  "env": {
+    "staging": {
+      "name": "officellm-api-staging",
+      "workers_dev": true,
+      "vars": {
+        "PUBLIC_URL": "https://officellm-api-staging.ltanh-2604-47f.workers.dev",
+        "SESSION_DAYS": "30",
+        "MAX_UPLOAD_MB": "100"
+      },
+      "d1_databases": [
+        { "binding": "DB", "database_name": "officellm-staging", "database_id": "502244fa-876f-47a6-bca4-5f82b9073d8e", "migrations_dir": "migrations" }
+      ],
+      "kv_namespaces": [
+        { "binding": "KV", "id": "17581cefd460475db1f14f74027da230" }
+      ],
+      "r2_buckets": [
+        { "binding": "BUCKET", "bucket_name": "officellm-files-staging" }
+      ]
+    },
+    "production": {
+      "name": "officellm-api-production",
+      "workers_dev": false,
+      "routes": [
+        { "pattern": "api.REPLACE_DOMAIN", "custom_domain": true }
+      ],
+      "vars": {
+        "PUBLIC_URL": "https://api.REPLACE_DOMAIN",
+        "SESSION_DAYS": "90",
+        "MAX_UPLOAD_MB": "100"
+      },
+      "d1_databases": [
+        { "binding": "DB", "database_name": "officellm-production", "database_id": "REPLACE_PRODUCTION_D1_ID", "migrations_dir": "migrations" }
+      ],
+      "kv_namespaces": [
+        { "binding": "KV", "id": "REPLACE_PRODUCTION_KV_ID" }
+      ],
+      "r2_buckets": [
+        { "binding": "BUCKET", "bucket_name": "officellm-files-production" }
+      ]
+    }
+  }
+}

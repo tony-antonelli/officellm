@@ -1,0 +1,61 @@
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { prepareDocument, SLIDE_H, SLIDE_W, slideDocument, type Slide } from './deck';
+
+export type FrameMode = 'thumb' | 'stage' | 'present';
+
+const NEAR = '600px 0px';
+
+export default function SlideFrame({ slide, theme, dir, width, mode, playKey = 0, onDoc, className = '', style, lazy = false }: {
+  slide: Slide; theme: string; dir: string; width: number; mode: FrameMode; playKey?: number; lazy?: boolean;
+  onDoc?: (doc: Document | null) => void; className?: string; style?: CSSProperties;
+}) {
+  const frame = useRef<HTMLIFrameElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const [loaded, setLoaded] = useState(0);
+  const [near, setNear] = useState(!lazy);
+
+  useEffect(() => {
+    if (!lazy || !box.current) return;
+    const io = new IntersectionObserver(([e]) => {
+      setNear(e.isIntersecting);
+      if (!e.isIntersecting) setLoaded(0);
+    }, { rootMargin: NEAR });
+    io.observe(box.current);
+    return () => io.disconnect();
+  }, [lazy]);
+  const doc = useMemo(() => slideDocument(slide, theme, dir), [slide.html, theme, dir]);
+  const docRef = useRef(onDoc);
+  docRef.current = onDoc;
+  const scale = width / SLIDE_W;
+
+  useEffect(() => () => docRef.current?.(null), []);
+
+  useEffect(() => {
+    const d = frame.current?.contentDocument;
+    if (!loaded || !d?.body) return;
+    prepareDocument(d);
+    const body = d.body;
+    body.classList.toggle('ol-static', mode === 'thumb');
+    body.classList.toggle('ol-stepping', mode === 'present');
+    body.classList.remove('ol-play');
+    if (mode !== 'thumb') {
+      void body.offsetWidth;
+      body.classList.add('ol-play');
+    }
+    docRef.current?.(d);
+  }, [loaded, mode, playKey]);
+
+  return (
+    <div ref={box} className={`sl-frame ${className}`} style={{ width, height: width * (SLIDE_H / SLIDE_W), ...style }}>
+      {near && <iframe
+        ref={frame}
+        title={slide.title || slide.file}
+        sandbox="allow-same-origin"
+        srcDoc={doc}
+        tabIndex={-1}
+        onLoad={() => setLoaded((n) => n + 1)}
+        style={{ width: SLIDE_W, height: SLIDE_H, transform: `scale(${scale})` }}
+      />}
+    </div>
+  );
+}

@@ -1,0 +1,64 @@
+use std::path::{Path, PathBuf};
+use tauri::State;
+
+use super::AppState;
+use crate::domain::skill::{InstalledSkill, MarketSkill, SkillScope};
+use crate::error::AppResult;
+
+fn project(path: &Option<String>) -> Option<PathBuf> {
+    path.as_ref().filter(|p| !p.is_empty()).map(PathBuf::from)
+}
+
+fn refresh(s: &State<'_, AppState>, scope: SkillScope, dir: Option<&Path>) {
+    if let (SkillScope::Project, Some(d)) = (scope, dir) {
+        let _ = s.projects.refresh(d);
+    }
+}
+
+#[tauri::command]
+pub fn skills_list(
+    s: State<'_, AppState>,
+    scope: SkillScope,
+    path: Option<String>,
+) -> AppResult<Vec<InstalledSkill>> {
+    s.skills.list(scope, project(&path).as_deref())
+}
+
+#[tauri::command]
+pub async fn skills_market(s: State<'_, AppState>, query: String) -> AppResult<Vec<MarketSkill>> {
+    let svc = s.skills.clone();
+    tauri::async_runtime::spawn_blocking(move || svc.market(&query))
+        .await
+        .map_err(|e| crate::error::AppError::msg(e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn skill_install(
+    s: State<'_, AppState>,
+    id: String,
+    scope: SkillScope,
+    path: Option<String>,
+) -> AppResult<InstalledSkill> {
+    let svc = s.skills.clone();
+    let dir = project(&path);
+    let d = dir.clone();
+    let installed =
+        tauri::async_runtime::spawn_blocking(move || svc.install(&id, scope, d.as_deref()))
+            .await
+            .map_err(|e| crate::error::AppError::msg(e.to_string()))??;
+    refresh(&s, scope, dir.as_deref());
+    Ok(installed)
+}
+
+#[tauri::command]
+pub fn skill_remove(
+    s: State<'_, AppState>,
+    name: String,
+    scope: SkillScope,
+    path: Option<String>,
+) -> AppResult<()> {
+    let dir = project(&path);
+    s.skills.remove(&name, scope, dir.as_deref())?;
+    refresh(&s, scope, dir.as_deref());
+    Ok(())
+}

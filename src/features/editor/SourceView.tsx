@@ -1,0 +1,289 @@
+import { closeBrackets, closeBracketsKeymap, completionKeymap } from '@codemirror/autocomplete';
+import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
+import { bracketMatching, indentOnInput } from '@codemirror/language';
+import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search';
+import { EditorSelection, EditorState } from '@codemirror/state';
+import {
+  drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers,
+} from '@codemirror/view';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { filesApi } from '../../shared/api/client';
+import { useT } from '../../shared/i18n';
+import type { BuildState, Manifest, SourceFile } from '../../shared/types';
+import { ICheck, ICode, IInfo, IRefresh } from '../../shared/ui/Icons';
+import { buildIndex, type Heading, type ProjectIndex } from './latex';
+import { languageFor, outlineFor } from './languages';
+
+type Status = 'saved' | 'saving' | 'unsaved' | 'error';
+export type SourceTarget = { file?: string; line?: number; nonce?: number };
+export type SourceState = { loaded: boolean; files: string[]; file: string | null; main: string; heads: Heading[]; line: number };
+export const EMPTY_SOURCE: SourceState = { loaded: false, files: [], file: null, main: 'main.tex', heads: [], line: 1 };
+export const isEditable = (f: string) => /\.(tex|bib|sty|cls|bst|html|css|json)$/i.test(f);
+
+const SAVE_DELAY = 700;
+
+const theme = EditorView.theme({
+  '&': { height: '100%', fontSize: '13.5px', backgroundColor: '#fff' },
+  '.cm-scroller': { fontFamily: 'ui-monospace, "SF Mono", Menlo, monospace', lineHeight: '1.65' },
+  '.cm-content': { padding: '12px 0 40vh', caretColor: '#18181b' },
+  '.cm-gutters': { backgroundColor: '#fff', border: 'none', color: '#b4b4bc', paddingLeft: '6px' },
+  '.cm-activeLineGutter': { backgroundColor: 'transparent', color: '#3f3f46' },
+  '.cm-activeLine': { backgroundColor: 'rgba(24,24,27,.03)' },
+  '.cm-selectionBackground, &.cm-focused .cm-selectionBackground, ::selection': { backgroundColor: '#d6e4fd !important' },
+  '.cm-line': { padding: '0 16px 0 8px' },
+  '.cm-tooltip': { border: '1px solid #e2e2e6', borderRadius: '10px', boxShadow: '0 8px 24px rgba(24,24,27,.1)', overflow: 'hidden' },
+  '.cm-tooltip-autocomplete > ul': { fontFamily: 'ui-monospace, "SF Mono", Menlo, monospace', fontSize: '12.5px', maxHeight: '16em' },
+  '.cm-tooltip-autocomplete > ul > li': { padding: '3px 10px !important' },
+  '.cm-tooltip-autocomplete > ul > li[aria-selected]': { backgroundColor: '#ededf0', color: '#18181b' },
+  '.cm-completionDetail': { color: '#8f8f99', fontStyle: 'normal', marginLeft: '10px', fontFamily: 'inherit' },
+  '.cm-panels': { backgroundColor: '#fafafa', borderColor: '#ececef' },
+  '.cm-searchMatch': { backgroundColor: '#fdf3dc' },
+  '.cm-matchingBracket': { backgroundColor: '#e8f0fe', outline: 'none' },
+});
+
+const errText = (e: unknown) => String((e as { message?: string })?.message ?? e);
+
+export default function SourceView({ path, m, build, target, showSwitcher, onState }: {
+  path: string; m: Manifest; build: BuildState | null; target: SourceTarget; showSwitcher: boolean;
+  onState: (s: SourceState) => void;
+}) {
+  const t = useT();
+  const e = t.editor;
+  const host = useRef<HTMLDivElement>(null);
+  const view = useRef<EditorView | null>(null);
+  const [files, setFiles] = useState<SourceFile[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [file, setFile] = useState<string | null>(null);
+  const [status, setStatus] = useState<Status>('saved');
+  const [error, setError] = useState('');
+  const [conflict, setConflict] = useState<string | null>(null);
+  const [note, setNote] = useState('');
+  const [pos, setPos] = useState({ line: 1, col: 1 });
+  const [text, setText] = useState('');
+  const index = useRef<ProjectIndex>({ labels: [], cites: [], files: [] });
+  const fileRef = useRef<string | null>(null);
+  const lastSaved = useRef('');
+  const saving = useRef<Promise<void> | null>(null);
+  const timer = useRef<number>(0);
+  const mainFile = m.main || 'main.tex';
+
+  const editable = useMemo(() => files.filter((f) => isEditable(f.file)), [files]);
+
+  const refreshFiles = () => filesApi.sources(path)
+    .then((fs) => { setFiles(fs); index.current = buildIndex(fs); setLoaded(true); return fs; })
+    .catch(() => { setLoaded(true); return [] as SourceFile[]; });
+
+  const conflictRef = useRef<string | null>(null);
+  conflictRef.current = conflict;
+
+  const save = async (force = false) => {
+    window.clearTimeout(timer.current);
+    const v = view.current;
+    const f = fileRef.current;
+    if (!v || !f || (conflictRef.current !== null && !force)) return;
+    const snapshot = v.state.doc.toString();
+    if (saving.current) await saving.current;
+    if (fileRef.current !== f || (conflictRef.current !== null && !force)) return;
+    if (snapshot === lastSaved.current) { setStatus('saved'); return; }
+    setStatus('saving');
+    const run = filesApi.writeSource(path, f, snapshot)
+      .then(() => {
+        if (fileRef.current !== f) return;
+        lastSaved.current = snapshot;
+        setError('');
+        setStatus(view.current?.state.doc.toString() === snapshot ? 'saved' : 'unsaved');
+      })
+      .catch((err) => { setStatus('error'); setError(e.saveFailed(errText(err))); });
+    saving.current = run;
+    await run;
+    saving.current = null;
+  };
+  const saveRef = useRef(save);
+  saveRef.current = save;
+
+  const goTo = (line: number) => {
+    const v = view.current;
+    if (!v) return;
+    const l = v.state.doc.line(Math.max(1, Math.min(line, v.state.doc.lines)));
+    v.dispatch({ selection: EditorSelection.range(l.from, l.to), effects: EditorView.scrollIntoView(l.from, { y: 'center' }) });
+    v.focus();
+  };
+
+  const replaceDoc = (next: string) => {
+    const v = view.current;
+    if (!v) return;
+    const head = Math.min(v.state.selection.main.head, next.length);
+    v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: next }, selection: { anchor: head } });
+  };
+
+  useEffect(() => {
+    const v = new EditorView({
+      parent: host.current!,
+      state: EditorState.create({ doc: '' }),
+    });
+    view.current = v;
+    const reopen = fileRef.current;
+    if (reopen) { fileRef.current = null; void openRef.current(reopen); }
+    return () => { void saveRef.current(); v.destroy(); view.current = null; };
+  }, []);
+
+  const makeState = (doc: string, f: string | null) => EditorState.create({
+    doc,
+    extensions: [
+      lineNumbers(), highlightActiveLineGutter(), highlightActiveLine(), drawSelection(), history(),
+      indentOnInput(), bracketMatching(), closeBrackets(), highlightSelectionMatches(), search({ top: true }),
+      ...languageFor(f, () => index.current), EditorView.lineWrapping, theme,
+      keymap.of([
+        { key: 'Mod-s', preventDefault: true, run: () => { void saveRef.current(); return true; } },
+        ...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap, ...completionKeymap, indentWithTab,
+      ]),
+      EditorView.updateListener.of((u) => {
+        if (u.docChanged) {
+          const doc = u.state.doc.toString();
+          setText(doc);
+          if (doc !== lastSaved.current) {
+            setStatus('unsaved');
+            window.clearTimeout(timer.current);
+            timer.current = window.setTimeout(() => void saveRef.current(), SAVE_DELAY);
+          }
+        }
+        if (u.selectionSet || u.docChanged) {
+          const h = u.state.selection.main.head;
+          const l = u.state.doc.lineAt(h);
+          setPos({ line: l.number, col: h - l.from + 1 });
+        }
+      }),
+    ],
+  });
+
+  const open = async (f: string, line?: number) => {
+    if (fileRef.current === f) { if (line) goTo(line); return; }
+    if (fileRef.current) await saveRef.current();
+    try {
+      const doc = await filesApi.readSource(path, f);
+      fileRef.current = f;
+      lastSaved.current = doc;
+      setFile(f);
+      conflictRef.current = null;
+      setConflict(null);
+      setStatus('saved');
+      setError('');
+      setText(doc);
+      view.current?.setState(makeState(doc, f));
+      if (line) requestAnimationFrame(() => goTo(line));
+      else view.current?.focus();
+    } catch (err) { setError(errText(err)); }
+  };
+
+  const openRef = useRef(open);
+  openRef.current = open;
+
+  useEffect(() => {
+    let live = true;
+    refreshFiles().then((fs) => {
+      if (!live || fileRef.current || target.nonce) return;
+      const want = target.file || (fs.some((x) => x.file === mainFile) ? mainFile : fs.find((x) => x.file.endsWith('.tex'))?.file);
+      if (want) void open(want, target.line);
+    });
+    return () => { live = false; };
+  }, [path]);
+
+  useEffect(() => {
+    if (!target.nonce || !target.file) return;
+    void open(target.file, target.line);
+  }, [target.nonce]);
+
+  const checkOutside = async () => {
+    const f = fileRef.current;
+    const v = view.current;
+    if (!f || !v || saving.current) return;
+    let disk: string;
+    try { disk = await filesApi.readSource(path, f); } catch { return; }
+    if (fileRef.current !== f || saving.current || disk === lastSaved.current) return;
+    if (v.state.doc.toString() === lastSaved.current) {
+      lastSaved.current = disk;
+      replaceDoc(disk);
+      setStatus('saved');
+      setNote(e.reloaded);
+      window.setTimeout(() => setNote(''), 3000);
+    } else {
+      window.clearTimeout(timer.current);
+      conflictRef.current = disk;
+      setConflict(disk);
+    }
+  };
+  const checkRef = useRef(checkOutside);
+  checkRef.current = checkOutside;
+
+  useEffect(() => {
+    if (!build) return;
+    void checkRef.current();
+    if (build.status !== 'building') void refreshFiles();
+  }, [build?.status, build?.startedAt, build?.version]);
+
+  useEffect(() => {
+    const f = () => void checkRef.current();
+    window.addEventListener('focus', f);
+    return () => window.removeEventListener('focus', f);
+  }, []);
+
+  const loadTheirs = () => {
+    if (conflict === null) return;
+    lastSaved.current = conflict;
+    conflictRef.current = null;
+    replaceDoc(conflict);
+    setConflict(null);
+    setStatus('saved');
+  };
+  const keepMine = () => {
+    if (conflict === null) return;
+    lastSaved.current = conflict;
+    conflictRef.current = null;
+    setConflict(null);
+    void save(true);
+  };
+
+  const heads = useMemo(() => outlineFor(file, text), [file, text]);
+  const stateRef = useRef(onState);
+  stateRef.current = onState;
+  useEffect(() => {
+    stateRef.current({ loaded, files: editable.map((f) => f.file), file, main: mainFile, heads, line: pos.line });
+  }, [loaded, editable, file, mainFile, heads, pos.line]);
+
+  return (
+    <div className="src">
+      <div className="src-col">
+        <div className="src-bar">
+          <ICode size={14} />
+          {!(showSwitcher && editable.length > 0) && <span className="src-bar-file ellipsis" title={file || ''}>{file || e.title}</span>}
+          {showSwitcher && editable.length > 0 && (
+            <select className="src-switch" aria-label={e.files} value={file || ''} onChange={(ev) => void open(ev.target.value)}>
+              {!file && <option value="" disabled>{e.files}</option>}
+              {editable.map((f) => <option key={f.file} value={f.file}>{f.file}</option>)}
+            </select>
+          )}
+          <span className="grow" />
+          {note && <span className="src-note"><IRefresh size={12} /> {note}</span>}
+          {file && <span className="src-pos">{e.position(pos.line, pos.col)}</span>}
+          {file && (
+            <span className={`src-status ${status}`}>
+              {status === 'saving' ? <span className="spinner sm" /> : status === 'saved' ? <ICheck size={12} /> : <span className="src-dot" />}
+              {status === 'saving' ? e.saving : status === 'saved' ? e.saved : e.unsaved}
+            </span>
+          )}
+        </div>
+        {conflict !== null && (
+          <div className="src-conflict" role="alert">
+            <IInfo size={13} />
+            <span className="grow">{e.changedOutside}</span>
+            <button className="btn sm" onClick={keepMine}>{e.keepMine}</button>
+            <button className="btn sm primary" onClick={loadTheirs}><IRefresh size={12} /> {e.loadTheirs}</button>
+          </div>
+        )}
+        {error && <div className="banner err" onClick={() => setError('')}>{error}</div>}
+        <div className="src-editor" ref={host} hidden={!file} />
+        {!file && loaded && <div className="src-pick"><ICode size={26} /><div>{editable.length ? e.pick : e.noFiles}</div><div className="muted">{e.jumpHint}</div></div>}
+      </div>
+    </div>
+  );
+}

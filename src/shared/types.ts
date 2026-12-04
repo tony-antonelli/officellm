@@ -1,0 +1,106 @@
+export type EntryKind = 'file' | 'folder' | 'project';
+export type ResourceKind = 'image' | 'link' | 'file';
+
+export type Truth = { id: string; path: string; kind: EntryKind; description: string; added: number };
+export type Resource = { id: string; kind: ResourceKind; path: string; url: string; title: string; description: string; added: number };
+export type Conversation = {
+  id: string; title: string; purpose: string; llm: string; sessionId: string;
+  created: number; updated: number; pinned: boolean; archived: boolean; last: string;
+};
+export type Manifest = {
+  version: number; id: string; name: string; kind: string; llm: string; template: string; main: string; created: number;
+  truth: Truth[]; resources: Resource[]; conversations: Conversation[];
+};
+
+export type Recent = { path: string; name: string; kind: string; llm: string; opened: number; exists: boolean; hasPdf: boolean };
+export type Template = { id: string; name: string; description: string; kind: string; main: string };
+export type Llm = { id: string; name: string; available: boolean; supported: boolean; path: string; version: string; hint: string };
+export type FileStat = { path: string; exists: boolean; isDir: boolean; size: number };
+export type SourceFile = { file: string; text: string };
+
+export type BuildStatus = 'idle' | 'building' | 'ok' | 'error';
+export type BuildState = {
+  project: string; status: BuildStatus; version: number; errors: string[]; log: string;
+  startedAt: number; finishedAt: number; durationMs: number; reason: string;
+};
+
+export type FileRef = { path: string; name: string; mime?: string };
+
+export type ProjectCommand =
+  | { op: 'rename'; name: string }
+  | { op: 'setLlm'; llm: string }
+  | { op: 'addTruth'; paths: string[]; description: string }
+  | { op: 'updateTruth'; id: string; description: string }
+  | { op: 'removeTruth'; id: string }
+  | { op: 'addResourceFiles'; paths: string[]; title: string; description: string }
+  | { op: 'addResourceLink'; url: string; title: string; description: string }
+  | { op: 'updateResource'; id: string; title: string; description: string }
+  | { op: 'removeResource'; id: string }
+  | { op: 'updateConversation'; id: string; title?: string; pinned?: boolean; archived?: boolean }
+  | { op: 'deleteConversation'; id: string };
+
+export type ChatEvent =
+  | { k: 'start' }
+  | { k: 'session'; id: string }
+  | { k: 'text_start' }
+  | { k: 'text_delta'; text: string }
+  | { k: 'text_end' }
+  | { k: 'thinking_start' }
+  | { k: 'thinking_delta'; text: string }
+  | { k: 'thinking_end' }
+  | { k: 'thinking'; text: string }
+  | { k: 'assistant'; text: string }
+  | { k: 'tool'; id: string; name: string; input: any }
+  | { k: 'tool_result'; id: string; text: string; isError: boolean; images: string[] }
+  | { k: 'permission'; id: string; tool: string; input: any; description: any }
+  | { k: 'permission_resolved'; id: string; behavior: 'allow' | 'deny'; always: boolean }
+  | { k: 'meta'; text: string }
+  | { k: 'usage'; input: number; cacheRead: number; cacheWrite: number; output: number }
+  | { k: 'error'; text: string }
+  | { k: 'end'; code: number | null; stderr: string };
+
+export type LogEntry = { kind: string; [key: string]: any };
+
+export type Origin = 'manual' | 'before_ai' | 'after_ai' | 'auto' | 'before_restore' | 'restore' | 'before_sync' | 'sync';
+export type SyncPhase = 'off' | 'signed_out' | 'idle' | 'syncing' | 'offline' | 'conflict' | 'error';
+export type SyncRole = 'owner' | 'editor' | 'commenter' | 'viewer';
+export type SyncStatus = {
+  project: string; phase: SyncPhase; cloudId: string | null; role: SyncRole | null;
+  lastSync: number; conflicts: string[]; message: string;
+};
+export type CloudProject = { id: string; name: string; kind: string; head: string | null; role: SyncRole; owner: string | null; updatedAt: number };
+export type Member = { id: string; name: string; email: string | null; avatarUrl: string | null; role: SyncRole; addedAt: number };
+export type Members = { role: SyncRole; members: Member[] };
+export type Invite = { token: string; role: SyncRole; expiresAt: number };
+export type VersionSummary = {
+  id: string; at: number; origin: Origin; label: string; conv: string | null;
+  fileCount: number; hasPdf: boolean; changes: { added: number; modified: number; removed: number };
+};
+export type ChangedFile = { path: string; change: 'added' | 'modified' | 'removed' };
+export type DiffLine = { kind: 'same' | 'add' | 'del' | 'gap'; old: number | null; new: number | null; text: string };
+export type FileDiff = { path: string; binary: boolean; lines: DiffLine[]; added: number; removed: number };
+
+export type AuthProvider = 'google' | 'github';
+export type Account = { id: string; name: string; email: string | null; avatarUrl: string | null; provider: AuthProvider | string };
+export type AccountState = { onboarded: boolean; account: Account | null; server: string };
+
+export type Agent = {
+  id: string; name: string; description: string; runtime: string | null;
+  instructions: string; skills: string[]; builtin: boolean; created: number; updated: number;
+};
+export type AgentDraft = {
+  id?: string | null; name: string; description: string; runtime: string | null; instructions: string; skills: string[];
+};
+export type SessionStatus = 'idle' | 'running' | 'failed';
+export type AgentSession = {
+  id: string; project: string; conversation: string; agentId: string; runtime: string; host: string;
+  runtimeSession: string; status: SessionStatus; created: number; updated: number;
+};
+
+export type SkillScope = 'global' | 'project';
+export type SkillSource = { id: string; version: string; installed: number };
+export type InstalledSkill = { name: string; description: string; scope: SkillScope; path: string; source: SkillSource | null };
+export type MarketSkill = {
+  id: string; title: string; summary: string; description: string; version: string; tags: string[];
+  author: string; size: number; files: number; sha256: string; updatedAt: number;
+};

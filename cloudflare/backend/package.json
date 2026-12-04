@@ -1,0 +1,30 @@
+{
+  "name": "officellm-backend",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy:staging": "wrangler deploy --env staging",
+    "deploy:production": "wrangler deploy --env production",
+    "db:migrate:local": "wrangler d1 migrations apply officellm --local",
+    "db:migrate:staging": "wrangler d1 migrations apply officellm-staging --env staging --remote",
+    "db:migrate:production": "wrangler d1 migrations apply officellm-production --env production --remote",
+    "tail:staging": "wrangler tail --env staging",
+    "tail:production": "wrangler tail --env production",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "cf-typegen": "wrangler types",
+    "market:publish": "node scripts/publish-skills.mjs"
+  },
+  "dependencies": {
+    "hono": "^4.13.23"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.10.3",
+    "@cloudflare/workers-types": "^5.20261202.1",
+    "typescript": "~5.9",
+    "vitest": "^4.1.12",
+    "wrangler": "^4.171.0"
+  }
+}

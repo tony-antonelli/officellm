@@ -1,0 +1,397 @@
+use sha2::{Digest, Sha256};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use super::history::HistoryService;
+use super::registry::Compilers;
+use super::sync::SyncService;
+use crate::domain::build::BuildState;
+use crate::domain::chat::ChatEvent;
+use crate::domain::history::FileMap;
+use crate::domain::project::Manifest;
+use crate::domain::sync::{
+    Author, CloudProject, CloudVersion, Invite, Members, Role, SyncMeta, SyncPhase, MARK_LOCAL,
+};
+use crate::infrastructure::fs_store::FsProjectStore;
+use crate::infrastructure::history_store::FsHistoryStore;
+use crate::ports::{CloudFail, CloudResult, EventSink, ProjectCloud, ProjectStore};
+
+#[derive(Default)]
+struct Server {
+    head: Option<String>,
+    name: String,
+    versions: HashMap<String, CloudVersion>,
+    blobs: HashMap<String, Vec<u8>>,
+    roles: HashMap<String, Role>,
+    seq: u64,
+}
+
+#[derive(Default)]
+struct FakeCloud {
+    s: Mutex<Server>,
+}
+
+const ID: &str = "p1";
+
+impl FakeCloud {
+    fn project(&self, token: &str) -> CloudResult<CloudProject> {
+        let s = self.s.lock().unwrap();
+        let role = *s.roles.get(token).ok_or(CloudFail::NotFound)?;
+        Ok(CloudProject {
+            id: ID.into(),
+            name: s.name.clone(),
+            kind: "docs".into(),
+            head: s.head.clone(),
+            role,
+            owner: None,
+            updated_at: 0,
+        })
+    }
+}
+
+impl ProjectCloud for FakeCloud {
+    fn create(&self, token: &str, name: &str, _: &str) -> CloudResult<CloudProject> {
+        {
+            let mut s = self.s.lock().unwrap();
+            s.name = name.into();
+            s.roles.insert(token.into(), Role::Owner);
+        }
+        self.project(token)
+    }
+    fn list(&self, token: &str) -> CloudResult<Vec<CloudProject>> {
+        Ok(self.project(token).into_iter().collect())
+    }
+    fn head(&self, token: &str, _: &str) -> CloudResult<(CloudProject, Option<CloudVersion>)> {
+        let p = self.project(token)?;
+        let s = self.s.lock().unwrap();
+        Ok((p, s.head.as_ref().map(|h| s.versions[h].clone())))
+    }
+    fn missing(&self, _: &str, _: &str, hashes: &[String]) -> CloudResult<Vec<String>> {
+        let s = self.s.lock().unwrap();
+        Ok(hashes
+            .iter()
+            .filter(|h| !s.blobs.contains_key(*h))
+            .cloned()
+            .collect())
+    }
+    fn upload(&self, token: &str, _: &str, hash: &str, bytes: &[u8]) -> CloudResult<()> {
+        if !self.project(token)?.role.can_write() {
+            return Err(CloudFail::Forbidden);
+        }
+        self.s
+            .lock()
+            .unwrap()
+            .blobs
+            .insert(hash.into(), bytes.to_vec());
+        Ok(())
+    }
+    fn download(&self, _: &str, _: &str, hash: &str) -> CloudResult<Vec<u8>> {
+        self.s
+            .lock()
+            .unwrap()
+            .blobs
+            .get(hash)
+            .cloned()
+            .ok_or(CloudFail::NotFound)
+    }
+    fn commit(
+        &self,
+        token: &str,
+        _: &str,
+        parent: Option<&str>,
+        message: &str,
+        meta: &SyncMeta,
+        files: &FileMap,
+    ) -> CloudResult<CloudVersion> {
+        if !self.project(token)?.role.can_write() {
+            return Err(CloudFail::Forbidden);
+        }
+        let mut s = self.s.lock().unwrap();
+        if s.head.as_deref() != parent {
+            return Err(CloudFail::Conflict);
+        }
+        assert!(files.values().all(|h| s.blobs.contains_key(h)));
+        s.seq += 1;
+        let v = CloudVersion {
+            id: format!("v{}", s.seq),
+            parent: parent.map(String::from),
+            author: Some(Author {
+                id: token.into(),
+                name: token.into(),
+            }),
+            message: message.into(),
+            meta: meta.clone(),
+            files: files.clone(),
+            created_at: s.seq,
+        };
+        s.versions.insert(v.id.clone(), v.clone());
+        s.head = Some(v.id.clone());
+        Ok(v)
+    }
+    fn members(&self, _: &str, _: &str) -> CloudResult<Members> {
+        Err(CloudFail::Other("n/a".into()))
+    }
+    fn set_role(&self, _: &str, _: &str, _: &str, _: Role) -> CloudResult<()> {
+        Ok(())
+    }
+    fn remove_member(&self, _: &str, _: &str, _: &str) -> CloudResult<()> {
+        Ok(())
+    }
+    fn invite(&self, _: &str, _: &str, role: Role) -> CloudResult<Invite> {
+        Ok(Invite {
+            token: "inv_x".into(),
+            role,
+            expires_at: 0,
+        })
+    }
+    fn accept(&self, token: &str, _: &str) -> CloudResult<CloudProject> {
+        self.s
+            .lock()
+            .unwrap()
+            .roles
+            .insert(token.into(), Role::Editor);
+        self.project(token)
+    }
+}
+
+struct Quiet;
+impl EventSink for Quiet {
+    fn chat(&self, _: &str, _: &ChatEvent) {}
+    fn build(&self, _: &BuildState) {}
+}
+
+fn device(cloud: &Arc<FakeCloud>, user: &str) -> Arc<SyncService> {
+    let store: Arc<dyn ProjectStore> = Arc::new(FsProjectStore::default());
+    let history = Arc::new(HistoryService::new(
+        store.clone(),
+        Arc::new(FsHistoryStore),
+        Compilers::default(),
+    ));
+    let user = user.to_string();
+    SyncService::new(
+        store,
+        Arc::new(FsHistoryStore),
+        history,
+        cloud.clone(),
+        Arc::new(Quiet),
+        Arc::new(move || Some(user.clone())),
+        Arc::new(|_: &Path| false),
+    )
+}
+
+fn temp() -> PathBuf {
+    let d = std::env::temp_dir().join(format!("officellm-sync-{}", crate::shared::new_id()));
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+fn project(main: &str) -> PathBuf {
+    let dir = temp().join("Đồ án");
+    std::fs::create_dir_all(&dir).unwrap();
+    let m = Manifest::new(
+        "Đồ án".into(),
+        "docs".into(),
+        String::new(),
+        String::new(),
+        "main.tex".into(),
+        crate::shared::new_id(),
+        1,
+    );
+    FsProjectStore::default().save(&dir, &m).unwrap();
+    std::fs::write(dir.join("main.tex"), main).unwrap();
+    dir
+}
+
+fn read(dir: &Path, rel: &str) -> String {
+    std::fs::read_to_string(dir.join(rel)).unwrap()
+}
+
+const DOC: &str = "dong 1\ndong 2\ndong 3\ndong 4\ndong 5\n";
+
+fn pair() -> (
+    Arc<FakeCloud>,
+    Arc<SyncService>,
+    PathBuf,
+    Arc<SyncService>,
+    PathBuf,
+) {
+    let cloud = Arc::new(FakeCloud::default());
+    let a = device(&cloud, "an");
+    let da = project(DOC);
+    assert_eq!(a.link(&da).unwrap().phase, SyncPhase::Idle);
+    let b = device(&cloud, "binh");
+    let db = b.accept("inv_x", &temp()).unwrap();
+    (cloud, a, da, b, db)
+}
+
+#[test]
+fn link_then_clone_reproduces_files_and_name() {
+    let (cloud, _a, _da, _b, db) = pair();
+    assert_eq!(read(&db, "main.tex"), DOC);
+    assert!(db.ends_with("Đồ án"));
+    let m = FsProjectStore::default().load(&db).unwrap();
+    assert_eq!(m.name, "Đồ án");
+    assert_eq!(cloud.s.lock().unwrap().seq, 1);
+}
+
+#[test]
+fn edits_on_different_lines_merge_on_both_devices() {
+    let (_cloud, a, da, b, db) = pair();
+    std::fs::write(da.join("main.tex"), DOC.replace("dong 1", "dong 1 A")).unwrap();
+    std::fs::write(db.join("main.tex"), DOC.replace("dong 5", "dong 5 B")).unwrap();
+    std::fs::write(db.join("hinh.txt"), "moi").unwrap();
+    assert_eq!(a.sync(&da).phase, SyncPhase::Idle);
+    assert_eq!(b.sync(&db).phase, SyncPhase::Idle);
+    assert_eq!(a.sync(&da).phase, SyncPhase::Idle);
+    let want = DOC
+        .replace("dong 1", "dong 1 A")
+        .replace("dong 5", "dong 5 B");
+    assert_eq!(read(&da, "main.tex"), want);
+    assert_eq!(read(&db, "main.tex"), want);
+    assert_eq!(read(&da, "hinh.txt"), "moi");
+}
+
+#[test]
+fn same_line_conflict_blocks_push_until_resolved() {
+    let (cloud, a, da, b, db) = pair();
+    std::fs::write(da.join("main.tex"), DOC.replace("dong 3", "dong 3 A")).unwrap();
+    a.sync(&da);
+    std::fs::write(db.join("main.tex"), DOC.replace("dong 3", "dong 3 B")).unwrap();
+    let st = b.sync(&db);
+    assert_eq!(st.phase, SyncPhase::Conflict);
+    assert_eq!(st.conflicts, vec!["main.tex".to_string()]);
+    assert!(read(&db, "main.tex").contains(MARK_LOCAL));
+    let seq = cloud.s.lock().unwrap().seq;
+    assert_eq!(b.sync(&db).phase, SyncPhase::Conflict);
+    assert_eq!(cloud.s.lock().unwrap().seq, seq);
+    std::fs::write(db.join("main.tex"), DOC.replace("dong 3", "dong 3 AB")).unwrap();
+    assert_eq!(b.sync(&db).phase, SyncPhase::Idle);
+    a.sync(&da);
+    assert_eq!(read(&da, "main.tex"), DOC.replace("dong 3", "dong 3 AB"));
+}
+
+#[test]
+fn deletes_propagate_and_binary_conflicts_fork() {
+    let (_cloud, a, da, b, db) = pair();
+    std::fs::write(da.join("anh.bin"), [0u8, 1, 2, 0]).unwrap();
+    a.sync(&da);
+    b.sync(&db);
+    std::fs::write(da.join("anh.bin"), [0u8, 9, 9, 0]).unwrap();
+    std::fs::write(db.join("anh.bin"), [0u8, 7, 7, 0]).unwrap();
+    std::fs::remove_file(da.join("main.tex")).unwrap();
+    a.sync(&da);
+    let st = b.sync(&db);
+    assert_eq!(st.phase, SyncPhase::Idle);
+    assert!(!db.join("main.tex").exists());
+    assert_eq!(
+        std::fs::read(db.join("anh.bin")).unwrap(),
+        vec![0u8, 7, 7, 0]
+    );
+    assert_eq!(
+        std::fs::read(db.join("anh (bản trên cloud).bin")).unwrap(),
+        vec![0u8, 9, 9, 0]
+    );
+}
+
+#[test]
+fn viewer_does_not_push() {
+    let (cloud, a, da, _b, _db) = pair();
+    cloud
+        .s
+        .lock()
+        .unwrap()
+        .roles
+        .insert("an".into(), Role::Viewer);
+    std::fs::write(da.join("main.tex"), "doi\n").unwrap();
+    let st = a.sync(&da);
+    assert_eq!(st.phase, SyncPhase::Idle);
+    assert_eq!(st.role, Some(Role::Viewer));
+    assert!(!st.message.is_empty());
+    assert_eq!(cloud.s.lock().unwrap().seq, 1);
+}
+
+#[test]
+fn downloaded_blobs_are_verified() {
+    let (cloud, a, da, b, db) = pair();
+    std::fs::write(da.join("main.tex"), "moi\n").unwrap();
+    a.sync(&da);
+    let h: String = Sha256::digest(b"moi\n")
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    cloud.s.lock().unwrap().blobs.insert(h, b"hong".to_vec());
+    assert_eq!(b.sync(&db).phase, SyncPhase::Error);
+    assert_eq!(read(&db, "main.tex"), DOC);
+}
+
+#[test]
+#[ignore]
+fn e2e_against_local_worker() {
+    let tokens: Vec<String> = std::env::var("OFFICELLM_E2E_TOKENS")
+        .expect("OFFICELLM_E2E_TOKENS=an,binh")
+        .split(',')
+        .map(String::from)
+        .collect();
+    let cloud: Arc<dyn ProjectCloud> =
+        Arc::new(crate::infrastructure::cloud_api::HttpCloud::from_env());
+    let dev = |token: &str| {
+        let store: Arc<dyn ProjectStore> = Arc::new(FsProjectStore::default());
+        let history = Arc::new(HistoryService::new(
+            store.clone(),
+            Arc::new(FsHistoryStore),
+            Compilers::default(),
+        ));
+        let token = token.to_string();
+        SyncService::new(
+            store,
+            Arc::new(FsHistoryStore),
+            history,
+            cloud.clone(),
+            Arc::new(Quiet),
+            Arc::new(move || Some(token.clone())),
+            Arc::new(|_: &Path| false),
+        )
+    };
+    let (a, b) = (dev(&tokens[0]), dev(&tokens[1]));
+    let da = project(DOC);
+    std::fs::write(da.join("anh.bin"), [0u8, 1, 2, 3]).unwrap();
+    let st = a.link(&da).unwrap();
+    assert_eq!(st.phase, SyncPhase::Idle, "{}", st.message);
+    assert_eq!(st.role, Some(Role::Owner));
+    let inv = a.invite(&da, Role::Editor).unwrap();
+    let db = b.accept(&inv.token, &temp()).unwrap();
+    assert_eq!(read(&db, "main.tex"), DOC);
+    assert_eq!(
+        std::fs::read(db.join("anh.bin")).unwrap(),
+        vec![0u8, 1, 2, 3]
+    );
+
+    std::fs::write(da.join("main.tex"), DOC.replace("dong 1", "dong 1 A")).unwrap();
+    std::fs::write(db.join("main.tex"), DOC.replace("dong 5", "dong 5 B")).unwrap();
+    assert_eq!(a.sync(&da).phase, SyncPhase::Idle);
+    let st = b.sync(&db);
+    assert_eq!(st.phase, SyncPhase::Idle, "{}", st.message);
+    assert_eq!(a.sync(&da).phase, SyncPhase::Idle);
+    let want = DOC
+        .replace("dong 1", "dong 1 A")
+        .replace("dong 5", "dong 5 B");
+    assert_eq!(read(&da, "main.tex"), want);
+
+    std::fs::write(da.join("main.tex"), "x A\n").unwrap();
+    std::fs::write(db.join("main.tex"), "x B\n").unwrap();
+    a.sync(&da);
+    assert_eq!(b.sync(&db).phase, SyncPhase::Conflict);
+
+    let m = a.members(&da).unwrap();
+    assert_eq!(m.members.len(), 2);
+    let m = a.set_role(&da, &m.members[1].id, Role::Viewer).unwrap();
+    assert_eq!(m.members[1].role, Role::Viewer);
+    assert!(a
+        .list()
+        .unwrap()
+        .iter()
+        .any(|p| Some(&p.id) == st.cloud_id.as_ref()));
+    a.unlink(&da).unwrap();
+    assert_eq!(a.status(&da).phase, SyncPhase::Off);
+}

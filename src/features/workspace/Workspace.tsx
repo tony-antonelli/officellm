@@ -1,0 +1,259 @@
+import { useEffect, useRef, useState } from 'react';
+import { agentsApi, filesApi, syncApi } from '../../shared/api/client';
+import { loadAgents, useAgents, WRITER } from '../../shared/agents';
+import { useT } from '../../shared/i18n';
+import { llmName } from '../../shared/llm';
+import { useRetained } from '../../shared/retained';
+import { useSync } from '../../shared/sync';
+import SyncDialog, { SyncButton } from '../sync/SyncButton';
+import type { Conversation, FileRef, Llm, Resource } from '../../shared/types';
+import { AppFrame, type RailBadge } from '../../shared/ui/Frame';
+import { IChat, ICode, IHistory, IImage, ISidebar, ISkill, ITruth } from '../../shared/ui/Icons';
+import { useOpenSettings } from '../../shared/ui/SettingsContext';
+import { useTabActiveRef } from '../../shared/ui/TabContext';
+import SkillsManager from '../skills/SkillsManager';
+import SourceView, { EMPTY_SOURCE, type SourceState } from '../editor/SourceView';
+import ChatView from '../chat/ChatView';
+import HistoryView from '../history/HistoryView';
+import { filesToAttachments, resourceAttachment, type Attachment, type Display } from '../chat/attachments';
+import { useChatSessions } from '../chat/useChatSessions';
+import type { Pending } from '../library/AddDialog';
+import ResourcesView from '../library/ResourcesView';
+import TruthView from '../library/TruthView';
+import PdfPanel, { type PdfHandle } from '../pdf/PdfPanel';
+import SlidesPanel from '../slides/SlidesPanel';
+import ProjectPanel, { type ConvPatch, type Mode } from './ProjectPanel';
+import { useFileDrop, type DropTarget } from './useFileDrop';
+import { usePanel } from './usePanel';
+import { useProject } from './useProject';
+import { takePrompt } from '../../shared/pendingPrompt';
+import { useSplit } from './useSplit';
+import { activeConversation, type View } from './view';
+import WorkspaceRail from './WorkspaceRail';
+
+export type TabMeta = { title: string; busy: 'run' | 'wait' | '' };
+
+export default function Workspace({ path, llms, onHome, onMeta, onView, restore }: {
+  path: string; llms: Llm[]; onHome: () => void; onMeta?: (meta: TabMeta) => void;
+  onView?: (view: View) => void; restore?: { view: View; token: number; wake?: boolean } | null;
+}) {
+  const t = useT();
+  const openSettings = useOpenSettings();
+  const project = useProject(path);
+  const { manifest: m, setManifest, build, error, setError } = project;
+  const [view, setViewRaw] = useState<View>(() => (restore?.wake ? restore.view : { kind: 'chat', conv: null }));
+  const [mode, setMode] = useRetained<Mode>(`mode:${path}`, 'chat');
+  const [source, setSource] = useState<SourceState>(EMPTY_SOURCE);
+  const setView = (v: View) => {
+    if (v.kind === 'chat') setMode('chat');
+    if (v.kind === 'source') setMode('source');
+    setViewRaw(v);
+  };
+  const [attachments, setAttachments] = useRetained<Attachment[]>(`chat-attachments:${path}`, []);
+  const [draftLlm, setDraftLlm] = useRetained(`draft-llm:${path}`, '');
+  const [draftAgent, setDraftAgent] = useRetained(`draft-agent:${path}`, WRITER);
+  const [convAgents, setConvAgents] = useState<Record<string, string>>({});
+  const agents = useAgents();
+  const [pending, setPending] = useState<Pending | null>(null);
+  const { split, startDrag } = useSplit();
+  const panel = usePanel();
+  const [searchToken, setSearchToken] = useState(0);
+  const pdf = useRef<PdfHandle>(null);
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const activeConv = activeConversation(view);
+  const onViewRef = useRef(onView);
+  onViewRef.current = onView;
+  useEffect(() => { onViewRef.current?.(view); }, [view]);
+  useEffect(() => {
+    if (view.kind === 'source' && source.file && view.file !== source.file) setViewRaw({ ...view, file: source.file, line: undefined });
+  }, [source.file]);
+  useEffect(() => {
+    if (!restore) return;
+    const v = restore.view;
+    if (!restore.wake && v.kind === 'chat' && v.conv !== activeConversation(viewRef.current)) setAttachments([]);
+    setView(v.kind === 'source' ? { ...v, nonce: Date.now() } : v);
+  }, [restore?.token]);
+
+  const chat = useChatSessions({
+    path,
+    active: () => activeConversation(viewRef.current),
+    onSourceEdit: () => pdf.current?.pane()?.noteAiEdit(),
+    onTurnEnd: () => { project.reload(); syncApi.poke(path).catch(() => {}); },
+  });
+  const [sync, setSync] = useSync(path, () => project.reload());
+  const [sharing, setSharing] = useState(false);
+  useEffect(() => { if (build?.finishedAt) syncApi.poke(path).catch(() => {}); }, [build?.finishedAt]);
+
+  useEffect(() => { if (m && !draftLlm) setDraftLlm(m.llm); }, [m]);
+  useEffect(() => { if (!agents.loaded) loadAgents(); }, [agents.loaded]);
+  useEffect(() => {
+    if (!activeConv || convAgents[activeConv]) return;
+    agentsApi.session(path, activeConv)
+      .then((s) => setConvAgents((x) => ({ ...x, [activeConv]: s?.agentId || WRITER })))
+      .catch(() => {});
+  }, [activeConv]);
+  useEffect(() => {
+    if (!agents.list.some((a) => a.id === draftAgent)) setDraftAgent(WRITER);
+  }, [agents.list]);
+
+  const openChat = (conv: string | null) => {
+    if (conv !== activeConversation(viewRef.current)) setAttachments([]);
+    setView({ kind: 'chat', conv });
+  };
+  const backToChat = () => { if (viewRef.current.kind !== 'chat') setView({ kind: 'chat', conv: activeConv }); };
+
+  const onSend = async (prompt: string, display: Display, files: FileRef[]) => {
+    if (!m) return;
+    let conv = activeConv;
+    if (!conv) {
+      const firstLine = display.text.split('\n')[0].slice(0, 120) || t.chat.defaultPurpose;
+      try {
+        const fixed = agents.list.find((a) => a.id === draftAgent)?.runtime;
+        const c = await project.createConversation(fixed || draftLlm || m.llm, chat.draftPurpose(firstLine));
+        if (draftAgent !== WRITER) await agentsApi.assign(path, c.id, draftAgent);
+        setConvAgents((x) => ({ ...x, [c.id]: draftAgent }));
+        conv = c.id;
+        chat.adoptDraft(c.id);
+        setView({ kind: 'chat', conv: c.id });
+      } catch (e) { setError(String(e)); return; }
+    }
+    chat.send(conv, prompt, display, files);
+  };
+
+  const sendRef = useRef(onSend);
+  sendRef.current = onSend;
+  useEffect(() => {
+    if (!m) return;
+    const brief = takePrompt(path);
+    if (brief) void sendRef.current(brief, { text: brief, attachments: [], images: [] }, []);
+  }, [!!m]);
+
+  const updateConversation = (c: Conversation, patch: ConvPatch) =>
+    project.apply({ op: 'updateConversation', id: c.id, ...patch });
+  const deleteConversation = (c: Conversation) => {
+    if (chat.running.has(c.id)) return;
+    if (!confirm(t.chat.deleteConfirm(c.title, llmName(c.llm, llms)))) return;
+    project.apply({ op: 'deleteConversation', id: c.id }).then(() => {
+      chat.forget(c.id);
+      if (activeConv === c.id) openChat(null);
+    });
+  };
+  const newConversation = () => { setAttachments([]); setView({ kind: 'chat', conv: null }); chat.resetDraft(); };
+  const switchMode = (next: Mode) => {
+    if (next === mode) {
+      const showing = next === 'chat' ? viewRef.current.kind === 'chat' : viewRef.current.kind === 'source';
+      if (showing) panel.toggle();
+      else { panel.show(); setView(next === 'chat' ? { kind: 'chat', conv: activeConv } : { kind: 'source' }); }
+      return;
+    }
+    panel.show();
+    setView(next === 'chat' ? { kind: 'chat', conv: activeConv } : { kind: 'source' });
+  };
+  const openSource = (file: string, line?: number) => setView({ kind: 'source', file, line, nonce: Date.now() });
+  const searchConversations = () => { if (viewRef.current.kind !== 'chat') openChat(activeConversation(viewRef.current)); panel.show(); setSearchToken((n) => n + 1); };
+  const searchRef = useRef(searchConversations);
+  searchRef.current = searchConversations;
+  const live = useTabActiveRef();
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      if (!live.current || !e.metaKey || e.shiftKey || e.altKey || e.ctrlKey || e.key.toLowerCase() !== 'k') return;
+      e.preventDefault();
+      searchRef.current();
+    };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, []);
+
+  const attachResource = (r: Resource) => { setAttachments((a) => [...a, resourceAttachment(path, r)]); backToChat(); };
+  const attachFromPdf = (a: Attachment, update?: boolean) => {
+    setAttachments((x) => (update ? x.map((y) => (y.id === a.id ? { ...a } : y)) : [...x, { ...a }]));
+    backToChat();
+  };
+
+  const dropHint = useFileDrop(async (target: DropTarget, paths: string[]) => {
+    if (target === 'truth') return setPending({ mode: 'truth', paths });
+    if (target === 'resources') return setPending({ mode: 'res-files', paths });
+    const stats = await filesApi.stat(paths);
+    setAttachments((a) => [...a, ...filesToAttachments(stats)]);
+  });
+
+  const own = m ? m.conversations.map((c) => c.id) : [];
+  const ownUnread = own.filter((id) => chat.unread.has(id)).length;
+  const ownBusy: TabMeta['busy'] = own.some((id) => chat.waiting.has(id)) ? 'wait' : own.some((id) => chat.running.has(id)) ? 'run' : '';
+  const metaRef = useRef(onMeta);
+  metaRef.current = onMeta;
+  useEffect(() => { if (m) metaRef.current?.({ title: m.name, busy: ownBusy }); }, [m?.name, ownBusy]);
+
+  useEffect(() => { if (pending && view.kind === 'chat') setView({ kind: pending.mode === 'truth' ? 'truth' : 'resources' }); }, [pending]);
+
+  if (error && !m) return <div className="fatal"><p>{error}</p><button className="btn" onClick={onHome}>{t.workspace.backHome}</button></div>;
+  if (!m) return <div className="fatal muted">{t.workspace.opening}</div>;
+  const conv = m.conversations.find((c) => c.id === activeConv) || null;
+
+  const chatBadge: RailBadge | undefined = ownUnread
+    ? { kind: 'count', value: ownUnread }
+    : ownBusy ? { kind: 'dot', tone: ownBusy } : undefined;
+  const showPanel = panel.open && (view.kind === 'chat' || view.kind === 'source');
+
+  return (
+    <AppFrame
+      rail={(
+        <WorkspaceRail
+          path={path} m={m} llms={llms} chatBadge={chatBadge}
+          onHome={onHome} panelOpen={panel.open} current={view.kind} onMode={switchMode}
+          onLibrary={(kind) => setView({ kind })}
+          sync={<SyncButton status={sync} onOpen={() => setSharing(true)} />}
+        />
+      )}
+    >
+      {showPanel && (
+        <ProjectPanel
+          path={path} m={m} view={view} mode={mode} source={source} onSource={openSource} onView={(v) => (v.kind === 'chat' ? openChat(v.conv) : setView(v))} llms={llms} active={activeConv} draftActive={view.kind === 'chat' && !activeConv}
+          running={chat.running} waiting={chat.waiting} unread={chat.unread}
+          width={panel.width} searchToken={searchToken}
+          onOpen={openChat} onNew={newConversation}
+          onUpdate={updateConversation} onDelete={deleteConversation}
+          onCollapse={panel.toggle} onResizeStart={panel.startResize}
+        />
+      )}
+      <div className="work">
+        <section className="center" style={{ width: `${split}%` }}>
+          <header className="center-bar">
+            {!panel.open && (view.kind === 'chat' || view.kind === 'source') && <button className="icon-btn sm" title={t.panel.expand} onClick={panel.toggle}><ISidebar /></button>}
+            {view.kind === 'chat'
+              ? <><IChat /> <span className="ellipsis">{conv ? conv.title : t.panel.newConversation}</span>{conv && <span className="llm-tag">{llmName(conv.llm, llms)}</span>}</>
+              : view.kind === 'truth' ? <><ITruth /> {t.library.truth}</>
+              : view.kind === 'history' ? <><IHistory /> {t.history.title}</>
+              : view.kind === 'skills' ? <><ISkill /> {t.skills.title}</>
+              : view.kind === 'source' ? <><ICode /> {t.editor.title}</> : <><IImage /> {t.library.resources}</>}
+          </header>
+          {error && <div className="banner err" onClick={() => setError('')}>{error}</div>}
+          {view.kind === 'chat' && (
+            <ChatView
+              path={path} slides={m.kind === 'slides'} conv={conv} llms={llms} draftLlm={draftLlm || m.llm} setDraftLlm={setDraftLlm}
+              agentId={conv ? convAgents[conv.id] || WRITER : draftAgent} setDraftAgent={setDraftAgent}
+              mount={chat.mount}
+              running={!!activeConv && chat.running.has(activeConv)}
+              waiting={!!activeConv && chat.waiting.has(activeConv)}
+              attachments={attachments} setAttachments={setAttachments}
+              onSend={onSend} onStop={() => activeConv && chat.stop(activeConv)}
+            />
+          )}
+          {view.kind === 'truth' && <TruthView path={path} m={m} setM={setManifest} pending={pending} setPending={setPending} />}
+          {view.kind === 'history' && <HistoryView path={path} m={m} build={build} busy={ownBusy !== ''} onError={setError} />}
+          {view.kind === 'skills' && <div className="skills-view"><SkillsManager project={path} onOpenGlobal={() => openSettings('skills')} /></div>}
+          {view.kind === 'source' && <SourceView path={path} m={m} build={build} target={view} showSwitcher={!panel.open} onState={setSource} />}
+          {view.kind === 'resources' && <ResourcesView path={path} m={m} setM={setManifest} pending={pending} setPending={setPending} onUse={attachResource} />}
+        </section>
+        <div className="splitter" onMouseDown={startDrag} />
+        {m.kind === 'slides'
+          ? <SlidesPanel path={path} m={m} build={build} onAttach={attachFromPdf} onSource={openSource} />
+          : <PdfPanel ref={pdf} path={path} name={m.name} build={build} onAttach={attachFromPdf}
+            onSource={(s) => openSource(s.file, s.line)} />}
+      </div>
+      {dropHint && <div className="drop-hint">{dropHint}</div>}
+      {sharing && <SyncDialog path={path} status={sync} setStatus={setSync} onClose={() => setSharing(false)} onOpenFile={(f) => openSource(f)} />}
+    </AppFrame>
+  );
+}

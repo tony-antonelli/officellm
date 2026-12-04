@@ -1,0 +1,19 @@
+import { listen } from '@tauri-apps/api/event';
+import type { BuildState, ChatEvent, SyncStatus } from '../types';
+
+type Unsubscribe = () => void;
+
+function subscribe<T>(name: string, cb: (payload: T) => void): Unsubscribe {
+  const un = listen<T>(name, ({ payload }) => cb(payload));
+  return () => { un.then((f) => f()); };
+}
+
+export const onChatEvent = (cb: (conv: string, ev: ChatEvent) => void) =>
+  subscribe<{ conv: string; ev: ChatEvent }>('chat', ({ conv, ev }) => cb(conv, ev));
+
+export const onBuild = (cb: (state: BuildState) => void) => subscribe<BuildState>('build', cb);
+
+export const onSync = (cb: (status: SyncStatus) => void) => subscribe<SyncStatus>('sync', cb);
+
+export type MenuAction = 'new_tab' | 'close_tab' | 'settings';
+export const onMenu = (cb: (action: MenuAction) => void) => subscribe<MenuAction>('menu', cb);
