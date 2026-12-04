@@ -1,0 +1,16 @@
+% Mẫu 8 và mục II.4: xếp theo A, B, C; mỗi dòng gồm chữ viết tắt, chữ đầy đủ, nghĩa tiếng Việt.
+% Chỉ giữ chữ viết tắt thực sự xuất hiện trong quyển; giải nghĩa trong ngoặc ở lần dùng đầu.
+% Số thứ tự tự đánh: mỗi dòng mở đầu bằng \STT.
+\addchap[Ký hiệu và chữ viết tắt]{DANH MỤC CÁC KÝ HIỆU VÀ CHỮ VIẾT TẮT}
+\newcounter{kyhieu}
+\newcommand*{\STT}{\stepcounter{kyhieu}\thekyhieu}
+{\setstretch{1.1}
+\begin{longtable}{|c|c|L{5.6cm}|L{5.9cm}|}
+\hline
+\textbf{TT} & \textbf{Viết tắt} & \centering\textbf{Tiếng Anh đầy đủ} & \centering\arraybackslash\textbf{Nghĩa tiếng Việt}\\ \hline
+\endfirsthead
+\hline
+\textbf{TT} & \textbf{Viết tắt} & \centering\textbf{Tiếng Anh đầy đủ} & \centering\arraybackslash\textbf{Nghĩa tiếng Việt}\\ \hline
+\endhead
+\STT & [VT] & [Tiếng Anh đầy đủ] & [Nghĩa tiếng Việt]\\ \hline
+\end{longtable}}

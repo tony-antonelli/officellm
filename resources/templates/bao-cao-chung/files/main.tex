@@ -1,0 +1,33 @@
+% Báo cáo tiếng Việt, biên dịch bằng XeLaTeX (OfficeLLM dùng Tectonic).
+\documentclass[fontsize=12pt, a4paper, oneside, numbers=noenddot, toc=bibliography, open=any]{scrreprt}
+
+\usepackage{fontspec}
+% Times New Roman nếu máy có; không thì TeX Gyre Termes (cùng mẫu chữ) lấy theo tên tệp trong gói Tectonic
+\IfFontExistsTF{Times New Roman}
+  {\setmainfont{Times New Roman}}
+  {\setmainfont{texgyretermes}[Extension=.otf, UprightFont=*-regular, BoldFont=*-bold, ItalicFont=*-italic, BoldItalicFont=*-bolditalic]}
+\usepackage{polyglossia}
+\setdefaultlanguage{vietnamese}
+\usepackage[a4paper, top=2.5cm, bottom=2.5cm, left=3cm, right=2cm]{geometry}
+\usepackage{setspace}\onehalfspacing
+\usepackage{amsmath, amssymb, graphicx, booktabs, longtable, enumitem, xurl}
+\usepackage[hidelinks]{hyperref}
+\graphicspath{{resources/}{hinh/}}
+\setkomafont{disposition}{\normalfont\bfseries}
+
+\title{{{TEN_DU_AN}}}
+\author{[Tác giả]}
+\date{\today}
+
+\begin{document}
+\maketitle
+\tableofcontents
+
+\input{chuong/gioi-thieu}
+\input{chuong/noi-dung}
+\input{chuong/ket-luan}
+
+\begin{thebibliography}{99}
+\bibitem{vidu} [Tác giả], \textit{[Tên tài liệu]}, [Nơi xuất bản], (năm).
+\end{thebibliography}
+\end{document}
