@@ -6,11 +6,12 @@ import { useT } from '../../shared/i18n';
 import { agentName, findAgent, useAgents, WRITER } from '../../shared/agents';
 import { llmName, usableLlms } from '../../shared/llm';
 import { useRetained } from '../../shared/retained';
-import type { Conversation, FileRef, Llm } from '../../shared/types';
+import { useTurnOptions } from '../../shared/turnOptions';
+import type { Access, Conversation, FileRef, Llm, TurnOptions } from '../../shared/types';
 import { IClip, IClose, IFile } from '../../shared/ui/Icons';
 import { filesToAttachments, packMessage, slideWhere, whereText, type Attachment, type Display } from './attachments';
 
-export type SendFn = (prompt: string, display: Display, files: FileRef[]) => void;
+export type SendFn = (prompt: string, display: Display, files: FileRef[], options?: TurnOptions) => void;
 
 export default function ChatView(props: {
   path: string;
@@ -65,7 +66,7 @@ export default function ChatView(props: {
     const t = text.trim();
     if (props.running || (!t && !attachments.length)) return;
     const { prompt, display, files } = packMessage(t, attachments);
-    props.onSend(prompt, display, files);
+    props.onSend(prompt, display, files, turn.opts);
     setText('');
     setAttachments(() => []);
   };
@@ -75,6 +76,8 @@ export default function ChatView(props: {
   const fixedLlm = agent?.runtime || '';
   const llmId = fixedLlm || (conv ? conv.llm : props.draftLlm);
   const locked = !!conv;
+  const turn = useTurnOptions(llmId);
+  const access = turn.opts.access ?? turn.choices?.defaultAccess ?? null;
 
   return (
     <div className="chat" data-drop="chat">
@@ -127,6 +130,27 @@ export default function ChatView(props: {
                   {usableLlms(props.llms).map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
                 </select>
               )}
+            {turn.choices && turn.choices.models.length > 0 && (
+              <select className="llm-select opt-select" value={turn.opts.model ?? ''} title={t.chat.model} onChange={(e) => turn.set({ model: e.target.value || null })}>
+                <option value="">{t.chat.modelDefault}</option>
+                {turn.choices.models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+              </select>
+            )}
+            {turn.efforts.length > 0 && (
+              <select className="llm-select opt-select" value={turn.opts.effort ?? ''} title={t.chat.effort} onChange={(e) => turn.set({ effort: e.target.value || null })}>
+                <option value="">{t.chat.effortDefault}</option>
+                {turn.efforts.map((x) => <option key={x} value={x}>{t.chat.efforts[x] ?? x}</option>)}
+              </select>
+            )}
+            {turn.choices && turn.choices.access.length > 0 && access && (
+              <select
+                className={`llm-select opt-select access ${access}`} value={access}
+                title={`${t.chat.access}: ${t.chat.accessTips[access]}`}
+                onChange={(e) => turn.set({ access: e.target.value as Access })}
+              >
+                {turn.choices.access.map((a) => <option key={a} value={a} title={t.chat.accessTips[a]}>{t.chat.accesses[a]}</option>)}
+              </select>
+            )}
             <span className="chat-status">{props.waiting ? t.chat.waiting : props.running ? t.chat.working(llmName(llmId, props.llms)) : ''}</span>
             {props.running
               ? <button className="round stop" title={t.chat.stop} onClick={props.onStop}><span /></button>

@@ -7,7 +7,7 @@ import { llmName } from '../../shared/llm';
 import { useRetained } from '../../shared/retained';
 import { usePeople, useSync } from '../../shared/sync';
 import ShareMenu from '../sync/SyncButton';
-import type { Conversation, FileRef, Llm, Resource } from '../../shared/types';
+import type { Conversation, FileRef, Llm, Resource, TurnOptions } from '../../shared/types';
 import { AppFrame, type RailBadge } from '../../shared/ui/Frame';
 import { IChat, ICode, IHistory, IImage, ISidebar, ISkill, ITruth } from '../../shared/ui/Icons';
 import { useOpenSettings } from '../../shared/ui/SettingsContext';
@@ -109,7 +109,7 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore 
   };
   const backToChat = () => { if (viewRef.current.kind !== 'chat') setView({ kind: 'chat', conv: activeConv }); };
 
-  const onSend = async (prompt: string, display: Display, files: FileRef[]) => {
+  const onSend = async (prompt: string, display: Display, files: FileRef[], options?: TurnOptions) => {
     if (!m) return;
     let conv = activeConv;
     if (!conv) {
@@ -124,7 +124,7 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore 
         setView({ kind: 'chat', conv: c.id });
       } catch (e) { setError(String(e)); return; }
     }
-    chat.send(conv, prompt, display, files);
+    chat.send(conv, prompt, display, files, options);
   };
 
   const sendRef = useRef(onSend);

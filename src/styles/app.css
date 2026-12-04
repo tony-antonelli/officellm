@@ -1136,3 +1136,8 @@ button.rail-tile:hover, .rail-tile[aria-expanded="true"] { box-shadow: 0 0 0 3px
 .share-link { border: 0; background: transparent; padding: 2px 0; color: var(--muted); font-size: 12px; cursor: pointer; }
 .share-link:hover { color: var(--text); text-decoration: underline; }
 .share-link.danger:hover { color: var(--err); }
+.composer-row { flex-wrap: wrap; row-gap: 6px; }
+.opt-select { max-width: 150px; cursor: pointer; }
+.opt-select:hover { border-color: var(--line-2); color: var(--text); }
+.opt-select.access.full { border-color: #f1c8c4; color: #b3261e; background: #fdf3f2; }
+.opt-select.access.plan { color: var(--accent); }
