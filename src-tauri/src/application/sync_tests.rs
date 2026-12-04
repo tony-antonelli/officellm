@@ -326,6 +326,95 @@ fn downloaded_blobs_are_verified() {
 }
 
 #[test]
+fn share_copies_picked_external_truth_and_keeps_paths_portable() {
+    let cloud = Arc::new(FakeCloud::default());
+    let a = device(&cloud, "an");
+    let da = project(DOC);
+    let outside = temp();
+    let code = outside.join("ma-nguon");
+    std::fs::create_dir_all(code.join("node_modules/x")).unwrap();
+    std::fs::create_dir_all(code.join("src")).unwrap();
+    std::fs::write(code.join(".gitignore"), "*.bin\n").unwrap();
+    std::fs::write(code.join("src/app.rs"), "fn main() {}").unwrap();
+    std::fs::write(code.join("du-lieu.bin"), vec![0u8; 1000]).unwrap();
+    std::fs::write(code.join("node_modules/x/i.js"), "x").unwrap();
+    let note = outside.join("ghi-chu.md");
+    std::fs::write(&note, "rieng").unwrap();
+    let store = FsProjectStore::default();
+    let mut m = store.load(&da).unwrap();
+    for (id, p, kind) in [
+        ("t-code", &code, crate::domain::project::EntryKind::Folder),
+        ("t-note", &note, crate::domain::project::EntryKind::File),
+    ] {
+        m.truth.push(crate::domain::project::Truth {
+            id: id.into(),
+            kind,
+            path: p.to_string_lossy().to_string(),
+            ..Default::default()
+        });
+    }
+    store.save(&da, &m).unwrap();
+
+    let pv = a.preview(&da).unwrap();
+    let code_item = pv.external.iter().find(|e| e.id == "t-code").unwrap();
+    assert_eq!((code_item.files, code_item.bytes), (1, 12));
+    assert_eq!(pv.external.len(), 2);
+
+    assert_eq!(
+        a.share(&da, &["t-code".into()]).unwrap().phase,
+        SyncPhase::Idle
+    );
+    assert_eq!(read(&da, "tri-thuc/ma-nguon/src/app.rs"), "fn main() {}");
+    assert!(!da.join("tri-thuc/ma-nguon/du-lieu.bin").exists());
+    let m = store.load(&da).unwrap();
+    assert!(m
+        .truth
+        .iter()
+        .any(|t| t.id == "t-note" && t.path == note.to_string_lossy()));
+
+    let b = device(&cloud, "binh");
+    let db = b.accept("inv_x", &temp()).unwrap();
+    let mb = store.load(&db).unwrap();
+    assert_eq!(mb.truth.len(), 1);
+    assert_eq!(
+        Path::new(&mb.truth[0].path),
+        db.join("tri-thuc/ma-nguon").as_path()
+    );
+    assert_eq!(read(&db, "tri-thuc/ma-nguon/src/app.rs"), "fn main() {}");
+
+    std::fs::write(db.join("main.tex"), "b\n").unwrap();
+    b.sync(&db);
+    a.sync(&da);
+    let m = store.load(&da).unwrap();
+    assert_eq!(m.truth.len(), 2);
+    assert_eq!(read(&da, "main.tex"), "b\n");
+}
+
+#[test]
+fn share_refuses_over_the_limit() {
+    let cloud = Arc::new(FakeCloud::default());
+    let a = device(&cloud, "an");
+    let da = project(DOC);
+    let big = temp().join("lon.dat");
+    std::fs::write(
+        &big,
+        vec![1u8; (crate::domain::sync::SHARE_LIMIT - 10) as usize],
+    )
+    .unwrap();
+    let store = FsProjectStore::default();
+    let mut m = store.load(&da).unwrap();
+    m.truth.push(crate::domain::project::Truth {
+        id: "t-big".into(),
+        path: big.to_string_lossy().to_string(),
+        ..Default::default()
+    });
+    store.save(&da, &m).unwrap();
+    assert!(a.share(&da, &["t-big".into()]).is_err());
+    assert!(store.read_sync_state(&da).is_none());
+    assert_eq!(a.share(&da, &[]).unwrap().phase, SyncPhase::Idle);
+}
+
+#[test]
 #[ignore]
 fn e2e_against_local_worker() {
     let tokens: Vec<String> = std::env::var("OFFICELLM_E2E_TOKENS")
@@ -356,12 +445,15 @@ fn e2e_against_local_worker() {
     let (a, b) = (dev(&tokens[0]), dev(&tokens[1]));
     let da = project(DOC);
     std::fs::write(da.join("anh.bin"), [0u8, 1, 2, 3]).unwrap();
-    let st = a.link(&da).unwrap();
+    let long = "\\section{Dai}\n".repeat(3000);
+    std::fs::write(da.join("dai.tex"), &long).unwrap();
+    let st = a.share(&da, &[]).unwrap();
     assert_eq!(st.phase, SyncPhase::Idle, "{}", st.message);
     assert_eq!(st.role, Some(Role::Owner));
     let inv = a.invite(&da, Role::Editor).unwrap();
     let db = b.accept(&inv.token, &temp()).unwrap();
     assert_eq!(read(&db, "main.tex"), DOC);
+    assert_eq!(read(&db, "dai.tex"), long);
     assert_eq!(
         std::fs::read(db.join("anh.bin")).unwrap(),
         vec![0u8, 1, 2, 3]

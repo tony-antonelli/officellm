@@ -4,7 +4,7 @@ use tauri::State;
 
 use super::AppState;
 use crate::application::sync::SyncService;
-use crate::domain::sync::{CloudProject, Invite, Members, Role, SyncStatus};
+use crate::domain::sync::{CloudProject, Invite, Members, Role, SharePreview, SyncStatus};
 use crate::error::{AppError, AppResult};
 
 async fn blocking<T: Send + 'static>(
@@ -25,6 +25,20 @@ pub fn sync_status(s: State<'_, AppState>, path: String) -> SyncStatus {
 #[tauri::command]
 pub async fn sync_link(s: State<'_, AppState>, path: String) -> AppResult<SyncStatus> {
     blocking(&s, move |svc| svc.link(Path::new(&path))).await
+}
+
+#[tauri::command]
+pub async fn sync_preview(s: State<'_, AppState>, path: String) -> AppResult<SharePreview> {
+    blocking(&s, move |svc| svc.preview(Path::new(&path))).await
+}
+
+#[tauri::command]
+pub async fn sync_share(
+    s: State<'_, AppState>,
+    path: String,
+    include: Vec<String>,
+) -> AppResult<SyncStatus> {
+    blocking(&s, move |svc| svc.share(Path::new(&path), &include)).await
 }
 
 #[tauri::command]

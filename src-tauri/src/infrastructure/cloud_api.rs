@@ -16,6 +16,34 @@ const DEFAULT_API: &str = match option_env!("OFFICELLM_API") {
     None => "http://127.0.0.1:8787",
 };
 
+const ENCODING: &str = "x-blob-encoding";
+const GZIP: &str = "gzip";
+const MIN_PACK: usize = 512;
+
+fn gzip(bytes: &[u8]) -> Option<Vec<u8>> {
+    use std::io::Write;
+    if bytes.len() < MIN_PACK {
+        return None;
+    }
+    let mut e = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::new(5));
+    e.write_all(bytes).ok()?;
+    let z = e.finish().ok()?;
+    (z.len() * 10 < bytes.len() * 9).then_some(z)
+}
+
+fn gunzip(bytes: &[u8]) -> CloudResult<Vec<u8>> {
+    use std::io::Read;
+    let mut out = Vec::new();
+    flate2::read::GzDecoder::new(bytes)
+        .take(MAX_BLOB + 1)
+        .read_to_end(&mut out)
+        .map_err(|e| CloudFail::Other(e.to_string()))?;
+    if out.len() as u64 > MAX_BLOB {
+        return Err(CloudFail::Other("blob too large".into()));
+    }
+    Ok(out)
+}
+
 pub struct HttpCloud {
     base: String,
     agent: ureq::Agent,
@@ -344,12 +372,16 @@ impl ProjectCloud for HttpCloud {
     }
 
     fn upload(&self, token: &str, id: &str, hash: &str, bytes: &[u8]) -> CloudResult<()> {
-        self.bulk
+        let req = self
+            .bulk
             .put(self.url(&format!("/v1/projects/{id}/blobs/{hash}")))
             .header("authorization", &bearer(token))
-            .header("content-type", "application/octet-stream")
-            .send(bytes)
-            .map_err(fail)?;
+            .header("content-type", "application/octet-stream");
+        match gzip(bytes) {
+            Some(z) => req.header(ENCODING, GZIP).send(&z[..]),
+            None => req.send(bytes),
+        }
+        .map_err(fail)?;
         Ok(())
     }
 
@@ -360,11 +392,18 @@ impl ProjectCloud for HttpCloud {
             .header("authorization", &bearer(token))
             .call()
             .map_err(fail)?;
-        r.body_mut()
+        let packed = r.headers().get(ENCODING).is_some_and(|v| v == GZIP);
+        let body = r
+            .body_mut()
             .with_config()
             .limit(MAX_BLOB)
             .read_to_vec()
-            .map_err(fail)
+            .map_err(fail)?;
+        if packed {
+            gunzip(&body)
+        } else {
+            Ok(body)
+        }
     }
 
     fn commit(
@@ -423,5 +462,25 @@ impl ProjectCloud for HttpCloud {
             "/v1/invites/accept",
             json!({ "token": invite }),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn packs_only_when_it_pays_off() {
+        let text = "\\section{A}\n".repeat(400);
+        let z = gzip(text.as_bytes()).unwrap();
+        assert!(z.len() < text.len() / 4);
+        assert_eq!(gunzip(&z).unwrap(), text.as_bytes());
+        assert!(gzip(b"short").is_none());
+        use sha2::{Digest, Sha256};
+        let noise: Vec<u8> = (0..128u32)
+            .flat_map(|i| Sha256::digest(i.to_le_bytes()).to_vec())
+            .collect();
+        assert!(gzip(&noise).is_none());
+        assert!(gunzip(b"not gzip").is_err());
     }
 }

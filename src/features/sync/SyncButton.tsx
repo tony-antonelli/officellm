@@ -2,10 +2,10 @@ import { ask } from '@tauri-apps/plugin-dialog';
 import { useEffect, useState } from 'react';
 import { syncApi } from '../../shared/api/client';
 import { useAccount } from '../../shared/account';
-import { timeAgo } from '../../shared/format';
+import { fmtSize, timeAgo } from '../../shared/format';
 import { useT } from '../../shared/i18n';
-import type { Invite, Members, SyncRole, SyncStatus } from '../../shared/types';
-import { ICloud, ICopy, IRefresh } from '../../shared/ui/Icons';
+import type { Invite, Members, SharePreview, SyncRole, SyncStatus } from '../../shared/types';
+import { ICloud, ICopy, IDoc, IFolder, IRefresh } from '../../shared/ui/Icons';
 import { useOpenSettings } from '../../shared/ui/SettingsContext';
 
 const TONE: Record<SyncStatus['phase'], string> = {
@@ -46,8 +46,20 @@ export default function SyncDialog({ path, status, setStatus, onClose, onOpenFil
   };
   const loadMembers = () => syncApi.members(path).then(setMembers).catch((e) => setError(String(e)));
   useEffect(() => { if (linked && account) loadMembers(); }, [linked, !!account]);
+  const [preview, setPreview] = useState<SharePreview | null>(null);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    if (linked || !account) return;
+    syncApi.preview(path).then((p) => {
+      setPreview(p);
+      setPicked(new Set(p.external.filter((e) => e.exists).map((e) => e.id)));
+    }).catch((e) => setError(String(e)));
+  }, [linked, !!account]);
+  const total = preview ? preview.bytes + preview.external.filter((e) => picked.has(e.id)).reduce((n, e) => n + e.bytes, 0) : 0;
+  const over = !!preview && total > preview.limit;
+  const toggle = (id: string) => setPicked((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
-  const link = () => run(async () => { setStatus(await syncApi.link(path)); });
+  const share = () => run(async () => { setStatus(await syncApi.share(path, [...picked])); });
   const now = () => run(async () => { setStatus(await syncApi.now(path)); });
   const unlink = async () => {
     if (!(await ask(t.sync.unlinkConfirm, { kind: 'warning' }))) return;
@@ -88,8 +100,38 @@ export default function SyncDialog({ path, status, setStatus, onClose, onOpenFil
             <button className="btn primary" onClick={() => { onClose(); openSettings('account'); }}>{t.sync.signIn}</button>
           </div>
         ) : !linked ? (
-          <div className="sync-empty">
-            <button className="btn primary" disabled={busy} onClick={link}><ICloud /> {busy ? t.sync.linking : t.sync.link}</button>
+          <div className="share-plan">
+            <p className="share-intro">{t.sync.shareIntro}</p>
+            {!preview ? <div className="muted">…</div> : (
+              <>
+                <div className="share-own"><IFolder size={14} /> {t.sync.projectSize(preview.files, fmtSize(preview.bytes))}</div>
+                {preview.external.length > 0 && (
+                  <div className="field">
+                    <span>{t.sync.externalTitle}</span>
+                    <div className="sync-list">
+                      {preview.external.map((e) => (
+                        <label key={e.id} className={`share-item ${e.exists ? '' : 'gone'}`} title={e.path}>
+                          <input type="checkbox" disabled={!e.exists || busy} checked={picked.has(e.id)} onChange={() => toggle(e.id)} />
+                          {e.kind === 'file' ? <IDoc size={14} /> : <IFolder size={14} />}
+                          <span className="share-name">
+                            <span className="ellipsis">{e.name}</span>
+                            <span className="ellipsis muted share-path">{e.path}</span>
+                          </span>
+                          <span className="muted share-size">{e.exists ? t.sync.itemSize(e.files, fmtSize(e.bytes)) : t.sync.missing}</span>
+                        </label>
+                      ))}
+                    </div>
+                    <div className="hint">{t.sync.externalHint}</div>
+                  </div>
+                )}
+                <div className={`share-total ${over ? 'over' : ''}`}>
+                  <div className="share-bar"><i style={{ width: `${Math.min(100, (total / preview.limit) * 100)}%` }} /></div>
+                  <span>{t.sync.total(fmtSize(total), fmtSize(preview.limit))}</span>
+                </div>
+                {over && <div className="banner err">{t.sync.overLimit}</div>}
+                <button className="btn primary" disabled={busy || over} onClick={share}><ICloud /> {busy ? t.sync.sharing : t.sync.share}</button>
+              </>
+            )}
           </div>
         ) : (
           <>

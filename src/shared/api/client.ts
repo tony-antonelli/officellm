@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import type {
   Account, AccountState, Agent, AgentDraft, AgentSession, AuthProvider, InstalledSkill, MarketSkill, SkillScope, BuildState, ChangedFile, Conversation, FileDiff, VersionSummary, FileRef, FileStat, Llm, LogEntry, Manifest, ProjectCommand, Recent, SourceFile, Template,
-  CloudProject, Invite, Members, SyncRole, SyncStatus,
+  CloudProject, Invite, Members, SharePreview, SyncRole, SyncStatus,
 } from '../types';
 
 export const projectsApi = {
@@ -63,6 +63,8 @@ export const accountApi = {
 export const syncApi = {
   status: (path: string) => invoke<SyncStatus>('sync_status', { path }),
   link: (path: string) => invoke<SyncStatus>('sync_link', { path }),
+  preview: (path: string) => invoke<SharePreview>('sync_preview', { path }),
+  share: (path: string, include: string[]) => invoke<SyncStatus>('sync_share', { path, include }),
   unlink: (path: string) => invoke<SyncStatus>('sync_unlink', { path }),
   now: (path: string) => invoke<SyncStatus>('sync_now', { path }),
   watch: (path: string) => invoke<void>('sync_watch', { path }),

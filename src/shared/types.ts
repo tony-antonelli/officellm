@@ -71,6 +71,11 @@ export type SyncStatus = {
 export type CloudProject = { id: string; name: string; kind: string; head: string | null; role: SyncRole; owner: string | null; updatedAt: number };
 export type Member = { id: string; name: string; email: string | null; avatarUrl: string | null; role: SyncRole; addedAt: number };
 export type Members = { role: SyncRole; members: Member[] };
+export type ExternalItem = {
+  id: string; source: 'truth' | 'resource'; name: string; path: string;
+  kind: 'file' | 'folder' | 'project'; exists: boolean; files: number; bytes: number;
+};
+export type SharePreview = { files: number; bytes: number; limit: number; external: ExternalItem[] };
 export type Invite = { token: string; role: SyncRole; expiresAt: number };
 export type VersionSummary = {
   id: string; at: number; origin: Origin; label: string; conv: string | null;
