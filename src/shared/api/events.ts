@@ -1,5 +1,5 @@
 import { listen } from '@tauri-apps/api/event';
-import type { BuildState, ChatEvent, SyncStatus } from '../types';
+import type { BuildState, ChatEvent, Presence, SyncStatus } from '../types';
 
 type Unsubscribe = () => void;
 
@@ -12,6 +12,8 @@ export const onChatEvent = (cb: (conv: string, ev: ChatEvent) => void) =>
   subscribe<{ conv: string; ev: ChatEvent }>('chat', ({ conv, ev }) => cb(conv, ev));
 
 export const onBuild = (cb: (state: BuildState) => void) => subscribe<BuildState>('build', cb);
+
+export const onPresence = (cb: (p: Presence) => void) => subscribe<Presence>('presence', cb);
 
 export const onSync = (cb: (status: SyncStatus) => void) => subscribe<SyncStatus>('sync', cb);
 

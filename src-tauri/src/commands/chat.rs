@@ -4,7 +4,7 @@ use tauri::State;
 
 use super::AppState;
 use crate::application::chat::SendTurn;
-use crate::domain::catalog::LlmInfo;
+use crate::domain::catalog::{LlmInfo, RuntimeChoices, TurnOptions};
 use crate::domain::chat::FileRef;
 use crate::error::AppResult;
 
@@ -21,6 +21,7 @@ pub fn chat_send(
     prompt: String,
     files: Vec<FileRef>,
     display: Value,
+    options: Option<TurnOptions>,
 ) -> AppResult<()> {
     s.chats.send(SendTurn {
         dir: PathBuf::from(path),
@@ -28,7 +29,13 @@ pub fn chat_send(
         prompt,
         files,
         display,
+        options: options.unwrap_or_default(),
     })
+}
+
+#[tauri::command]
+pub fn llm_choices(s: State<'_, AppState>, llm: String) -> AppResult<RuntimeChoices> {
+    s.chats.choices(&llm)
 }
 
 #[tauri::command]

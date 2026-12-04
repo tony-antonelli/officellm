@@ -329,3 +329,74 @@ mod tests {
         );
     }
 }
+
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(rename_all = "lowercase")]
+pub enum Access {
+    Plan,
+    Edit,
+    Auto,
+    Full,
+}
+
+#[derive(Serialize, Deserialize, Clone, Default, PartialEq, Debug)]
+#[serde(rename_all = "camelCase", default)]
+pub struct TurnOptions {
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    pub access: Option<Access>,
+}
+
+impl TurnOptions {
+    pub fn clean(self) -> Self {
+        let ok = |v: Option<String>| {
+            v.filter(|s| {
+                !s.is_empty()
+                    && s.len() <= 80
+                    && s.chars().all(|c| {
+                        c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '[' | ']')
+                    })
+            })
+        };
+        Self {
+            model: ok(self.model),
+            effort: ok(self.effort),
+            access: self.access,
+        }
+    }
+}
+
+#[derive(Serialize, Clone, Default, PartialEq, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelChoice {
+    pub id: String,
+    pub name: String,
+    pub efforts: Vec<String>,
+}
+
+#[derive(Serialize, Clone, Default, PartialEq, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct RuntimeChoices {
+    pub models: Vec<ModelChoice>,
+    pub efforts: Vec<String>,
+    pub access: Vec<Access>,
+    pub default_access: Option<Access>,
+}
+
+#[cfg(test)]
+mod option_tests {
+    use super::*;
+
+    #[test]
+    fn unsafe_option_values_are_dropped() {
+        let o = TurnOptions {
+            model: Some("claude-opus-5-5[1m]".into()),
+            effort: Some("high\" evil=\"1".into()),
+            access: Some(Access::Full),
+        }
+        .clean();
+        assert_eq!(o.model.as_deref(), Some("claude-opus-5-5[1m]"));
+        assert_eq!(o.effort, None);
+        assert_eq!(o.access, Some(Access::Full));
+    }
+}

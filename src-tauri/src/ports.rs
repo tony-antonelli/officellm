@@ -6,15 +6,16 @@ use crate::domain::account::{Account, Callback, Session};
 use crate::domain::agent::{Agent, AgentSession};
 use crate::domain::build::{BuildState, CompileOutput};
 use crate::domain::catalog::{
-    CodeMap, FileStat, FolderMap, IndexItem, LlmInfo, Recent, SearchStats, SeenTruth, SourceFile,
-    Template, TextCopy,
+    CodeMap, FileStat, FolderMap, IndexItem, LlmInfo, Recent, RuntimeChoices, SearchStats, SeenTruth,
+    SourceFile, Template, TextCopy, TurnOptions,
 };
 use crate::domain::chat::{ChatEvent, FileRef, LogEntry, UsageRecord};
 use crate::domain::history::{FileMap, Version};
 use crate::domain::project::{EntryKind, Manifest};
 use crate::domain::skill::{InstalledSkill, MarketSkill, SkillScope, SkillSource};
 use crate::domain::sync::{
-    CloudProject, CloudVersion, Invite, Members, Role, SyncMeta, SyncState, SyncStatus,
+    Author, CloudProject, CloudVersion, Invite, Members, Peer, Presence, Role, SyncMeta, SyncState,
+    SyncStatus,
 };
 use crate::error::AppResult;
 
@@ -119,6 +120,7 @@ pub trait EventSink: Send + Sync {
     fn chat(&self, conv: &str, ev: &ChatEvent);
     fn build(&self, state: &BuildState);
     fn sync(&self, _status: &SyncStatus) {}
+    fn presence(&self, _presence: &Presence) {}
 }
 
 pub struct TurnRequest {
@@ -129,6 +131,7 @@ pub struct TurnRequest {
     pub extra_dirs: Vec<PathBuf>,
     pub system_note: String,
     pub env: Vec<(String, String)>,
+    pub options: TurnOptions,
 }
 
 pub trait TurnSink: Send + Sync {
@@ -146,6 +149,9 @@ pub trait AgentRuntime: Send + Sync {
     fn id(&self) -> &str;
     fn info(&self) -> LlmInfo;
     fn start(&self, turn: TurnRequest, sink: Arc<dyn TurnSink>) -> AppResult<Box<dyn TurnHandle>>;
+    fn choices(&self) -> RuntimeChoices {
+        RuntimeChoices::default()
+    }
 }
 
 pub trait AgentCatalog: Send + Sync {
@@ -258,6 +264,21 @@ pub enum CloudFail {
 
 pub type CloudResult<T> = Result<T, CloudFail>;
 
+#[derive(Debug, Clone, PartialEq)]
+pub enum LiveEvent {
+    Head {
+        head: String,
+        author: Option<Author>,
+    },
+    Presence(Vec<Peer>),
+    Tick,
+}
+
+pub trait LiveConn: Send {
+    fn next(&mut self) -> CloudResult<LiveEvent>;
+    fn send(&mut self, text: &str) -> CloudResult<()>;
+}
+
 impl From<CloudFail> for crate::error::AppError {
     fn from(f: CloudFail) -> Self {
         crate::error::AppError::msg(match f {
@@ -308,4 +329,7 @@ pub trait ProjectCloud: Send + Sync {
     fn remove_member(&self, token: &str, id: &str, user: &str) -> CloudResult<()>;
     fn invite(&self, token: &str, id: &str, role: Role) -> CloudResult<Invite>;
     fn accept(&self, token: &str, invite: &str) -> CloudResult<CloudProject>;
+    fn live(&self, _token: &str, _id: &str, _device: &str) -> CloudResult<Box<dyn LiveConn>> {
+        Err(CloudFail::Other("live channel unavailable".into()))
+    }
 }

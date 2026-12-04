@@ -1,7 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import type {
-  Account, AccountState, Agent, AgentDraft, AgentSession, AuthProvider, InstalledSkill, MarketSkill, SkillScope, BuildState, ChangedFile, Conversation, FileDiff, VersionSummary, FileRef, FileStat, Llm, LogEntry, Manifest, ProjectCommand, Recent, SourceFile, Template,
-  CloudProject, Invite, Members, SharePreview, SyncRole, SyncStatus,
+  Account, AccountState, Agent, AgentDraft, AgentSession, AuthProvider, BuildState, ChangedFile, CloudProject, Conversation, FileDiff, FileRef, FileStat, InstalledSkill, Invite, Llm, LogEntry, Manifest, MarketSkill, Members, Peer, ProjectCommand, Recent, RuntimeChoices, SharePreview, SkillScope, SourceFile, SyncRole, SyncStatus, Template, TurnOptions, VersionSummary,
 } from '../types';
 
 export const projectsApi = {
@@ -36,7 +35,8 @@ export const buildApi = {
 
 export const chatApi = {
   detectLlms: () => invoke<Llm[]>('detect_llms'),
-  send: (a: { path: string; conv: string; prompt: string; files: FileRef[]; display: unknown }) => invoke<void>('chat_send', a),
+  send: (a: { path: string; conv: string; prompt: string; files: FileRef[]; display: unknown; options?: TurnOptions }) => invoke<void>('chat_send', a),
+  choices: (llm: string) => invoke<RuntimeChoices>('llm_choices', { llm }),
   answerPermission: (a: { conv: string; id: string; behavior: 'allow' | 'deny'; always: boolean }) => invoke<void>('chat_permission', a),
   stop: (conv: string) => invoke<void>('chat_stop', { conv }),
   running: () => invoke<string[]>('chat_running'),
@@ -69,6 +69,8 @@ export const syncApi = {
   now: (path: string) => invoke<SyncStatus>('sync_now', { path }),
   watch: (path: string) => invoke<void>('sync_watch', { path }),
   poke: (path: string) => invoke<void>('sync_poke', { path }),
+  focus: (path: string, file: string | null) => invoke<void>('sync_focus', { path, file }),
+  people: (path: string) => invoke<Peer[]>('sync_people', { path }),
   cloud: () => invoke<CloudProject[]>('sync_cloud_list'),
   clone: (id: string, parent: string) => invoke<string>('sync_clone', { id, parent }),
   accept: (token: string, parent: string) => invoke<string>('sync_accept', { token, parent }),

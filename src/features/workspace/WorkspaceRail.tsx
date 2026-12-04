@@ -19,7 +19,6 @@ export default function WorkspaceRail(props: {
   onHome: () => void;
   onMode: (mode: Mode) => void;
   onLibrary: (kind: Library) => void;
-  sync?: ReactNode;
 }) {
   const { m, current } = props;
   const t = useT();
@@ -65,7 +64,6 @@ export default function WorkspaceRail(props: {
         ))}
       </RailGroup>
       <RailGroup kind="end">
-        {props.sync}
         <SettingsButton />
         <LlmStatus llms={props.llms} />
       </RailGroup>

@@ -15,7 +15,9 @@ use crate::domain::sync::{
 };
 use crate::infrastructure::fs_store::FsProjectStore;
 use crate::infrastructure::history_store::FsHistoryStore;
-use crate::ports::{CloudFail, CloudResult, EventSink, ProjectCloud, ProjectStore};
+use crate::ports::{
+    CloudFail, CloudResult, EventSink, LiveConn, LiveEvent, ProjectCloud, ProjectStore,
+};
 
 #[derive(Default)]
 struct Server {
@@ -155,6 +157,19 @@ impl ProjectCloud for FakeCloud {
     }
 }
 
+struct NoWatch;
+struct NoGuard;
+impl crate::ports::WatchGuard for NoGuard {}
+impl crate::ports::FileWatcher for NoWatch {
+    fn watch(
+        &self,
+        _: &Path,
+        _: Box<dyn Fn(PathBuf) + Send>,
+    ) -> crate::error::AppResult<Box<dyn crate::ports::WatchGuard>> {
+        Ok(Box::new(NoGuard))
+    }
+}
+
 struct Quiet;
 impl EventSink for Quiet {
     fn chat(&self, _: &str, _: &ChatEvent) {}
@@ -177,6 +192,7 @@ fn device(cloud: &Arc<FakeCloud>, user: &str) -> Arc<SyncService> {
         Arc::new(Quiet),
         Arc::new(move || Some(user.clone())),
         Arc::new(|_: &Path| false),
+        Arc::new(NoWatch),
     )
 }
 
@@ -253,26 +269,57 @@ fn edits_on_different_lines_merge_on_both_devices() {
 }
 
 #[test]
-fn same_line_conflict_blocks_push_until_resolved() {
+fn same_line_edits_keep_the_later_writer() {
     let (cloud, a, da, b, db) = pair();
     std::fs::write(da.join("main.tex"), DOC.replace("dong 3", "dong 3 A")).unwrap();
     a.sync(&da);
-    std::fs::write(db.join("main.tex"), DOC.replace("dong 3", "dong 3 B")).unwrap();
+    std::fs::write(
+        db.join("main.tex"),
+        DOC.replace("dong 3", "dong 3 B")
+            .replace("dong 5", "dong 5 B"),
+    )
+    .unwrap();
     let st = b.sync(&db);
-    assert_eq!(st.phase, SyncPhase::Conflict);
-    assert_eq!(st.conflicts, vec!["main.tex".to_string()]);
-    assert!(read(&db, "main.tex").contains(MARK_LOCAL));
-    let seq = cloud.s.lock().unwrap().seq;
-    assert_eq!(b.sync(&db).phase, SyncPhase::Conflict);
-    assert_eq!(cloud.s.lock().unwrap().seq, seq);
-    std::fs::write(db.join("main.tex"), DOC.replace("dong 3", "dong 3 AB")).unwrap();
-    assert_eq!(b.sync(&db).phase, SyncPhase::Idle);
+    assert_eq!(st.phase, SyncPhase::Idle);
+    assert!(st.conflicts.is_empty());
+    assert!(st.message.contains("main.tex"));
+    let want = DOC
+        .replace("dong 3", "dong 3 B")
+        .replace("dong 5", "dong 5 B");
+    assert_eq!(read(&db, "main.tex"), want);
+    assert!(!read(&db, "main.tex").contains(MARK_LOCAL));
+    assert_eq!(cloud.s.lock().unwrap().seq, 3);
     a.sync(&da);
-    assert_eq!(read(&da, "main.tex"), DOC.replace("dong 3", "dong 3 AB"));
+    assert_eq!(read(&da, "main.tex"), want);
 }
 
 #[test]
-fn deletes_propagate_and_binary_conflicts_fork() {
+fn viewer_takes_the_cloud_side_of_overlaps() {
+    let (cloud, a, da, b, db) = pair();
+    cloud
+        .s
+        .lock()
+        .unwrap()
+        .roles
+        .insert("binh".into(), Role::Viewer);
+    std::fs::write(da.join("main.tex"), DOC.replace("dong 3", "dong 3 A")).unwrap();
+    a.sync(&da);
+    std::fs::write(
+        db.join("main.tex"),
+        DOC.replace("dong 3", "dong 3 B")
+            .replace("dong 1", "dong 1 B"),
+    )
+    .unwrap();
+    b.sync(&db);
+    assert_eq!(
+        read(&db, "main.tex"),
+        DOC.replace("dong 3", "dong 3 A")
+            .replace("dong 1", "dong 1 B")
+    );
+}
+
+#[test]
+fn deletes_propagate_and_binary_overlaps_keep_the_later_writer() {
     let (_cloud, a, da, b, db) = pair();
     std::fs::write(da.join("anh.bin"), [0u8, 1, 2, 0]).unwrap();
     a.sync(&da);
@@ -288,9 +335,10 @@ fn deletes_propagate_and_binary_conflicts_fork() {
         std::fs::read(db.join("anh.bin")).unwrap(),
         vec![0u8, 7, 7, 0]
     );
+    a.sync(&da);
     assert_eq!(
-        std::fs::read(db.join("anh (bản trên cloud).bin")).unwrap(),
-        vec![0u8, 9, 9, 0]
+        std::fs::read(da.join("anh.bin")).unwrap(),
+        vec![0u8, 7, 7, 0]
     );
 }
 
@@ -440,6 +488,7 @@ fn e2e_against_local_worker() {
             Arc::new(Quiet),
             Arc::new(move || Some(token.clone())),
             Arc::new(|_: &Path| false),
+            Arc::new(NoWatch),
         )
     };
     let (a, b) = (dev(&tokens[0]), dev(&tokens[1]));
@@ -450,8 +499,21 @@ fn e2e_against_local_worker() {
     let st = a.share(&da, &[]).unwrap();
     assert_eq!(st.phase, SyncPhase::Idle, "{}", st.message);
     assert_eq!(st.role, Some(Role::Owner));
+    let id = st.cloud_id.clone().unwrap();
     let inv = a.invite(&da, Role::Editor).unwrap();
     let db = b.accept(&inv.token, &temp()).unwrap();
+    let mut la = cloud.live(&tokens[0], &id, "an").unwrap();
+    let mut lb = cloud.live(&tokens[1], &id, "binh").unwrap();
+    let until = |c: &mut Box<dyn LiveConn>, hit: &dyn Fn(&LiveEvent) -> bool| {
+        (0..20).any(|_| matches!(c.next(), Ok(e) if hit(&e)))
+    };
+    assert!(until(
+        &mut la,
+        &|e| matches!(e, LiveEvent::Presence(p) if p.iter().any(|x| x.device == "binh"))
+    ));
+    lb.send(r#"{"type":"focus","file":"main.tex"}"#).unwrap();
+    assert!(until(&mut la, &|e| matches!(e, LiveEvent::Presence(p)
+        if p.iter().any(|x| x.device == "binh" && x.file.as_deref() == Some("main.tex")))));
     assert_eq!(read(&db, "main.tex"), DOC);
     assert_eq!(read(&db, "dai.tex"), long);
     assert_eq!(
@@ -462,6 +524,15 @@ fn e2e_against_local_worker() {
     std::fs::write(da.join("main.tex"), DOC.replace("dong 1", "dong 1 A")).unwrap();
     std::fs::write(db.join("main.tex"), DOC.replace("dong 5", "dong 5 B")).unwrap();
     assert_eq!(a.sync(&da).phase, SyncPhase::Idle);
+    assert!(until(
+        &mut lb,
+        &|e| matches!(e, LiveEvent::Head { author: Some(w), .. } if !w.name.is_empty())
+    ));
+    drop(lb);
+    assert!(until(
+        &mut la,
+        &|e| matches!(e, LiveEvent::Presence(p) if p.iter().all(|x| x.device != "binh"))
+    ));
     let st = b.sync(&db);
     assert_eq!(st.phase, SyncPhase::Idle, "{}", st.message);
     assert_eq!(a.sync(&da).phase, SyncPhase::Idle);
@@ -473,7 +544,8 @@ fn e2e_against_local_worker() {
     std::fs::write(da.join("main.tex"), "x A\n").unwrap();
     std::fs::write(db.join("main.tex"), "x B\n").unwrap();
     a.sync(&da);
-    assert_eq!(b.sync(&db).phase, SyncPhase::Conflict);
+    assert_eq!(b.sync(&db).phase, SyncPhase::Idle);
+    assert_eq!(read(&db, "main.tex"), "x B\n");
 
     let m = a.members(&da).unwrap();
     assert_eq!(m.members.len(), 2);

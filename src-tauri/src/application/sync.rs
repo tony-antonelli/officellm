@@ -1,5 +1,5 @@
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
@@ -9,16 +9,40 @@ use super::history::{Checkpoint, HistoryService};
 use crate::domain::history::{as_text, FileMap, Origin};
 use crate::domain::project::{Manifest, Resource, Truth};
 use crate::domain::sync::{
-    forked_name, has_markers, merge_meta, merge_text, plan_path, CloudProject, CloudVersion,
-    ExternalItem, ExternalSource, Invite, Members, PathPlan, Role, SharePreview, SyncMeta,
-    SyncPhase, SyncState, SyncStatus, SHARED_DIR, SHARE_LIMIT,
+    has_markers, merge_meta, merge_with, plan_path, CloudProject, CloudVersion, ExternalItem,
+    ExternalSource, Invite, Members, Overlap, PathPlan, Peer, Presence, Role, SharePreview,
+    SyncMeta, SyncPhase, SyncState, SyncStatus, SHARED_DIR, SHARE_LIMIT,
 };
 use crate::error::{AppError, AppResult};
-use crate::ports::{CloudFail, EventSink, HistoryStore, ProjectCloud, ProjectStore};
+use crate::ports::{
+    CloudFail, EventSink, FileWatcher, HistoryStore, LiveEvent, ProjectCloud, ProjectStore,
+};
 use crate::shared::{new_id, now_ms};
 
-const POLL: Duration = Duration::from_secs(20);
-const SETTLE: Duration = Duration::from_millis(1500);
+const POLL: Duration = Duration::from_secs(30);
+const SETTLE: Duration = Duration::from_millis(1000);
+const QUICK: Duration = Duration::from_millis(150);
+const PING: Duration = Duration::from_secs(25);
+const BACKOFF_MIN: Duration = Duration::from_secs(2);
+const BACKOFF_MAX: Duration = Duration::from_secs(60);
+const QUIET_DIRS: [&str; 5] = [".officellm", ".git", "node_modules", "build", "target"];
+
+fn relevant(root: &Path, p: &Path) -> bool {
+    let Ok(rel) = p.strip_prefix(root) else {
+        return false;
+    };
+    let mut parts = rel.components().map(|c| c.as_os_str().to_string_lossy());
+    match parts.next() {
+        None => false,
+        Some(first) if QUIET_DIRS.contains(&first.as_ref()) => false,
+        Some(first) => {
+            !first.ends_with(".tmp")
+                && rel
+                    .components()
+                    .all(|c| c.as_os_str() != "node_modules" && c.as_os_str() != ".git")
+        }
+    }
+}
 const ATTEMPTS: usize = 4;
 
 pub type TokenFn = Arc<dyn Fn() -> Option<String> + Send + Sync>;
@@ -33,8 +57,11 @@ pub struct SyncService {
     token: TokenFn,
     busy: BusyFn,
     me: Mutex<std::sync::Weak<SyncService>>,
-    running: Mutex<HashSet<PathBuf>>,
-    watchers: Mutex<HashMap<PathBuf, Sender<()>>>,
+    locks: Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>,
+    watcher: Arc<dyn FileWatcher>,
+    watchers: Mutex<HashMap<PathBuf, Sender<bool>>>,
+    focus: Mutex<HashMap<PathBuf, Option<String>>>,
+    people: Mutex<HashMap<PathBuf, Vec<Peer>>>,
     last: Mutex<HashMap<PathBuf, SyncStatus>>,
 }
 
@@ -197,6 +224,7 @@ impl SyncService {
         sink: Arc<dyn EventSink>,
         token: TokenFn,
         busy: BusyFn,
+        watcher: Arc<dyn FileWatcher>,
     ) -> Arc<Self> {
         let me = Arc::new(Self {
             store,
@@ -207,8 +235,11 @@ impl SyncService {
             token,
             busy,
             me: Mutex::new(std::sync::Weak::new()),
-            running: Mutex::new(HashSet::new()),
+            locks: Mutex::new(HashMap::new()),
+            watcher,
             watchers: Mutex::new(HashMap::new()),
+            focus: Mutex::new(HashMap::new()),
+            people: Mutex::new(HashMap::new()),
             last: Mutex::new(HashMap::new()),
         });
         *me.me.lock().unwrap() = Arc::downgrade(&me);
@@ -416,7 +447,7 @@ impl SyncService {
     pub fn unlink(&self, dir: &Path) -> AppResult<SyncStatus> {
         self.store.write_sync_state(dir, None)?;
         if let Some(tx) = self.watchers.lock().unwrap().remove(dir) {
-            let _ = tx.send(());
+            let _ = tx.send(false);
         }
         self.last.lock().unwrap().remove(dir);
         Ok(self.publish(self.status_of(dir, None, SyncPhase::Off, String::new())))
@@ -433,31 +464,178 @@ impl SyncService {
         let Some(me) = self.me.lock().unwrap().upgrade() else {
             return;
         };
-        let (tx, rx) = channel::<()>();
-        w.insert(dir.to_path_buf(), tx);
+        let (tx, rx) = channel::<bool>();
+        w.insert(dir.to_path_buf(), tx.clone());
+        drop(w);
+        let root = dir.to_path_buf();
+        let edits = tx.clone();
+        let guard = self
+            .watcher
+            .watch(
+                dir,
+                Box::new(move |p: PathBuf| {
+                    if relevant(&root, &p) {
+                        let _ = edits.send(false);
+                    }
+                }),
+            )
+            .ok();
         let dir = dir.to_path_buf();
+        let poller = me.clone();
+        let polled = dir.clone();
         std::thread::spawn(move || {
+            let _guard = guard;
             loop {
                 match rx.recv_timeout(POLL) {
-                    Ok(()) => while rx.recv_timeout(SETTLE).is_ok() {},
+                    Ok(true) => while rx.recv_timeout(QUICK).is_ok() {},
+                    Ok(false) => while rx.recv_timeout(SETTLE).is_ok() {},
                     Err(RecvTimeoutError::Timeout) => {}
                     Err(RecvTimeoutError::Disconnected) => break,
                 }
-                if me.store.read_sync_state(&dir).is_none() {
+                if poller.store.read_sync_state(&polled).is_none() || !poller.watching(&polled) {
                     break;
                 }
-                me.sync(&dir);
+                poller.sync(&polled);
             }
-            me.watchers.lock().unwrap().remove(&dir);
         });
+        std::thread::spawn(move || me.live_loop(&dir));
+    }
+
+    fn watching(&self, dir: &Path) -> bool {
+        self.watchers.lock().unwrap().contains_key(dir)
+    }
+
+    fn nap(&self, dir: &Path, total: Duration) -> bool {
+        let step = Duration::from_millis(250);
+        let mut left = total;
+        while !left.is_zero() {
+            if !self.watching(dir) {
+                return false;
+            }
+            let d = left.min(step);
+            std::thread::sleep(d);
+            left -= d;
+        }
+        self.watching(dir)
+    }
+
+    fn set_people(&self, dir: &Path, people: Vec<Peer>) {
+        let changed = {
+            let mut all = self.people.lock().unwrap();
+            let before = all.get(dir).cloned().unwrap_or_default();
+            if people.is_empty() {
+                all.remove(dir);
+            } else {
+                all.insert(dir.to_path_buf(), people.clone());
+            }
+            before != people
+        };
+        if changed {
+            self.sink.presence(&Presence {
+                project: key(dir),
+                people,
+            });
+        }
+    }
+
+    fn live_loop(&self, dir: &Path) {
+        let mut backoff = BACKOFF_MIN;
+        while self.watching(dir) {
+            let (Some(st), Some(token)) = (self.store.read_sync_state(dir), (self.token)()) else {
+                if !self.nap(dir, BACKOFF_MAX) {
+                    break;
+                }
+                continue;
+            };
+            let mut conn = match self.cloud.live(&token, &st.cloud_id, std::env::consts::OS) {
+                Ok(c) => c,
+                Err(CloudFail::Other(_)) | Err(CloudFail::Unauthorized) => {
+                    if !self.nap(dir, BACKOFF_MAX) {
+                        break;
+                    }
+                    continue;
+                }
+                Err(_) => {
+                    if !self.nap(dir, backoff) {
+                        break;
+                    }
+                    backoff = (backoff * 2).min(BACKOFF_MAX);
+                    continue;
+                }
+            };
+            backoff = BACKOFF_MIN;
+            self.pull(dir);
+            let mut sent: Option<Option<String>> = None;
+            let mut pinged = std::time::Instant::now();
+            let removed = loop {
+                if !self.watching(dir) {
+                    break false;
+                }
+                let want = self.focus.lock().unwrap().get(dir).cloned().unwrap_or(None);
+                if sent.as_ref() != Some(&want) {
+                    let msg = serde_json::json!({ "type": "focus", "file": want }).to_string();
+                    if conn.send(&msg).is_err() {
+                        break false;
+                    }
+                    sent = Some(want);
+                }
+                if pinged.elapsed() >= PING {
+                    if conn.send("ping").is_err() {
+                        break false;
+                    }
+                    pinged = std::time::Instant::now();
+                }
+                match conn.next() {
+                    Ok(LiveEvent::Head { head, .. }) => {
+                        let base = self.store.read_sync_state(dir).and_then(|s| s.base);
+                        if base.as_deref() != Some(head.as_str()) {
+                            self.pull(dir);
+                        }
+                    }
+                    Ok(LiveEvent::Presence(people)) => self.set_people(dir, people),
+                    Ok(LiveEvent::Tick) => {}
+                    Err(CloudFail::Forbidden) | Err(CloudFail::NotFound) => break true,
+                    Err(_) => break false,
+                }
+            };
+            self.set_people(dir, vec![]);
+            if removed {
+                self.pull(dir);
+                if !self.nap(dir, BACKOFF_MAX) {
+                    break;
+                }
+            } else if !self.nap(dir, backoff) {
+                break;
+            }
+        }
+        self.set_people(dir, vec![]);
     }
 
     pub fn poke(&self, dir: &Path) {
         if let Some(tx) = self.watchers.lock().unwrap().get(dir) {
-            let _ = tx.send(());
+            let _ = tx.send(false);
             return;
         }
         self.watch(dir);
+    }
+
+    pub fn pull(&self, dir: &Path) {
+        if let Some(tx) = self.watchers.lock().unwrap().get(dir) {
+            let _ = tx.send(true);
+        }
+    }
+
+    pub fn focus(&self, dir: &Path, file: Option<String>) {
+        self.focus.lock().unwrap().insert(dir.to_path_buf(), file);
+    }
+
+    pub fn people(&self, dir: &Path) -> Vec<Peer> {
+        self.people
+            .lock()
+            .unwrap()
+            .get(dir)
+            .cloned()
+            .unwrap_or_default()
     }
 
     pub fn sync(&self, dir: &Path) -> SyncStatus {
@@ -476,12 +654,16 @@ impl SyncService {
         if (self.busy)(dir) {
             return self.status(dir);
         }
-        if !self.running.lock().unwrap().insert(dir.to_path_buf()) {
-            return self.status(dir);
-        }
+        let lock = self
+            .locks
+            .lock()
+            .unwrap()
+            .entry(dir.to_path_buf())
+            .or_default()
+            .clone();
+        let _held = lock.lock().unwrap_or_else(|e| e.into_inner());
         self.publish(self.status_of(dir, st.as_ref(), SyncPhase::Syncing, String::new()));
         let result = self.run(dir, &token);
-        self.running.lock().unwrap().remove(dir);
         let st = self.store.read_sync_state(dir);
         let status = match result {
             Ok(note) => {
@@ -619,7 +801,7 @@ impl SyncService {
                 .chain(local.keys())
                 .chain(remote.files.keys())
                 .collect();
-            let mut conflicts: Vec<String> = st.conflicts.clone();
+            let conflicts: Vec<String> = st.conflicts.clone();
             for path in paths {
                 let (b, l, r) = (
                     st.base_files.get(path),
@@ -645,20 +827,27 @@ impl SyncService {
                             as_text(&mine),
                             as_text(&theirs),
                         );
-                        if let (Some(bt), Some(mt), Some(tt)) = texts {
-                            let (merged, conflict) = merge_text(bt, mt, tt);
-                            self.files.write_file(dir, path, merged.as_bytes())?;
-                            if conflict && !conflicts.contains(path) {
-                                conflicts.push(path.clone());
-                            }
+                        let mine_wins = st.role.can_write();
+                        let overlap = if mine_wins {
+                            Overlap::Local
                         } else {
-                            let fork = forked_name(path);
-                            self.files.write_file(dir, &fork, &theirs)?;
+                            Overlap::Remote
+                        };
+                        let overlapped = if let (Some(bt), Some(mt), Some(tt)) = texts {
+                            let (merged, overlapped) = merge_with(bt, mt, tt, overlap);
+                            self.files.write_file(dir, path, merged.as_bytes())?;
+                            overlapped
+                        } else {
+                            if !mine_wins {
+                                self.files.write_file(dir, path, &theirs)?;
+                            }
+                            true
+                        };
+                        if overlapped && mine_wins {
                             notes.push(tr!(
-                                "{} bị sửa ở cả hai nơi; bản trên cloud được lưu thành {}.",
-                                "{} changed in both places; the cloud copy was saved as {}.",
-                                path,
-                                fork
+                                "{}: chỗ hai người cùng sửa giữ bản của bạn; bản kia vẫn có trong lịch sử trên cloud.",
+                                "{}: where both of you edited the same place, your version was kept; the other is in the cloud history.",
+                                path
                             ));
                         }
                     }

@@ -39,6 +39,14 @@ Cloudflare Worker (Hono) cho đăng nhập và dữ liệu đám mây của Offi
 - `POST /v1/projects/<id>/invites` `{role}` → `{token, role, expiresAt}` (mã `inv_…`, dùng nhiều lần trong 7 ngày);
   `POST /v1/invites/accept` `{token}`
 - Quyền: `owner`, `editor` ghi được; `commenter`, `viewer` chỉ đọc. Người ngoài dự án nhận 404.
+- Giới hạn 25 MB cho tổng nội dung một phiên bản. Blob có thể gửi nén với `x-blob-encoding: gzip`; server giải nén để
+  kiểm tra SHA-256, lưu bản nén và trả lại kèm header đó.
+- Dọn dẹp: khi số phiên bản vượt 90, server giữ 50 phiên bản mới nhất cùng bản cuối của mỗi ngày trong 30 ngày, xoá các
+  phiên bản còn lại và blob không phiên bản nào dùng (chỉ blob tải lên quá 1 giờ, để không đụng lượt đẩy đang dở).
+- `GET /v1/projects/<id>/live?device=` (WebSocket, quyền xem trở lên): mỗi dự án là một Durable Object `ProjectRoom`.
+  Server gửi `{type:"presence", people}` khi có người vào, ra hoặc đổi tệp đang xem, và `{type:"head", head, author}`
+  sau mỗi phiên bản mới. Client gửi `{type:"focus", file}`; `ping` được trả `pong` mà không đánh thức DO. Thành viên
+  bị gỡ bị đóng kết nối với mã 4003.
 
 - `GET /v1/market/skills?q=`, `GET /v1/market/skills/<id>`, `GET /v1/market/skills/<id>/archive` (công khai;
   archive trả kèm `x-skill-version` và `x-skill-sha256`, app kiểm tra SHA-256 trước khi cài)

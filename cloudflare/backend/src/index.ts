@@ -28,4 +28,6 @@ app.onError((err, c) => {
   return c.json({ error: 'internal_error' }, 500);
 });
 
+export { ProjectRoom } from './room';
+
 export default app;

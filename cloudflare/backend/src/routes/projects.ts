@@ -94,6 +94,77 @@ export async function deleteOwnedProjects(env: Bindings, userId: string) {
   for (const p of owned.results) await deleteProjectData(env, p.id);
 }
 
+export type Retention = { recent: number; days: number; slack: number; graceMs: number };
+
+export const RETENTION: Retention = { recent: 50, days: 30, slack: 10, graceMs: 60 * 60 * 1000 };
+
+const DAY_MS = 86_400_000;
+
+export function keptVersions(rows: { id: string; created_at: number }[], now: number, r: Retention) {
+  const sorted = [...rows].sort((x, y) => y.created_at - x.created_at);
+  const keep = new Set(sorted.slice(0, r.recent).map((v) => v.id));
+  const days = new Set<number>();
+  for (const v of sorted) {
+    if (now - v.created_at > r.days * DAY_MS) break;
+    const day = Math.floor(v.created_at / DAY_MS);
+    if (!days.has(day)) {
+      days.add(day);
+      keep.add(v.id);
+    }
+  }
+  return keep;
+}
+
+export async function pruneProject(env: Bindings, projectId: string, r: Retention = RETENTION, now = Date.now()) {
+  const versions = await env.DB.prepare('SELECT id, created_at FROM project_versions WHERE project_id = ?')
+    .bind(projectId).all<{ id: string; created_at: number }>();
+  const keep = keptVersions(versions.results, now, r);
+  const drop = versions.results.filter((v) => !keep.has(v.id)).map((v) => v.id);
+  for (let i = 0; i < drop.length; i += 90) {
+    const part = drop.slice(i, i + 90);
+    await env.DB.prepare(`DELETE FROM project_versions WHERE project_id = ? AND id IN (${part.map(() => '?').join(',')})`)
+      .bind(projectId, ...part).run();
+  }
+  const used = new Set<string>();
+  const kept = await env.DB.prepare('SELECT files FROM project_versions WHERE project_id = ?').bind(projectId).all<{ files: string }>();
+  for (const row of kept.results) {
+    for (const h of Object.values(JSON.parse(row.files) as Record<string, string>)) used.add(h);
+  }
+  const blobs = await env.DB.prepare('SELECT sha256 FROM project_blobs WHERE project_id = ? AND created_at < ?')
+    .bind(projectId, now - r.graceMs).all<{ sha256: string }>();
+  const orphans = blobs.results.map((b) => b.sha256).filter((h) => !used.has(h));
+  for (let i = 0; i < orphans.length; i += 90) {
+    const part = orphans.slice(i, i + 90);
+    await env.BUCKET.delete(part.map((h) => blobKey(projectId, h)));
+    await env.DB.prepare(`DELETE FROM project_blobs WHERE project_id = ? AND sha256 IN (${part.map(() => '?').join(',')})`)
+      .bind(projectId, ...part).run();
+  }
+  return { versions: drop.length, blobs: orphans.length };
+}
+
+async function maybePrune(env: Bindings, projectId: string) {
+  const row = await env.DB.prepare('SELECT COUNT(*) AS n FROM project_versions WHERE project_id = ?').bind(projectId).first<{ n: number }>();
+  if ((row?.n ?? 0) > RETENTION.recent + RETENTION.days + RETENTION.slack) await pruneProject(env, projectId);
+}
+
+const room = (env: Bindings, projectId: string) => env.ROOMS.get(env.ROOMS.idFromName(projectId));
+
+async function tellRoom(env: Bindings, projectId: string, path: string, body?: unknown) {
+  try {
+    await room(env, projectId).fetch(`https://room${path}`, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) });
+  } catch {}
+}
+
+function later(c: Ctx, work: Promise<unknown>) {
+  const p = work.catch(() => {});
+  try {
+    c.executionCtx.waitUntil(p);
+    return Promise.resolve();
+  } catch {
+    return p;
+  }
+}
+
 export const projects = new Hono<AppEnv>();
 
 projects.use('*', requireUser);
@@ -231,6 +302,19 @@ projects.get('/:id/blobs/:hash', async (c) => {
   return new Response(obj.body, { headers });
 });
 
+projects.get('/:id/live', async (c) => {
+  if (c.req.header('upgrade')?.toLowerCase() !== 'websocket') return c.json({ error: 'expected_websocket' }, 426);
+  const a = await access(c, 'viewer');
+  if (a instanceof Response) return a;
+  const user = c.get('user');
+  const peer = { id: user.id, name: user.name, avatarUrl: user.avatarUrl, device: (c.req.query('device') ?? '').slice(0, 80), file: null, since: 0 };
+  const res = await room(c.env, a.project.id).fetch('https://room/connect', {
+    headers: { upgrade: 'websocket', 'x-room-peer': JSON.stringify(peer) },
+  });
+  if (!res.webSocket) return res;
+  return new Response(null, { status: 101, webSocket: res.webSocket });
+});
+
 projects.get('/:id/head', async (c) => {
   const a = await access(c, 'viewer');
   if (a instanceof Response) return a;
@@ -302,6 +386,8 @@ projects.post('/:id/versions', async (c) => {
     const fresh = await c.env.DB.prepare('SELECT head FROM projects WHERE id = ?').bind(a.project.id).first<{ head: string | null }>();
     return c.json({ error: 'conflict', head: fresh?.head ?? null }, 409);
   }
+  await later(c, tellRoom(c.env, a.project.id, '/notify', { type: 'head', head: id, author: { id: user.id, name: user.name } }));
+  await later(c, maybePrune(c.env, a.project.id));
   return c.json(await readVersion(c.env, a.project.id, id, false), 201);
 });
 
@@ -336,6 +422,7 @@ projects.delete('/:id/members/:uid', async (c) => {
   if (a instanceof Response) return a;
   if (uid === a.project.owner_id) return c.json({ error: 'owner_cannot_leave' }, 400);
   await c.env.DB.prepare('DELETE FROM project_members WHERE project_id = ? AND user_id = ?').bind(a.project.id, uid).run();
+  await later(c, tellRoom(c.env, a.project.id, `/kick?user=${encodeURIComponent(uid)}`));
   return c.body(null, 204);
 });
 

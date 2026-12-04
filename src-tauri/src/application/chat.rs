@@ -8,7 +8,7 @@ use super::guide;
 use super::history::{Checkpoint, HistoryService};
 use super::registry::{Compilers, Hosts, Llms};
 use super::skills::SkillService;
-use crate::domain::catalog::LlmInfo;
+use crate::domain::catalog::{LlmInfo, RuntimeChoices, TurnOptions};
 use crate::domain::chat::{
     is_plain_call, permission_key, ChatEvent, FileRef, LogEntry, UsageRecord,
 };
@@ -60,6 +60,7 @@ pub struct SendTurn {
     pub prompt: String,
     pub files: Vec<FileRef>,
     pub display: Value,
+    pub options: TurnOptions,
 }
 
 impl ChatService {
@@ -82,6 +83,10 @@ impl ChatService {
             clock_label,
             shared: Default::default(),
         }
+    }
+
+    pub fn choices(&self, llm: &str) -> AppResult<RuntimeChoices> {
+        Ok(self.llms.get(llm)?.choices())
     }
 
     pub fn detect(&self) -> Vec<LlmInfo> {
@@ -107,6 +112,7 @@ impl ChatService {
             prompt,
             files,
             display,
+            options,
         } = req;
         if self.shared.turns.lock().unwrap().contains_key(&conv) {
             return Err(tr!(
@@ -232,6 +238,7 @@ impl ChatService {
             extra_dirs: workspace.extra_dirs(),
             system_note: brief,
             env: workspace.env(),
+            options: options.clean(),
         };
 
         self.shared
