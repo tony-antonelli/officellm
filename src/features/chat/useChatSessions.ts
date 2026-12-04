@@ -3,7 +3,7 @@ import { chatApi, projectsApi } from '../../shared/api/client';
 import { getT } from '../../shared/i18n';
 import { useSettings } from '../../shared/settings';
 import { onChatEvent } from '../../shared/api/events';
-import type { ChatEvent, FileRef, LogEntry } from '../../shared/types';
+import type { ChatEvent, FileRef, LogEntry, TurnOptions } from '../../shared/types';
 import { displayAssets, type Display } from './attachments';
 import { drawEvent, editsProjectSource } from './threadEvents';
 import { Thread, setProjectRoot } from './thread.js';
@@ -122,12 +122,12 @@ export function useChatSessions(opts: {
     if (fresh) fresh.input.value = typed;
   }, [lang, mount]);
 
-  const send = async (conv: string, prompt: string, display: Display, files: FileRef[]) => {
+  const send = async (conv: string, prompt: string, display: Display, files: FileRef[], options?: TurnOptions) => {
     const s = storeFor(conv);
     const d = displayAssets(display);
     s.thread.user(d.text, d.attachments, d.images);
     s.thread.setBusy(true);
-    try { await chatApi.send({ path, conv, prompt, files, display }); }
+    try { await chatApi.send({ path, conv, prompt, files, display, options }); }
     catch (e) { s.thread.error(String(e)); s.thread.setBusy(false); }
   };
 
