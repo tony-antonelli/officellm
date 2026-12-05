@@ -10,3 +10,4 @@ src-tauri/binaries
 resources/plugins/*/bin/
 resources/plugins/*/platforms/
 cloudflare/backend/.cache/
+.env.local
