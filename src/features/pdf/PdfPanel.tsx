@@ -2,19 +2,23 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 're
 import { save } from '@tauri-apps/plugin-dialog';
 import { buildApi, filesApi } from '../../shared/api/client';
 import { useT } from '../../shared/i18n';
-import type { BuildState } from '../../shared/types';
+import type { BuildState, Comment } from '../../shared/types';
 import { PdfPane } from './pdfpane.js';
+import MarginComments, { type MarginDraft, type MarginLayout } from '../collab/MarginComments';
 import { IChevron, IClose, IExport, IMinus, IPlus, IRefresh, IRegion, ISearch } from '../../shared/ui/Icons';
 import { useTabActive, useTabActiveRef } from '../../shared/ui/TabContext';
 
 const SLEEP_MS = 2 * 60_000;
+
+export type PdfComment = { file: string | null; line: number; quote: string; page: number; y: number };
 
 export type PdfHandle = { pane: () => PdfPane | null };
 
 export default forwardRef<PdfHandle, {
   path: string; name: string; build: BuildState | null; onAttach: (a: any, update?: boolean) => void;
   onSource: (s: { file: string; line: number }) => void;
-}>(function PdfPanel({ path, name, build, onAttach, onSource }, ref) {
+  canComment?: boolean; fallbackFile?: string | null; notes?: Comment[]; onChanged?: () => void;
+}>(function PdfPanel({ path, name, build, onAttach, onSource, canComment, fallbackFile, notes, onChanged }, ref) {
   const t = useT();
   const host = useRef<HTMLDivElement>(null);
   const pane = useRef<PdfPane | null>(null);
@@ -32,6 +36,29 @@ export default forwardRef<PdfHandle, {
   attachRef.current = onAttach;
   const sourceRef = useRef(onSource);
   sourceRef.current = onSource;
+  const [draft, setDraft] = useState<MarginDraft | null>(null);
+  const [layout, setLayout] = useState<MarginLayout | null>(null);
+  const [margin, setMargin] = useState<HTMLElement | null>(null);
+  const notesRef = useRef<Comment[]>([]);
+  notesRef.current = notes ?? [];
+  const draftRef = useRef<MarginDraft | null>(null);
+  draftRef.current = draft;
+  const fallbackRef = useRef(fallbackFile);
+  fallbackRef.current = fallbackFile;
+  const relayout = () => {
+    const p = pane.current;
+    if (!p) return;
+    const d = draftRef.current;
+    const items = [...notesRef.current.map((c) => ({ id: c.id, quote: c.quote })), ...(d ? [{ id: 'draft', page: d.page, y: d.y }] : [])];
+    const apply = (merge: boolean) => (l: unknown) => {
+      if (pane.current !== p || !l) return;
+      const next = l as MarginLayout;
+      setLayout((prev) => (merge && prev ? { ...next, tops: { ...prev.tops, ...next.tops } } : next));
+    };
+    void p.anchors(items, true).then(apply(true)).then(() => p.anchors(items, false)).then(apply(false));
+  };
+  const relayoutRef = useRef(relayout);
+  relayoutRef.current = relayout;
   const openFindRef = useRef(() => {});
 
   useImperativeHandle(ref, () => ({ pane: () => pane.current }), []);
@@ -43,12 +70,20 @@ export default forwardRef<PdfHandle, {
       onScale: setScale,
       onFind: setFound,
       onPage: setPage,
+      onLayout: () => relayoutRef.current(),
+      onComment: (c: PdfComment) => {
+        const file = c.file ?? fallbackRef.current;
+        if (!file) return;
+        const quote = c.file ? c.quote : `${t.pdf.pageRef(String(c.page))} · ${c.quote}`;
+        setDraft({ file, line: c.line || 1, quote, page: c.page, y: c.y });
+      },
       onSource: (s: { file: string; line: number } | null) => {
         if (s) sourceRef.current(s);
         else { setNote(t.editor.notFound); setTimeout(() => setNote(''), 3000); }
       },
     });
     pane.current = p;
+    setMargin(p.margin);
     return () => { p.destroy(); pane.current = null; };
   }, [path]);
 
@@ -60,6 +95,7 @@ export default forwardRef<PdfHandle, {
   }, [build?.status, build?.version]);
 
   useEffect(() => { pane.current?.setRegionMode(region); }, [region]);
+  useEffect(() => { if (pane.current) pane.current.canComment = !!canComment; if (!canComment) setDraft(null); }, [canComment]);
   useEffect(() => {
     if (!finding) return;
     if (!query.trim()) { setFound({ current: 0, total: 0, state: null }); void pane.current?.clearFind(); return; }
@@ -143,6 +179,11 @@ export default forwardRef<PdfHandle, {
         </div>
       )}
       <div className="pdf-panel" ref={host} />
+      {margin && canComment !== undefined && (
+        <MarginComments host={margin} path={path} notes={notes ?? []} draft={draft} layout={layout}
+          onLayout={relayout} onOpen={(f, l) => onSource({ file: f, line: l })}
+          onCancel={() => setDraft(null)} onChanged={() => onChanged?.()} />
+      )}
     </section>
   );
 });

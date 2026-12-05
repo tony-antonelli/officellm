@@ -10,7 +10,7 @@ Ví dụ đầy đủ: [`docs/plugins/hello`](plugins/hello).
 | Cấp | Thư mục | Ghi chú |
 |---|---|---|
 | Dùng chung | `<app data>/plugins/<tên>` | Có trong mọi dự án trên máy; người dùng tự cài nên được tin cậy ngay. |
-| Dự án | `<dự án>/.claude/plugins/<tên>` | Đi kèm dự án khi chia sẻ. Thư mục `bin/` của plugin không được sync. |
+| Dự án | `<dự án>/.claude/plugins/<tên>` | Đi kèm dự án khi chia sẻ. Chỉ phần dùng chung được sync; `bin/` và `platforms/` là của từng máy. |
 
 Trạng thái bật/tắt và tin cậy được lưu theo từng máy trong cơ sở dữ liệu của app, không nằm trong dự án.
 
@@ -87,8 +87,9 @@ Mỗi menu thành một nút trên thanh trên cùng, cạnh tài khoản. Mục
 
 Nền tảng có dạng `<os>-<arch>`: `darwin-aarch64`, `darwin-x86_64`, `windows-x86_64`, `linux-x86_64`; `any` dùng khi
 không có khóa riêng. Binary thiếu trên máy hiện tại hoặc chương trình trong `requires` không có trong PATH được liệt
-kê ở trang Plugin, và lệnh `exec` sẽ không chạy. Plugin cài từ Kho có nút **Tải lại cho máy này** để lấy bản đúng nền
-tảng (ví dụ khi plugin dự án đến từ máy khác qua sync, vì `bin/` không được sync).
+kê ở trang Plugin, và lệnh `exec` sẽ không chạy. Plugin dự án nhận qua sync không có `bin/`: khi bấm **Tin cậy**, app tự tải
+riêng thư mục `bin/` đúng nền tảng của máy này từ Kho, không đụng tới phần dùng chung. Nếu lúc đó không tải được,
+nút **Tải lại cho máy này** sẽ thử lại.
 
 ### Panel
 
@@ -107,6 +108,12 @@ allow-forms`), tải từ thư mục plugin qua giao thức tệp của app, kh�
 | panel → app | `{type: "prompt", id, text}` | Gửi prompt vào chat của dự án |
 | panel → app | `{type: "close"}` | Đóng panel |
 | app → panel | `{type: "result", id, ok, result?, error?}` | Trả lời `run` và `prompt` |
+
+## Chia theo hệ điều hành
+
+Thư mục nguồn có thể có `platforms/<os-arch>/` (ví dụ `platforms/windows-x86_64/bin/jre`). Khi cài từ thư mục hay tệp
+zip, app chỉ trộn thư mục của nền tảng máy này vào plugin rồi bỏ cả `platforms/`; Kho cũng đóng gói riêng từng nền
+tảng. Vì vậy dự án không bao giờ chứa binary của hệ điều hành khác, và Kho chỉ hiện plugin có bản cho máy đang dùng.
 
 ## Cài khi đang viết plugin
 

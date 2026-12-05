@@ -1648,3 +1648,5 @@ body:has(.activity-dock) .plugin-toast { bottom: 86px; }
 .sel-comment { display: inline-flex; align-items: center; gap: 5px; border: 0; background: transparent; padding: 5px 10px; border-radius: 7px; font-size: 12px; font-weight: 550; color: var(--text); cursor: pointer; white-space: nowrap; }
 .sel-comment:hover { background: var(--accent-soft); color: var(--accent); }
 .cm-quote { margin: 5px 0 0 26px; padding: 3px 0 3px 8px; border-left: 2px solid var(--line-2); font-size: 11.5px; color: var(--muted); font-style: italic; white-space: pre-wrap; word-break: break-word; max-height: 4.6em; overflow: hidden; }
+.skill-card .skill-meta { white-space: normal; min-width: 0; overflow-wrap: anywhere; }
+.skill-rows + .plugin-tools { justify-content: flex-start; }

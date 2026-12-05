@@ -17,6 +17,21 @@ const put = (url, body, headers) => new Promise((ok, fail) => {
   req.end(body);
 });
 
+const retry = async (send, label, tries = 4) => {
+  for (let i = 1; ; i++) {
+    const started = Date.now();
+    try {
+      const res = await send();
+      if (res.status < 500 || i >= tries) return res;
+      console.log(`  ${label}: ${res.status}, retrying (${i}/${tries})`);
+    } catch (e) {
+      if (i >= tries) throw e;
+      console.log(`  ${label}: ${e.code ?? e.message} after ${Math.round((Date.now() - started) / 1000)}s, retrying (${i}/${tries})`);
+    }
+    await new Promise((r) => setTimeout(r, 5000 * i));
+  }
+};
+
 const here = dirname(fileURLToPath(import.meta.url));
 const config = JSON.parse(readFileSync(join(here, 'market-plugins.json'), 'utf8'));
 const source = resolve(here, config.source);
@@ -24,6 +39,7 @@ const api = (process.env.MARKET_API ?? process.argv[2] ?? '').replace(/\/$/, '')
 const token = process.env.ADMIN_TOKEN ?? '';
 const dryRun = process.argv.includes('--dry-run');
 const only = process.argv.filter((a) => a.startsWith('--only=')).map((a) => a.slice(7));
+const platforms = process.argv.filter((a) => a.startsWith('--platform=')).map((a) => a.slice(11));
 
 if (!dryRun && (!api || !token)) {
   console.error('usage: MARKET_API=<url> ADMIN_TOKEN=<token> node scripts/publish-plugins.mjs [--dry-run] [--only=<id>]');
@@ -72,6 +88,7 @@ for (const [id, info] of Object.entries(config.plugins)) {
     : [{ platform: 'any', ...pack([dir], id) }];
 
   for (const b of builds) {
+    if (platforms.length && !platforms.includes(b.platform)) continue;
     const meta = {
       title: info.title ?? manifest.title ?? id,
       summary: info.summary ?? manifest.description ?? '',
@@ -84,11 +101,11 @@ for (const [id, info] of Object.entries(config.plugins)) {
     };
     console.log(`${id} ${version} ${b.platform} ${b.files} files ${(b.bytes.length / 1024).toFixed(0)} KiB (${common.length} shared)`);
     if (dryRun) continue;
-    const res = await put(`${api}/admin/market/plugins/${id}?platform=${encodeURIComponent(b.platform)}`, b.bytes, {
+    const res = await retry(() => put(`${api}/admin/market/plugins/${id}?platform=${encodeURIComponent(b.platform)}`, b.bytes, {
       authorization: `Bearer ${token}`,
       'content-type': 'application/zip',
       'x-plugin-meta': encodeURIComponent(JSON.stringify(meta)),
-    });
+    }), b.platform);
     if (res.status >= 300) throw new Error(`${id} ${b.platform}: ${res.status} ${res.body}`);
     console.log(`  uploaded ${b.platform}`);
   }

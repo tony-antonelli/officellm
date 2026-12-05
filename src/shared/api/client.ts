@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import type {
-  Account, AccountState, Agent, AgentDraft, DocType, AgentSession, AuthProvider, BuildState, BlameRange, ChangedFile, CloudProject, CloudVersionInfo, Comment, Page, TimelineEntry, Conversation, FileDiff, FileRef, FileStat, InstalledPlugin, InstalledSkill, Invite, InviteInfo, MarketPlugin, PluginContributions, PluginOutcome, PluginScope, Llm, LogEntry, Manifest, MarketSkill, Members, Peer, ProjectCommand, Recent, RuntimeChoices, SetupItem, SharePreview, SkillScope, SourceFile, SyncRole, SyncStatus, Template, TurnOptions, PackageOpened, UiInfo, UiOutcome, VersionSummary, EventPage,
+  Account, AccountState, AppRelease, AppUpdateInfo, Agent, AgentDraft, DocType, AgentSession, AuthProvider, BuildState, BlameRange, ChangedFile, CloudProject, CloudVersionInfo, Comment, Page, TimelineEntry, Conversation, FileDiff, FileRef, FileStat, InstalledPlugin, InstalledSkill, Invite, InviteInfo, MarketPlugin, PluginContributions, PluginOutcome, PluginScope, Llm, LogEntry, Manifest, MarketSkill, Members, Peer, ProjectCommand, Recent, RuntimeChoices, SetupItem, SharePreview, SkillScope, SourceFile, SyncRole, SyncStatus, Template, TurnOptions, PackageOpened, UiInfo, UiOutcome, VersionSummary, EventPage,
 } from '../types';
 
 export const projectsApi = {
@@ -140,6 +140,12 @@ export const uiApi = {
   info: () => invoke<UiInfo>('ui_info'),
   check: () => invoke<UiOutcome>('ui_check'),
   apply: () => invoke<boolean>('ui_apply'),
+};
+
+export const appUpdateApi = {
+  info: () => invoke<AppUpdateInfo>('app_update_info'),
+  check: () => invoke<AppRelease | null>('app_update_check'),
+  install: () => invoke<void>('app_update_install'),
 };
 
 export const packagesApi = {

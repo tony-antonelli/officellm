@@ -389,6 +389,8 @@ export const vi = {
     exported: (name: string) => `Đã xuất ${name}`,
     region: 'Khoanh vùng',
     regionTip: 'Khoanh một vùng để gửi vào chat (R)',
+    comment: '💬 Bình luận',
+    pageRef: (p: string) => `Trang ${p}`,
     zoomOut: 'Thu nhỏ',
     fitWidth: 'Vừa chiều rộng',
     zoomIn: 'Phóng to',
@@ -731,6 +733,13 @@ export const vi = {
     staged: 'Đã tải bản mới, bấm Tải lại để dùng',
     off: 'Tự cập nhật đang tắt trong bản dev',
     failed: 'Không kiểm tra được. Hãy thử lại sau.',
+    app: 'Ứng dụng',
+    appReady: (v: string) => `Đã có OfficeLLM ${v}`,
+    appNotes: 'Cập nhật cả phần lõi, cài xong ứng dụng sẽ tự mở lại.',
+    appInstall: 'Cập nhật và mở lại',
+    appInstalling: (pct: number | null) => (pct === null ? 'Đang tải bản cập nhật…' : `Đang tải bản cập nhật… ${pct}%`),
+    appFailed: 'Không cài được bản cập nhật. Hãy thử lại sau.',
+    appAvailable: (v: string) => `Có bản ${v}`,
   },
   skills: {
     forTypes: 'Dành cho',
@@ -816,7 +825,11 @@ export const vi = {
     addGlobal: 'Thêm cho mọi dự án',
     update: 'Cập nhật',
     installing: 'Đang cài…',
-    platforms: (p: string[]) => (p.includes('any') ? 'Mọi máy' : p.join(', ')),
+    platforms: (p: string[]) => {
+      if (p.includes('any')) return 'Mọi máy';
+      const names = [...new Set(p.map((x) => (x.startsWith('darwin') ? 'macOS' : x.startsWith('windows') ? 'Windows' : x.startsWith('linux') ? 'Linux' : x)))];
+      return names.join(' · ');
+    },
     by: (a: string) => `bởi ${a}`,
     pending: (n: number) => `${n} plugin chờ tin cậy`,
     pendingTip: 'Plugin trong dự án này do người khác thêm hoặc vừa đổi nội dung. Bấm để xem và tin cậy.',

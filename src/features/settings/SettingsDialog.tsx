@@ -4,8 +4,8 @@ import { signOut, useAccount } from '../../shared/account';
 import { LlmIcon } from '../../shared/ui/LlmIcon';
 import { useT, type Dict } from '../../shared/i18n';
 import { updateSettings, useSettings, type Lang, type Theme } from '../../shared/settings';
-import type { Llm, UiInfo } from '../../shared/types';
-import { uiApi } from '../../shared/api/client';
+import type { AppUpdateInfo, Llm, UiInfo } from '../../shared/types';
+import { appUpdateApi, uiApi } from '../../shared/api/client';
 import {
   ICheck, IClose, ICpu, IDatabase, IFolder, IGlobe, IInfo, IKey, ILaptop, IMail, ISearch, IServer, ISignOut, ISkill, IPlug,
   IMoon, IRefresh, ISpark, ISun, ITerminal, IUser,
@@ -238,8 +238,22 @@ function AboutPage() {
   const [info, setInfo] = useState<UiInfo | null>(null);
   const [status, setStatus] = useState('');
   const [checking, setChecking] = useState(false);
+  const [app, setApp] = useState<AppUpdateInfo | null>(null);
+  const [appStatus, setAppStatus] = useState('');
+  const [appBusy, setAppBusy] = useState<'check' | 'install' | ''>('');
   const load = () => uiApi.info().then(setInfo).catch(() => setInfo(null));
-  useEffect(() => { getVersion().then(setVersion).catch(() => setVersion('')); void load(); }, []);
+  const loadApp = () => appUpdateApi.info().then(setApp).catch(() => setApp(null));
+  useEffect(() => { getVersion().then(setVersion).catch(() => setVersion('')); void load(); void loadApp(); }, []);
+  const checkApp = async () => {
+    setAppBusy('check'); setAppStatus('');
+    try { const r = await appUpdateApi.check(); setAppStatus(r ? u.appAvailable(r.version) : u.upToDate); } catch { setAppStatus(u.failed); }
+    setAppBusy('');
+    void loadApp();
+  };
+  const installApp = async () => {
+    setAppBusy('install'); setAppStatus(u.appInstalling(null));
+    try { await appUpdateApi.install(); } catch { setAppStatus(u.appFailed); setAppBusy(''); }
+  };
   const check = async () => {
     setChecking(true); setStatus('');
     try {
@@ -255,7 +269,16 @@ function AboutPage() {
     <Section>
       <Card>
         <Row icon={<ISpark size={16} />} label="OfficeLLM" hint={t.settings.aboutText} />
-        <Row icon={<IInfo size={16} />} label={t.settings.version}><span className="st-value mono">{version ? `v${version}` : '—'}</span></Row>
+        <Row icon={<IInfo size={16} />} label={u.app} hint={appStatus || (app?.available ? u.appAvailable(app.available.version) : app && !app.enabled ? u.off : undefined)}>
+          <span className="st-value mono">{version ? `v${version}` : '—'}</span>
+          {app?.available ? (
+            <button className="btn primary sm" disabled={!!appBusy} onClick={() => void installApp()}>{u.appInstall}</button>
+          ) : (
+            <button className="btn ghost sm" disabled={!!appBusy || !app?.enabled} title={app && !app.enabled ? u.off : undefined} onClick={() => void checkApp()}>
+              {appBusy === 'check' ? u.checking : u.check}
+            </button>
+          )}
+        </Row>
         <Row icon={<IRefresh size={16} />} label={u.ui} hint={status || (staged ? u.nextLaunch(staged.version || u.builtin) : info ? `${u.channel}: ${info.channel}` : undefined)}>
           <span className="st-value mono">{ui}{info?.pending ? ` · ${u.pending}` : ''}</span>
           <button className="btn ghost sm" disabled={checking || !info?.enabled} title={info && !info.enabled ? u.off : undefined} onClick={() => void check()}>

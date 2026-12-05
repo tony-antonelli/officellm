@@ -3,7 +3,7 @@ import { save } from '@tauri-apps/plugin-dialog';
 import { buildApi, filesApi } from '../../shared/api/client';
 import { newLocalId } from '../../shared/format';
 import { useT } from '../../shared/i18n';
-import type { BuildState, Manifest } from '../../shared/types';
+import type { BuildState, Comment, Manifest } from '../../shared/types';
 import { ICode, ICopy, IExport, IPlay, IPlus, IPointer, IRefresh, IRegion, ITrash } from '../../shared/ui/Icons';
 import { useTabActive, useTabActiveRef } from '../../shared/ui/TabContext';
 import type { SlideAttachment } from '../chat/attachments';
@@ -12,6 +12,7 @@ import {
   type DeckData,
 } from './deck';
 import Presenter from './Presenter';
+import MarginComments, { type MarginDraft, type MarginLayout } from '../collab/MarginComments';
 import SlideFrame from './SlideFrame';
 
 type Tool = 'none' | 'select' | 'region';
@@ -53,9 +54,15 @@ function regionElements(doc: Document, box: Box): Element[] {
   return hits.filter((el) => !hits.some((o) => o !== el && o.contains(el))).slice(0, 10);
 }
 
-export default function SlidesPanel({ path, m, build, onAttach, onSource }: {
+export type SlideComment = { file: string; line: number; quote: string };
+
+const norm = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const MARGIN = 300;
+
+export default function SlidesPanel({ path, m, build, onAttach, onSource, canComment, notes, onChanged }: {
   path: string; m: Manifest; build: BuildState | null;
   onAttach: (a: SlideAttachment) => void; onSource: (file: string, line?: number) => void;
+  canComment?: boolean; notes?: Comment[]; onChanged?: () => void;
 }) {
   const t = useT();
   const s = t.slides;
@@ -70,6 +77,11 @@ export default function SlidesPanel({ path, m, build, onAttach, onSource }: {
   const [presenting, setPresenting] = useState(false);
   const [playKey, setPlayKey] = useState(0);
   const [note, setNote] = useState('');
+  const [picked, setPicked] = useState<(SlideComment & { box: Box }) | null>(null);
+  const [draft, setDraft] = useState<MarginDraft | null>(null);
+  const [layout, setLayout] = useState<MarginLayout | null>(null);
+  const [margin, setMargin] = useState<HTMLDivElement | null>(null);
+  const [docTick, setDocTick] = useState(0);
   const [dragFrom, setDragFrom] = useState<number | null>(null);
   const [dropAt, setDropAt] = useState<number | null>(null);
   const [stageW, setStageW] = useState(640);
@@ -98,13 +110,13 @@ export default function SlidesPanel({ path, m, build, onAttach, onSource }: {
   const slides = data.slides;
   const slide = slides[current];
   useEffect(() => { currentFile.current = slide?.file || null; }, [slide?.file]);
-  useEffect(() => { setPlayKey((k) => k + 1); }, [current]);
+  useEffect(() => { setPlayKey((k) => k + 1); setPicked(null); setDraft(null); }, [current]);
 
   useLayoutEffect(() => {
     const el = stageRef.current;
     if (!el) return;
     const fit = () => {
-      const w = el.clientWidth - 48;
+      const w = el.clientWidth - 48 - (canComment ? MARGIN : 0);
       const h = el.clientHeight - 48;
       setStageW(Math.max(160, Math.floor(Math.min(w, h * (SLIDE_W / SLIDE_H)))));
     };
@@ -112,9 +124,24 @@ export default function SlidesPanel({ path, m, build, onAttach, onSource }: {
     const ro = new ResizeObserver(fit);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [loaded, visible]);
+  }, [loaded, visible, canComment]);
 
   const scale = stageW / SLIDE_W;
+
+  const slideNotes = useMemo(() => (notes ?? []).filter((c) => c.path === slide?.file), [notes, slide?.file]);
+  const relayout = () => {
+    const d = docRef.current;
+    const tops: Record<string, number | null> = {};
+    const els = d ? [...(d.querySelector('.slide')?.querySelectorAll('*') ?? [])].filter((el) => !el.closest('.notes')) : [];
+    for (const c of slideNotes) {
+      const key = norm(c.quote || '').split(' ').filter(Boolean).slice(0, 6).join(' ');
+      const hit = key ? els.find((el) => !el.children.length && norm(el.textContent || '').includes(key)) ?? els.find((el) => norm(el.textContent || '').includes(key) && ![...el.children].some((k) => norm(k.textContent || '').includes(key))) : null;
+      tops[c.id] = hit ? hit.getBoundingClientRect().top * scale : 0;
+    }
+    if (draft) tops.draft = draft.y * scale;
+    setLayout({ tops, left: 0, room: MARGIN - 24 });
+  };
+  useEffect(() => { relayout(); }, [slideNotes, draft, stageW, docTick]);
 
   const local = (e: { clientX: number; clientY: number }) => {
     const r = boxRef.current!.getBoundingClientRect();
@@ -126,6 +153,8 @@ export default function SlidesPanel({ path, m, build, onAttach, onSource }: {
     const text = slide.html;
     const first = els[0];
     const html = els.map((el) => cleanHtml(el, els.length > 1 ? 600 : 1500)).join('\n');
+    const quote = els.map(textOf).filter(Boolean).join(' ').replace(/\s+/g, ' ').trim().slice(0, 300);
+    setPicked({ file: slide.file, line: lineOf(text, first) ?? 1, quote: quote || `${t.pdf.pageRef(String(current + 1))}`, box });
     onAttach({
       id: newLocalId(), type: 'slide', mode, slide: current + 1, file: slide.file, title: slide.title,
       selector: mode === 'element' ? selectorOf(first) : els.map(selectorOf).join(' ; '),
@@ -297,15 +326,26 @@ export default function SlidesPanel({ path, m, build, onAttach, onSource }: {
               : !slide ? <div className="sl-empty muted">{data.deck ? s.empty : s.noDeck(main)}</div>
               : slide.missing ? <div className="sl-empty muted">{s.missingFile(slide.file)}</div>
               : (
-                <div className={`sl-stage-box tool-${tool}`} ref={boxRef} style={{ width: stageW }}>
-                  <SlideFrame slide={slide} theme={data.theme} dir={path} width={stageW} mode="stage" playKey={playKey} onDoc={(d) => { docRef.current = d; }} />
+                <div className={`sl-stage-box tool-${tool}`} ref={boxRef} style={{ width: stageW, marginRight: canComment ? MARGIN : 0 }}>
+                  <SlideFrame slide={slide} theme={data.theme} dir={path} width={stageW} mode="stage" playKey={playKey} onDoc={(d) => { docRef.current = d; setDocTick((n) => n + 1); }} />
                   <div className="sl-overlay" onMouseMove={onMove} onMouseDown={onDown} onMouseUp={onUp} onMouseLeave={() => { setHover(null); }}
                     onDoubleClick={() => tool === 'none' && setPlayKey((k) => k + 1)}>
+                    {picked && canComment && !drag && (
+                      <button className="sl-note-add" style={{ left: Math.max(0, (picked.box.x + picked.box.w) * scale - 110), top: Math.min((picked.box.y + picked.box.h) * scale + 6, stageW * (SLIDE_H / SLIDE_W) - 30) }}
+                        onMouseDown={(e) => e.stopPropagation()} onMouseUp={(e) => e.stopPropagation()}
+                        onClick={(e) => { e.stopPropagation(); setPicked(null); setDraft({ file: picked.file, line: picked.line, quote: picked.quote, page: current + 1, y: picked.box.y }); }}>{t.pdf.comment}</button>
+                    )}
                     {overlayBox && (
                       <div className={`sl-mark ${drag ? 'region' : ''}`}
                         style={{ left: overlayBox.x * scale, top: overlayBox.y * scale, width: overlayBox.w * scale, height: overlayBox.h * scale }} />
                     )}
                   </div>
+                  {canComment && <div className="sl-margin" ref={setMargin} style={{ left: stageW + 16 }} />}
+                  {canComment && margin && (
+                    <MarginComments host={margin} path={path} notes={slideNotes} draft={draft} layout={layout}
+                      onLayout={relayout} onOpen={(f, l) => onSource(f, l)}
+                      onCancel={() => setDraft(null)} onChanged={() => onChanged?.()} />
+                  )}
                 </div>
               )}
           </div>

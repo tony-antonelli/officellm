@@ -8,7 +8,7 @@ import { tint, useFaces } from '../../shared/people';
 import type { Comment, SyncRole } from '../../shared/types';
 import { ICheck, ITrash } from '../../shared/ui/Icons';
 
-function CommentRow({ c, mine, canDelete, faces, busy, onOpen, onChange, onDelete }: {
+export function CommentRow({ c, mine, canDelete, faces, busy, onOpen, onChange, onDelete }: {
   c: Comment; mine: boolean; canDelete: boolean; busy: boolean;
   faces: Record<string, { name: string; avatarUrl: string | null }>;
   onOpen: () => void; onChange: (patch: { body?: string; resolved?: boolean }) => void; onDelete: () => void;

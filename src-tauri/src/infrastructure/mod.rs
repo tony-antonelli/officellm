@@ -1,4 +1,5 @@
 pub mod app_ui;
+pub mod app_updater;
 pub mod catalog;
 pub mod cloud_api;
 pub mod code_map;

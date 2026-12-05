@@ -1,5 +1,8 @@
 {
   "bundle": {
-    "externalBin": ["binaries/tectonic"]
+    "externalBin": [
+      "binaries/tectonic"
+    ],
+    "createUpdaterArtifacts": true
   }
 }

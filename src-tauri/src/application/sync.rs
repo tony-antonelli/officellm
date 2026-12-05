@@ -11,11 +11,11 @@ use crate::domain::blame::{blame, file_change, BlameRange, Stamp, TimelineEntry}
 use crate::domain::history::{as_text, compare, file_diff, ChangedFile, FileDiff, FileMap, Origin};
 use crate::domain::project::{EntryKind, Manifest, Resource, Truth};
 use crate::domain::sync::{
-    has_markers, merge_meta, merge_with, plan_path, summarize_incoming, CloudProject, CloudVersion,
-    CloudVersionInfo, Comment, EventPage, EventQuery, ExternalItem, ExternalSource, FetchProgress,
-    FetchStage, Invite, InviteInfo, Members, Overlap, Page, PathPlan, Peer, Presence, Role,
-    SharePreview, SyncMeta, SyncPhase, SyncState, SyncStatus, Transfer, TransferKind, LOCAL_ONLY,
-    RESOURCE_LIMIT, SHARED_DIR, SHARE_LIMIT,
+    has_markers, merge_meta, merge_with, plan_path, shield_from_legacy, summarize_incoming,
+    CloudProject, CloudVersion, CloudVersionInfo, Comment, EventPage, EventQuery, ExternalItem,
+    ExternalSource, FetchProgress, FetchStage, Invite, InviteInfo, Members, Overlap, Page,
+    PathPlan, Peer, Presence, Role, SharePreview, SyncMeta, SyncPhase, SyncState, SyncStatus,
+    Transfer, TransferKind, LOCAL_ONLY, RESOURCE_LIMIT, SHARED_DIR, SHARE_LIMIT, SYNC_FORMAT,
 };
 use crate::error::{AppError, AppResult};
 use crate::ports::{
@@ -42,7 +42,9 @@ pub(super) fn relevant(root: &Path, p: &Path) -> bool {
         Some(first) if LOCAL_ONLY.contains(&first.as_ref()) && parts.next().is_none() => false,
         Some(first) if first == ".claude" => {
             let rest: Vec<_> = parts.collect();
-            !(rest.len() >= 3 && rest[0] == "plugins" && rest[2] == "bin")
+            !(rest.len() >= 3
+                && rest[0] == "plugins"
+                && crate::domain::plugin::per_machine(&rest[2]))
         }
         Some(first) => {
             !first.ends_with(".tmp")
@@ -238,6 +240,7 @@ pub fn meta_of(dir: &Path, m: &Manifest) -> SyncMeta {
             })
             .collect(),
         incoming: vec![],
+        format: SYNC_FORMAT,
     }
 }
 
@@ -1206,7 +1209,13 @@ impl SyncService {
             let remote_id = head.as_ref().map(|v| v.id.clone());
 
             if remote_id == st.base {
-                let dirty = local != st.base_files || st.base_meta.as_ref() != Some(&local_meta);
+                let same_meta = st.base_meta.as_ref().is_some_and(|b| {
+                    SyncMeta {
+                        format: local_meta.format,
+                        ..b.clone()
+                    } == local_meta
+                });
+                let dirty = local != st.base_files || !same_meta;
                 let bytes: u64 = self.files.project_files(dir).iter().map(|(_, n)| n).sum();
                 if dirty && st.role.can_write() && bytes > SHARE_LIMIT {
                     return Err(Fail::App(Self::too_big(bytes)));
@@ -1250,6 +1259,7 @@ impl SyncService {
                 created_at: 0,
             });
             let incoming = std::mem::take(&mut remote.meta.incoming);
+            shield_from_legacy(&mut remote, &st.base_files);
             if local != remote.files {
                 let _ = self.history.checkpoint(
                     dir,

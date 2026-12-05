@@ -10,6 +10,7 @@ import { Minimap } from './minimap.js';
 
 globalThis.pdfjsLib = pdfjsLib;
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
+const squash = (t) => t.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 const viewerMod = import('pdfjs-dist/web/pdf_viewer.mjs');
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -22,11 +23,18 @@ export class PdfPane {
     this.host = host;
     host.innerHTML = `
       <div class="pdf-wrap"><div class="pdf-container"><div class="pdfViewer"></div></div></div>
-      <button class="add-selection" hidden><span></span> <kbd>⌘L</kbd></button>
+      <div class="add-selection" hidden><button class="sel-chat"><span></span> <kbd>⌘L</kbd></button><button class="sel-note"></button></div>
       <div class="pdf-empty" hidden></div>`;
     this.wrap = host.querySelector('.pdf-wrap');
     this.container = host.querySelector('.pdf-container');
     this.addSel = host.querySelector('.add-selection');
+    this.selChat = host.querySelector('.sel-chat');
+    this.selNote = host.querySelector('.sel-note');
+    this.margin = document.createElement('div');
+    this.margin.className = 'pdf-margin';
+    this.container.append(this.margin);
+    this.canComment = false;
+    this.noteTarget = null;
     this.empty = host.querySelector('.pdf-empty');
     this.doc = null;
     this.version = -1;
@@ -61,6 +69,11 @@ export class PdfPane {
       localStorage.setItem(key, e.presetValue || String(e.scale));
     });
     this.bus.on('pagechanging', () => this.pageInfo());
+    const relayout = () => { clearTimeout(this.layoutTimer); this.layoutTimer = setTimeout(() => this.opts.onLayout?.(), 60); };
+    this.bus.on('pagesinit', relayout);
+    this.bus.on('scalechanging', relayout);
+    this.bus.on('pagesloaded', relayout);
+    new ResizeObserver(relayout).observe(this.container);
     this.bindZoom();
     this.bindSelection();
     this.bindRegion();
@@ -323,8 +336,7 @@ export class PdfPane {
         const pane = this.host.getBoundingClientRect();
         this.addSel.style.left = `${Math.max(8, Math.min(s.rect.right - pane.left - 60, pane.width - 190))}px`;
         this.addSel.style.top = `${s.rect.bottom - pane.top + 8}px`;
-        this.addSel.firstElementChild.textContent = getT().thread.addSelection;
-        this.addSel.hidden = false;
+        this.showBubble(true, { text: s.text, page: s.page, clientY: s.rect.top });
       }, 0);
     });
     this.container.addEventListener('dblclick', (e) => {
@@ -334,7 +346,103 @@ export class PdfPane {
       void this.jumpToSource(span);
     });
     this.addSel.addEventListener('mousedown', (e) => e.preventDefault());
-    this.addSel.onclick = () => this.addSelection();
+    this.selChat.onclick = () => this.addSelection();
+    this.selNote.onclick = () => this.noteSelection();
+  }
+
+  showBubble(chat, target) {
+    this.noteTarget = target;
+    this.selChat.hidden = !chat;
+    this.selChat.firstElementChild.textContent = getT().thread.addSelection;
+    this.selNote.textContent = getT().pdf.comment;
+    this.selNote.hidden = !this.canComment;
+    this.addSel.hidden = !chat && this.selNote.hidden;
+  }
+
+  async noteSelection() {
+    const target = this.noteTarget;
+    this.addSel.hidden = true;
+    window.getSelection()?.removeAllRanges();
+    if (!target || !this.canComment) return;
+    const quote = target.text.replace(/\s+/g, ' ').trim().slice(0, 300);
+    let hit = null;
+    if (quote.split(' ').length >= 3) {
+      try { hit = locate(quote, await filesApi.sources(this.project)); } catch {  }
+    }
+    const y = target.page ? this.yIn(target.page, target.clientY) : 0;
+    this.opts.onComment(hit ? { file: hit.file, line: hit.startLine, quote, page: target.page, y } : { file: null, line: 0, quote, page: target.page, y });
+  }
+
+  async pageTexts() {
+    if (this.texts && this.texts.doc === this.doc) return this.texts.pages;
+    if (this.textsJob && this.textsJob.doc === this.doc) return this.textsJob.run;
+    const doc = this.doc;
+    const run = (async () => {
+      const pages = [];
+      for (let i = 1; i <= doc.numPages; i++) {
+        const page = await doc.getPage(i);
+        const vp = page.getViewport({ scale: 1 });
+        const tc = await page.getTextContent();
+        let text = '';
+        const marks = [];
+        for (const it of tc.items) {
+          const w = it.str ? squash(it.str) : '';
+          if (!w) continue;
+          const tx = pdfjsLib.Util.transform(vp.transform, it.transform);
+          marks.push({ at: text.length, y: (tx[5] - Math.hypot(tx[2], tx[3])) / vp.height });
+          text += w;
+        }
+        pages.push({ text, marks });
+      }
+      if (this.doc === doc) this.texts = { doc, pages };
+      return pages;
+    })();
+    this.textsJob = { doc, run };
+    return run;
+  }
+
+  frameOf() {
+    const first = this.viewer?.getPageView(0)?.div;
+    if (!first) return null;
+    const left = first.offsetLeft + first.offsetWidth + 16;
+    return { left, room: this.container.clientWidth - left - 16 };
+  }
+
+  at(n, frac) {
+    const div = this.viewer.getPageView(n - 1)?.div;
+    if (!div) return null;
+    return div.offsetTop + div.clientTop + frac * div.clientHeight;
+  }
+
+  async anchors(list, quick) {
+    if (!this.doc || !this.viewer) return null;
+    const frame = this.frameOf();
+    if (!frame) return null;
+    const tops = {};
+    for (const it of list) if (it.page && it.y != null) tops[it.id] = this.at(it.page, it.y);
+    if (!quick) {
+      const pages = await this.pageTexts().catch(() => []);
+      for (const it of list) {
+        if (it.page) continue;
+        const key = squash(it.quote || '').slice(0, 40);
+        if (key.length < 6) continue;
+        for (let i = 0; i < pages.length; i++) {
+          const c = pages[i].text.indexOf(key);
+          if (c < 0) continue;
+          let k = 0;
+          while (k + 1 < pages[i].marks.length && pages[i].marks[k + 1].at <= c) k++;
+          tops[it.id] = this.at(i + 1, pages[i].marks[k]?.y ?? 0);
+          break;
+        }
+      }
+    }
+    return { tops, ...this.frameOf() };
+  }
+
+  yIn(page, clientY) {
+    const div = this.viewer.getPageView(page - 1)?.div;
+    if (!div || !div.clientHeight) return 0;
+    return (clientY - div.getBoundingClientRect().top - div.clientTop) / div.clientHeight;
   }
 
   async jumpToSource(span) {
@@ -408,7 +516,15 @@ export class PdfPane {
       Object.assign(flash.style, { left: `${sel.x}px`, top: `${sel.y}px`, width: `${sel.w}px`, height: `${sel.h}px` });
       pageEl.append(flash);
       setTimeout(() => flash.remove(), 1300);
-      await this.capture(pageEl, sel);
+      const text = await this.capture(pageEl, sel);
+      if (this.canComment) {
+        const pane = this.host.getBoundingClientRect();
+        const r = pageEl.getBoundingClientRect();
+        this.addSel.style.left = `${Math.max(8, Math.min(r.left - pane.left + sel.x + sel.w - 60, pane.width - 190))}px`;
+        this.addSel.style.top = `${r.top - pane.top + sel.y + sel.h + 8}px`;
+        const page = Number(pageEl.dataset.pageNumber);
+        this.showBubble(false, { text: text || getT().pdf.pageRef(this.pageLabel(page) || String(page)), page, clientY: r.top + sel.y });
+      }
     });
   }
 
@@ -454,5 +570,6 @@ export class PdfPane {
       } catch (e) { console.error(e); }
     }
     this.emitAttach({ type: 'region', page, text, url, path });
+    return text;
   }
 }

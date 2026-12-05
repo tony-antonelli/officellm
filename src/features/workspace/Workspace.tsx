@@ -9,7 +9,7 @@ import { useRetained } from '../../shared/retained';
 import { usePeople, useSync } from '../../shared/sync';
 import ShareMenu from '../sync/SyncButton';
 import { usePackage } from '../packages/usePackage';
-import type { Conversation, FileRef, Llm, Resource, TurnOptions } from '../../shared/types';
+import type { Comment, Conversation, FileRef, Llm, Resource, TurnOptions } from '../../shared/types';
 import { AppFrame, type RailBadge } from '../../shared/ui/Frame';
 import { IChat, IChevron, ICode, IExpand, IFloat, IHistory, IImage, IPlus, ISidebar, IPlug, ISkill, ITruth, IUsers } from '../../shared/ui/Icons';
 import { useOpenSettings } from '../../shared/ui/SettingsContext';
@@ -218,6 +218,11 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
   }, []);
 
   const attachResource = (r: Resource) => { setAttachments((a) => [...a, resourceAttachment(path, r)]); backToChat(); };
+  const [notes, setNotes] = useState<Comment[]>([]);
+  useEffect(() => {
+    if (!shared) { setNotes([]); return; }
+    syncApi.comments(path).then((all) => setNotes(all.filter((c) => !c.resolved && c.quote))).catch(() => setNotes([]));
+  }, [path, shared, commentRev, sync?.lastSync]);
   const attachFromPdf = (a: Attachment, update?: boolean) => {
     setAttachments((x) => (update ? x.map((y) => (y.id === a.id ? { ...a } : y)) : [...x, { ...a }]));
     backToChat();
@@ -322,9 +327,10 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
         <div className="splitter" onMouseDown={startDrag} />
         </>}
         {m.kind === 'slides'
-          ? <SlidesPanel path={path} m={m} build={build} onAttach={attachFromPdf} onSource={openSource} />
+          ? <SlidesPanel path={path} m={m} build={build} onAttach={attachFromPdf} onSource={openSource}
+            canComment={shared && !joining} notes={notes} onChanged={() => setCommentRev((n) => n + 1)} />
           : <PdfPanel ref={pdf} path={path} name={m.name} build={build} onAttach={attachFromPdf}
-            onSource={(s) => openSource(s.file, s.line)} />}
+            onSource={(s) => openSource(s.file, s.line)} canComment={shared && !joining} fallbackFile={focusFile ?? m?.main ?? null} notes={notes} onChanged={() => setCommentRev((n) => n + 1)} />}
         {float.state === 'open' && (
           <div className="chat-float chat-vt" role="dialog" aria-label={chatTitle}>
             <header className="chat-float-bar">

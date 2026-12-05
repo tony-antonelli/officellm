@@ -9,6 +9,7 @@ import { catalog, catalogAdmin } from './routes/catalog';
 import { market, marketAdmin } from './routes/market';
 import { me } from './routes/me';
 import { plugins, pluginsAdmin } from './routes/plugins';
+import { appReleases, releasesAdmin } from './routes/releases';
 import { invites, projects } from './routes/projects';
 
 const app = new Hono<AppEnv>();
@@ -30,6 +31,8 @@ app.route('/admin/market', catalogAdmin);
 app.route('/admin/market', pluginsAdmin);
 app.route('/v1/app', appUpdates);
 app.route('/admin/app', bundlesAdmin);
+app.route('/v1/app', appReleases);
+app.route('/admin/app', releasesAdmin);
 app.get('/admin/console', (c) => {
   c.header('cache-control', 'no-store');
   return c.html(CONSOLE_HTML);

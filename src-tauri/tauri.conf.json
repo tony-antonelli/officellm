@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "OfficeLLM",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "identifier": "app.officellm.desktop",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -73,6 +73,13 @@
         "schemes": [
           "officellm"
         ]
+      }
+    },
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDUxNDNFQzdEQUY4MDk3MDMKUldRRGw0Q3ZmZXhEVVphL2xnSmZBMWFnQVllNnlkMlZ3citSMWVvZXBKNHovUU1SMUgrRXVMK3IK",
+      "endpoints": [],
+      "windows": {
+        "installMode": "passive"
       }
     }
   }

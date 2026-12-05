@@ -119,7 +119,7 @@ function Row({ p, project, onError }: { p: InstalledPlugin; project?: string; on
         {!p.trusted && (
           <button className="btn sm soft" disabled={busy} onClick={() => void act(() => confirmTrust(p, project))}><IShield size={13} /> {s.trust}</button>
         )}
-        {p.missing.length > 0 && p.source && (
+        {p.missing.length > 0 && (p.source || (p.scope === 'project' && p.trusted)) && (
           <button className="btn sm" disabled={busy} onClick={() => void act(() => pluginsApi.repair(p.name, p.scope, project))}><IRefresh size={13} /> {s.repair}</button>
         )}
         <button className="btn ghost sm" disabled={busy || broken} onClick={() => void act(() => pluginsApi.setEnabled(p.name, p.scope, !p.enabled, project))}>

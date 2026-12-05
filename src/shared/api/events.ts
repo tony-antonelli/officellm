@@ -1,5 +1,5 @@
 import { listen } from '@tauri-apps/api/event';
-import type { BuildState, ChatEvent, FetchProgress, Presence, SyncStatus, Transfer, UiNotice, PackageEvent } from '../types';
+import type { AppRelease, AppUpdateProgress, BuildState, ChatEvent, FetchProgress, Presence, SyncStatus, Transfer, UiNotice, PackageEvent } from '../types';
 
 type Unsubscribe = () => void;
 
@@ -29,5 +29,7 @@ export type MenuAction = 'new_tab' | 'close_tab' | 'settings';
 export const onMenu = (cb: (action: MenuAction) => void) => subscribe<MenuAction>('menu', cb);
 
 export const onUiUpdate = (cb: (n: UiNotice) => void) => subscribe<UiNotice>('ui-update', cb);
+export const onAppUpdate = (cb: (r: AppRelease) => void) => subscribe<AppRelease>('app-update', cb);
+export const onAppUpdateProgress = (cb: (p: AppUpdateProgress) => void) => subscribe<AppUpdateProgress>('app-update-progress', cb);
 export const onPackage = (cb: (e: PackageEvent) => void) => subscribe<PackageEvent>('package', cb);
 export const onPackageOpen = (cb: () => void) => subscribe<null>('package-open', () => cb());
