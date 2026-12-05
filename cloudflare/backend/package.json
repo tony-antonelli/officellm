@@ -1,6 +1,6 @@
 {
   "name": "officellm-backend",
-  "license": "SEE LICENSE IN ../../LICENSE",
+  "license": "AGPL-3.0-only",
   "private": true,
   "version": "0.1.0",
   "type": "module",

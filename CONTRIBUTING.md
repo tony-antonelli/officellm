@@ -38,10 +38,8 @@ the right to submit it. `git commit -s` adds the line for you.
 
 ## License of contributions
 
-OfficeLLM is distributed under the OfficeLLM License (see [LICENSE](LICENSE)). By submitting a contribution you
-agree to the terms in section A7 of that file: your contribution is licensed under the whole OfficeLLM License,
-and the maintainers may use it in their own services and commercial offerings and may change the License for
-later releases.
+OfficeLLM is licensed under the [GNU Affero General Public License v3.0](LICENSE). By submitting a contribution you
+agree that it is licensed under the same license.
 
 ## Security issues
 
