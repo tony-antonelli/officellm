@@ -76,9 +76,9 @@ function FileChange({ f, page, onOpen }: { f: TimelineFile; page: number | null;
   );
 }
 
-export default function CollabPanel({ path, build, syncedAt, file, line, tabNonce = 0, onOpen, onClose }: {
+export default function CollabPanel({ path, build, syncedAt, file, line, tabNonce = 0, onComment, onOpen, onClose }: {
   path: string; build: BuildState | null; syncedAt: number; file: string | null; line: number;
-  tabNonce?: number; onOpen: (file: string, line?: number) => void; onClose: () => void;
+  tabNonce?: number; onComment?: () => void; onOpen: (file: string, line?: number) => void; onClose: () => void;
 }) {
   const t = useT();
   const faces = useFaces(path, true);
@@ -170,7 +170,7 @@ export default function CollabPanel({ path, build, syncedAt, file, line, tabNonc
         <CommentList
           path={path} file={file} line={line} refresh={tick}
           onOpen={(f, l) => onOpen(f, l)}
-          onAdded={() => setTick((n) => n + 1)}
+          onAdded={() => { setTick((n) => n + 1); onComment?.(); }}
         />
       )}
     </aside>
