@@ -324,6 +324,7 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
   const showCenter = view.kind !== 'chat' || !floating;
   const showPanel = panel.open && (chatDocked || view.kind === 'source');
   const covering = collab && shared;
+  const collabMain = covering && view.kind !== 'source' && view.kind !== 'chat';
   const fork = async () => {
     if (!(await ask(t.sync.forkConfirm(m.name), { title: t.sync.fork, kind: 'warning' }))) return;
     try { const copy = await syncApi.fork(path); onOpenProject?.(copy); } catch (e) { setError(String(e)); }
@@ -365,6 +366,7 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
       readOnly={joining ? t.dock.viewOnlyShort : undefined}
     />
   );
+  const collabPanel = covering && <CollabPanel path={path} build={build} syncedAt={sync?.lastSync ?? 0} file={focusFile} line={picked?.line ?? source.line} quote={picked?.quote ?? ''} tabNonce={commentNonce} audit={auditFocus} onComment={() => { setPicked(null); setCommentRev((n) => n + 1); }} onOpen={(f, l) => openSource(f, l)} onClose={() => setCollab(false)} />;
   const dock = () => float.set('off', () => { setView({ kind: 'chat', conv: activeConv }); panel.show(); });
 
   return (
@@ -373,13 +375,13 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
       rail={(
         <WorkspaceRail
           path={path} m={m} llms={llms} chatBadge={chatBadge}
-          onHome={onHome} panelOpen={panel.open} current={view.kind} onMode={switchMode}
-          onLibrary={(kind) => setView({ kind })}
+          onHome={onHome} panelOpen={panel.open} current={collabMain ? 'collab' : view.kind} onMode={(next) => { if (collabMain) setCollab(false); switchMode(next); }}
+          onLibrary={(kind) => { setCollab(false); setView({ kind }); }}
           collab={shared ? { open: collab, onToggle: () => setCollab((open) => { if (!open) setCommentNonce((n) => n + 1); return !open; }) } : undefined}
         />
       )}
     >
-      {(showPanel || covering) && (
+      {(showPanel || (covering && !collabMain)) && (
         <ProjectPanel
           path={path} m={m} view={view} mode={mode} source={source} onSource={openSource} onView={(v) => (v.kind === 'chat' ? openChat(v.conv) : setView(v))} llms={llms} active={activeConv} draftActive={view.kind === 'chat' && !activeConv}
           running={chat.running} waiting={chat.waiting} unread={chat.unread}
@@ -388,12 +390,13 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
           onUpdate={updateConversation} onDelete={deleteConversation}
           onCollapse={panel.toggle} onResizeStart={panel.startResize} pkg={pkg}
           onFork={onOpenProject && fork}
-          cover={covering && <CollabPanel path={path} build={build} syncedAt={sync?.lastSync ?? 0} file={focusFile} line={picked?.line ?? source.line} quote={picked?.quote ?? ''} tabNonce={commentNonce} audit={auditFocus} onComment={() => { setPicked(null); setCommentRev((n) => n + 1); }} onOpen={(f, l) => openSource(f, l)} onClose={() => setCollab(false)} />}
+          cover={!collabMain && collabPanel}
         />
       )}
       <div className="work">
         {showCenter && <>
         <section className={`center ${chatDocked ? 'chat-vt' : ''}`} style={{ width: `${split}%` }}>
+          {collabMain ? <div className="collab-main">{collabPanel}</div> : <>
           <header className="center-bar">
             {!panel.open && (view.kind === 'chat' || view.kind === 'source') && <button className="icon-btn sm" title={t.panel.expand} onClick={panel.toggle}><ISidebar /></button>}
             {view.kind === 'chat'
@@ -414,6 +417,7 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
           {view.kind === 'plugins' && <div className="skills-view"><PluginsManager project={path} onOpenGlobal={() => openSettings('plugins')} /></div>}
           {view.kind === 'resources' && <ResourcesView path={path} m={m} setM={setManifest} pending={pending} setPending={setPending} onUse={attachResource} />}
           </fieldset>
+          </>}
           {view.kind === 'source' && <SourceView path={path} m={m} build={build} target={view} showSwitcher={!panel.open} shared={shared} syncedAt={sync?.lastSync ?? 0} readOnly={joining} comments={commentRev} onState={setSource}
             onPick={(p) => { setPicked(p); setCommentNonce((n) => n + 1); setCollab(true); }} />}
         </section>

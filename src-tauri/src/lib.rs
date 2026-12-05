@@ -54,7 +54,7 @@ use infrastructure::watcher::NotifyWatcher;
 
 fn bundled_root(app: &tauri::AppHandle) -> PathBuf {
     match app.path().resource_dir() {
-        Ok(d) if d.join("templates").is_dir() => d,
+        Ok(d) if d.join("doc-types.json").is_file() => d,
         _ => Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("..")
             .join("resources"),
@@ -205,7 +205,10 @@ pub(crate) static APP_LINKS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::n
 fn queue_links(app: &tauri::AppHandle, urls: Vec<String>) {
     let links: Vec<String> = urls
         .into_iter()
-        .filter(|u| u.starts_with(&format!("{SCHEME}://comment")))
+        .filter(|u| {
+            u.starts_with(&format!("{SCHEME}://comment"))
+                || u.starts_with(&format!("{SCHEME}://invite"))
+        })
         .collect();
     if links.is_empty() {
         return;
@@ -418,6 +421,9 @@ pub fn run() {
             commands::sync::sync_set_role,
             commands::sync::sync_remove_member,
             commands::sync::sync_invites,
+            commands::sync::sync_invitee,
+            commands::sync::sync_invite_email,
+            commands::sync::sync_invite_preview,
             commands::sync::sync_revoke_invite,
             commands::sync::sync_seen,
             commands::sync::sync_comments,

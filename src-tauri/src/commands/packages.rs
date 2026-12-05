@@ -86,6 +86,7 @@ pub async fn package_adopt(
         let parent = dir.parent().unwrap_or(Path::new(".")).to_path_buf();
         let dest = crate::application::projects::document_path(&parent, &m.name);
         let work = hub.pack(&dir, &dest, &m.name)?;
+        let _ = s.projects.rebase(&work, Some(&dir));
         let _ = s.sessions.retarget(&dir, &work);
         s.projects.remove_recent(&path);
         let _ = s.projects.open(&work);

@@ -103,6 +103,19 @@ fn stat(path: &Path) -> Option<Stat> {
     })
 }
 
+fn canonical(path: &Path) -> std::io::Result<PathBuf> {
+    let full = fs::canonicalize(path)?;
+    #[cfg(windows)]
+    if let Some(plain) = full
+        .to_str()
+        .and_then(|s| s.strip_prefix(r"\\?\"))
+        .filter(|s| !s.starts_with("UNC\\"))
+    {
+        return Ok(PathBuf::from(plain));
+    }
+    Ok(full)
+}
+
 fn lock_path(source: &Path) -> PathBuf {
     let name = source
         .file_name()
@@ -305,7 +318,7 @@ impl PackageHub {
     }
 
     pub fn open(self: &Arc<Self>, source: &Path, force: bool) -> AppResult<Opened> {
-        let source = fs::canonicalize(source)?;
+        let source = canonical(source)?;
         let shown = source.to_string_lossy().to_string();
         if let Some(o) = self.open.lock().ok().and_then(|m| {
             m.values()
@@ -691,7 +704,11 @@ mod tests {
         let src = base.join("Báo cáo");
         fs::create_dir_all(src.join("tri-thuc")).unwrap();
         fs::create_dir_all(src.join(".officellm/history")).unwrap();
-        fs::write(src.join("officellm.json"), r#"{"id":"p-legacy","name":"Báo cáo"}"#).unwrap();
+        fs::write(
+            src.join("officellm.json"),
+            r#"{"id":"p-legacy","name":"Báo cáo"}"#,
+        )
+        .unwrap();
         fs::write(src.join("tri-thuc/a.md"), "nguồn").unwrap();
         fs::write(src.join(".officellm/sync.json"), r#"{"remote":"r1"}"#).unwrap();
         fs::write(src.join(".officellm/history/v1"), "blob").unwrap();
@@ -701,8 +718,14 @@ mod tests {
         assert!(dest.is_file());
         assert!(h.is_work(&work));
         assert!(!h.is_work(&src));
-        assert_eq!(fs::read_to_string(work.join("tri-thuc/a.md")).unwrap(), "nguồn");
-        assert_eq!(fs::read_to_string(work.join(".officellm/sync.json")).unwrap(), r#"{"remote":"r1"}"#);
+        assert_eq!(
+            fs::read_to_string(work.join("tri-thuc/a.md")).unwrap(),
+            "nguồn"
+        );
+        assert_eq!(
+            fs::read_to_string(work.join(".officellm/sync.json")).unwrap(),
+            r#"{"remote":"r1"}"#
+        );
         assert!(work.join(".officellm/history/v1").is_file());
         h.close_all();
         fs::remove_dir_all(&src).unwrap();

@@ -10,6 +10,7 @@ use crate::domain::catalog::{
 use crate::domain::project::{
     Change, Conversation, Manifest, Resource, ResourceKind, Truth, ASSISTANT_KIND,
 };
+use crate::domain::sync::{LEGACY_SHARED_DIR, SHARED_DIR};
 use crate::error::{AppError, AppResult};
 use crate::ports::{DocumentPacker, ProjectStore, RecentStore, TemplateCatalog};
 use crate::shared::{new_id, now_ms, safe_name};
@@ -255,7 +256,12 @@ impl ProjectService {
         Ok(m)
     }
 
+    pub fn rebase(&self, dir: &Path, from: Option<&Path>) -> AppResult<Manifest> {
+        rebase_paths(self.store.as_ref(), dir, from)
+    }
+
     pub fn open(&self, dir: &Path) -> AppResult<Manifest> {
+        let _ = self.rebase(dir, None);
         let m = self.store.load(dir)?;
         self.store.ensure_layout(dir)?;
         self.refresh_guide(dir, &m)?;
@@ -651,5 +657,115 @@ mod document_path_tests {
         assert_eq!(document_path(&dir, "Đồ án"), dir.join("Đồ án (2).oflm"));
         assert_eq!(document_path(&dir, "  Mới "), dir.join("Mới.oflm"));
         let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+pub fn rebase_paths(
+    store: &dyn ProjectStore,
+    dir: &Path,
+    from: Option<&Path>,
+) -> AppResult<Manifest> {
+    let m = store.load(dir)?;
+    let synced: Vec<(String, String)> = store
+        .read_sync_state(dir)
+        .and_then(|st| st.base_meta)
+        .map(|b| {
+            b.truth
+                .iter()
+                .map(|t| (t.id.clone(), t.path.clone()))
+                .chain(b.resources.iter().map(|r| (r.id.clone(), r.path.clone())))
+                .collect()
+        })
+        .unwrap_or_default();
+    let fix = |id: &str, raw: &str| -> Option<String> {
+        let p = Path::new(raw);
+        if !p.is_absolute() || p.starts_with(dir) {
+            return None;
+        }
+        if let Some(rel) = from.and_then(|f| p.strip_prefix(f).ok()) {
+            return Some(dir.join(rel).to_string_lossy().to_string());
+        }
+        if p.exists() {
+            return None;
+        }
+        if let Some((_, rel)) = synced.iter().find(|(i, r)| i == id && is_rel(r)) {
+            return Some(dir.join(rel).to_string_lossy().to_string());
+        }
+        let parts: Vec<_> = p.components().collect();
+        let at = parts.iter().rposition(|c| {
+            let c = c.as_os_str();
+            c == SHARED_DIR || c == LEGACY_SHARED_DIR
+        })?;
+        let cand = parts[at..]
+            .iter()
+            .fold(dir.to_path_buf(), |acc, c| acc.join(c));
+        cand.exists().then(|| cand.to_string_lossy().to_string())
+    };
+    let stale = m.truth.iter().any(|t| fix(&t.id, &t.path).is_some())
+        || m.resources.iter().any(|r| fix(&r.id, &r.path).is_some());
+    if !stale {
+        return Ok(m);
+    }
+    store.update(dir, &mut |m| {
+        for t in m.truth.iter_mut() {
+            if let Some(p) = fix(&t.id, &t.path) {
+                t.path = p;
+            }
+        }
+        for r in m.resources.iter_mut() {
+            if let Some(p) = fix(&r.id, &r.path) {
+                r.path = p;
+            }
+        }
+        Ok(())
+    })
+}
+
+fn is_rel(path: &str) -> bool {
+    let p = Path::new(path);
+    !path.is_empty()
+        && p.components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)))
+}
+
+#[cfg(test)]
+mod rebase_tests {
+    use super::*;
+    use crate::domain::project::{EntryKind, Truth};
+    use crate::infrastructure::fs_store::FsProjectStore;
+
+    #[test]
+    fn paths_into_the_old_folder_follow_the_project() {
+        let base = std::env::temp_dir().join(format!("oflm-rebase-{}", new_id()));
+        let old = base.join("cu");
+        let dir = base.join("moi");
+        std::fs::create_dir_all(dir.join("tri-thuc/Kho")).unwrap();
+        let store = FsProjectStore::default();
+        let mut m = Manifest::new(
+            "x".into(),
+            "docs".into(),
+            String::new(),
+            String::new(),
+            String::new(),
+            "p".into(),
+            0,
+        );
+        for (id, path) in [
+            ("in", old.join("tri-thuc/Kho").to_string_lossy().to_string()),
+            ("out", "/Users/someone/Kho".to_string()),
+        ] {
+            m.truth.push(Truth {
+                id: id.into(),
+                path,
+                kind: EntryKind::Folder,
+                ..Default::default()
+            });
+        }
+        store.save(&dir, &m).unwrap();
+        let got = rebase_paths(&store, &dir, None).unwrap();
+        let path = |id: &str| got.truth.iter().find(|t| t.id == id).unwrap().path.clone();
+        assert_eq!(Path::new(&path("in")), dir.join("tri-thuc/Kho").as_path());
+        assert_eq!(path("out"), "/Users/someone/Kho");
+        let _ = std::fs::remove_dir_all(base);
     }
 }

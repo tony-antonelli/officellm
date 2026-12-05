@@ -4,19 +4,19 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::history::{Checkpoint, HistoryService};
 use crate::domain::blame::{blame, file_change, BlameRange, Stamp, TimelineEntry};
 use crate::domain::history::{as_text, compare, file_diff, ChangedFile, FileDiff, FileMap, Origin};
 use crate::domain::project::{EntryKind, Manifest, Resource, Truth};
 use crate::domain::sync::{
-    has_markers, merge_meta, merge_with, plan_path, shield_from_legacy, summarize_incoming,
-    CloudProject, CloudVersion, CloudVersionInfo, Comment, EventPage, EventQuery, ExternalItem,
-    ExternalSource, FetchProgress, FetchStage, Invite, InviteInfo, Members, Overlap, Page,
-    PathPlan, Peer, Presence, Role, SharePreview, SyncMeta, SyncPhase, SyncState, SyncStatus,
-    Transfer, TransferKind, LEGACY_SHARED_DIR, LOCAL_ONLY, RESOURCE_LIMIT, SHARED_DIR, SHARE_LIMIT,
-    SYNC_FORMAT,
+    fold_same_name, has_markers, merge_meta, merge_with, plan_path, shield_from_legacy, sort_truth,
+    summarize_incoming, CloudProject, CloudVersion, CloudVersionInfo, Comment, EventPage,
+    EventQuery, ExternalItem, ExternalSource, FetchProgress, FetchStage, Invite, InviteInfo,
+    Limits, Members, Overlap, Page, PathPlan, Peer, Presence, Role, SharePreview, SyncMeta,
+    SyncPhase, SyncState, SyncStatus, Transfer, TransferKind, LEGACY_SHARED_DIR, LOCAL_ONLY,
+    SHARED_DIR, SYNC_FORMAT,
 };
 use crate::error::{AppError, AppResult};
 use crate::ports::{
@@ -58,6 +58,7 @@ pub(super) fn relevant(root: &Path, p: &Path) -> bool {
 const ATTEMPTS: usize = 4;
 const LANES: usize = 6;
 const ANNOUNCE_FILES: usize = 10;
+const LIMITS_TTL: Duration = Duration::from_secs(300);
 const ANNOUNCE_BYTES: u64 = 2 * 1024 * 1024;
 
 fn lanes<T: Sync>(items: &[T], each: impl Fn(&T) -> Result<(), Fail> + Sync) -> Result<(), Fail> {
@@ -152,6 +153,7 @@ pub struct SyncService {
     people: Mutex<HashMap<PathBuf, Vec<Peer>>>,
     last: Mutex<HashMap<PathBuf, SyncStatus>>,
     known: Mutex<HashMap<String, CloudVersion>>,
+    limits: Mutex<HashMap<String, (Limits, Instant)>>,
 }
 
 enum Fail {
@@ -205,6 +207,36 @@ fn inside(dir: &Path, path: &str) -> Option<String> {
     Some(parts.join("/"))
 }
 
+fn lost_sources(dir: &Path, base: Option<&SyncMeta>, local: &SyncMeta) -> Vec<String> {
+    let Some(base) = base else {
+        return vec![];
+    };
+    let kept: HashSet<(&str, &str)> = local
+        .truth
+        .iter()
+        .map(|t| (t.id.as_str(), t.path.as_str()))
+        .chain(
+            local
+                .resources
+                .iter()
+                .map(|r| (r.id.as_str(), r.path.as_str())),
+        )
+        .collect();
+    base.truth
+        .iter()
+        .map(|t| (t.id.as_str(), t.path.as_str()))
+        .chain(
+            base.resources
+                .iter()
+                .map(|r| (r.id.as_str(), r.path.as_str())),
+        )
+        .filter(|(_, p)| !p.is_empty() && safe_rel(p))
+        .filter(|k| kept.contains(k))
+        .filter(|(_, p)| !dir.join(p).exists())
+        .map(|(_, p)| p.to_string())
+        .collect()
+}
+
 fn safe_rel(path: &str) -> bool {
     let p = Path::new(path);
     !p.is_absolute()
@@ -252,6 +284,25 @@ pub fn meta_of(dir: &Path, m: &Manifest) -> SyncMeta {
         incoming: vec![],
         format: SYNC_FORMAT,
     }
+    .canonical()
+}
+
+fn fold_twins(dir: &Path, m: &mut Manifest) -> bool {
+    let (mut own, rest): (Vec<Truth>, Vec<Truth>) = m
+        .truth
+        .iter()
+        .cloned()
+        .partition(|t| !t.inactive && inside(dir, &t.path).is_none());
+    let rest = fold_same_name(&mut own, rest);
+    let mut next: Vec<Truth> = rest.into_iter().chain(own).collect();
+    sort_truth(&mut next);
+    let mut before = m.truth.clone();
+    sort_truth(&mut before);
+    if next == before {
+        return false;
+    }
+    m.truth = next;
+    true
 }
 
 fn apply_meta(dir: &Path, m: &mut Manifest, meta: &SyncMeta) {
@@ -265,12 +316,23 @@ fn apply_meta(dir: &Path, m: &mut Manifest, meta: &SyncMeta) {
         m.main = meta.main.clone();
     }
     m.template = meta.template.clone();
-    let own_truth: Vec<Truth> = m
+    let mut own_truth: Vec<Truth> = m
         .truth
         .iter()
         .filter(|t| inside(dir, &t.path).is_none())
         .cloned()
         .collect();
+    for o in own_truth.iter_mut() {
+        if let Some(s) = meta
+            .truth
+            .iter()
+            .find(|t| t.id == o.id && t.inactive && t.path.is_empty())
+        {
+            o.description = s.description.clone();
+            o.added = s.added;
+            o.label = s.label.clone();
+        }
+    }
     let own_res: Vec<Resource> = m
         .resources
         .iter()
@@ -286,7 +348,7 @@ fn apply_meta(dir: &Path, m: &mut Manifest, meta: &SyncMeta) {
         .collect();
     let origin_of = |id: &str| origins.get(id).cloned().unwrap_or_default();
     let own_ids: Vec<String> = own_truth.iter().map(|t| t.id.clone()).collect();
-    m.truth = meta
+    let incoming: Vec<Truth> = meta
         .truth
         .iter()
         .filter(|t| !own_ids.contains(&t.id))
@@ -298,8 +360,10 @@ fn apply_meta(dir: &Path, m: &mut Manifest, meta: &SyncMeta) {
                 ..t.clone()
             })
         })
-        .chain(own_truth)
         .collect();
+    let incoming = fold_same_name(&mut own_truth, incoming);
+    m.truth = incoming.into_iter().chain(own_truth).collect();
+    sort_truth(&mut m.truth);
     m.resources = meta
         .resources
         .iter()
@@ -368,6 +432,7 @@ impl SyncService {
             people: Mutex::new(HashMap::new()),
             last: Mutex::new(HashMap::new()),
             known: Mutex::new(HashMap::new()),
+            limits: Mutex::new(HashMap::new()),
         });
         *me.me.lock().unwrap() = Arc::downgrade(&me);
         me
@@ -571,29 +636,53 @@ impl SyncService {
             .into_iter()
             .filter(|(f, _)| !copies.iter().any(|c| f.starts_with(c)))
             .collect();
+        let limits = self.limits(self.cloud_id(dir).ok().as_deref());
         Ok(SharePreview {
             files: own.len() as u64,
             bytes: own.iter().map(|(_, n)| n).sum(),
-            limit: SHARE_LIMIT,
-            resource_limit: RESOURCE_LIMIT,
+            limit: limits.project_bytes,
+            resource_limit: limits.resource_bytes,
             external: self.externals(dir, &m),
         })
     }
 
-    fn too_big(bytes: u64) -> AppError {
+    fn limits(&self, project: Option<&str>) -> Limits {
+        let key = project.unwrap_or_default().to_string();
+        let cached = self.limits.lock().ok().and_then(|m| m.get(&key).copied());
+        if let Some((l, at)) = cached {
+            if at.elapsed() < LIMITS_TTL {
+                return l;
+            }
+        }
+        let fetched = self
+            .token()
+            .ok()
+            .and_then(|t| self.cloud.limits(&t, project).ok());
+        match fetched {
+            Some(l) => {
+                if let Ok(mut m) = self.limits.lock() {
+                    m.insert(key, (l, Instant::now()));
+                }
+                l
+            }
+            None => cached.map(|(l, _)| l).unwrap_or_default(),
+        }
+    }
+
+    fn too_big(bytes: u64, limit: u64) -> AppError {
         AppError::msg(tr!(
             "Dự án chia sẻ được tối đa {} MB, phần bạn chọn là {:.1} MB. Hãy bỏ chọn bớt.",
             "Shared projects can hold at most {} MB; the selection is {:.1} MB. Untick some resources or add heavy files to .gitignore.",
-            SHARE_LIMIT / 1024 / 1024,
+            limit / 1024 / 1024,
             bytes as f64 / 1024.0 / 1024.0
         ))
     }
 
-    fn too_many_resources(name: &str, bytes: u64) -> AppError {
+    fn too_many_resources(name: &str, bytes: u64, limit: u64) -> AppError {
         AppError::msg(tr!(
             "Mỗi tài nguyên bên ngoài được tối đa {} MB, \"{}\" là {:.1} MB. Hãy bỏ chọn nó.",
             "Each outside resource can be at most {} MB; \"{}\" is {:.1} MB. Untick it.",
-            RESOURCE_LIMIT / 1024 / 1024,
+            limit / 1024 / 1024,
             name,
             bytes as f64 / 1024.0 / 1024.0
         ))
@@ -648,13 +737,17 @@ impl SyncService {
         let preview = self.preview(dir)?;
         let wanted = |e: &&ExternalItem| include.contains(&e.id) && (e.shared || e.exists);
         let picked: Vec<&ExternalItem> = preview.external.iter().filter(wanted).collect();
-        if let Some(big) = picked.iter().find(|e| e.bytes > RESOURCE_LIMIT) {
-            return Err(Self::too_many_resources(&big.name, big.bytes));
+        if let Some(big) = picked.iter().find(|e| e.bytes > preview.resource_limit) {
+            return Err(Self::too_many_resources(
+                &big.name,
+                big.bytes,
+                preview.resource_limit,
+            ));
         }
         let outside: u64 = picked.iter().map(|e| e.bytes).sum();
         let total = preview.bytes + outside;
-        if total > SHARE_LIMIT {
-            return Err(Self::too_big(total));
+        if total > preview.limit {
+            return Err(Self::too_big(total, preview.limit));
         }
         let mut m = self.store.load(dir)?;
         let copies = Self::copies(dir, &m);
@@ -1213,22 +1306,40 @@ impl SyncService {
                     .read_file(dir, p)
                     .is_some_and(|b| as_text(&b).is_some_and(has_markers))
             });
-            let manifest = self.store.load(dir)?;
+            let mut manifest = self.store.load(dir)?;
+            if fold_twins(dir, &mut manifest) {
+                self.store.save(dir, &manifest)?;
+            }
             let local_meta = meta_of(dir, &manifest);
             let local = self.files.capture(dir, None)?.files;
             let remote_id = head.as_ref().map(|v| v.id.clone());
-
-            if remote_id == st.base {
-                let same_meta = st.base_meta.as_ref().is_some_and(|b| {
-                    SyncMeta {
-                        format: local_meta.format,
-                        ..b.clone()
-                    } == local_meta
+            let lost = if emptied(&st.base_files, &local) {
+                vec![]
+            } else {
+                lost_sources(dir, st.base_meta.as_ref(), &local_meta)
+            };
+            if !lost.is_empty() {
+                st.base_files.retain(|p, _| {
+                    !lost
+                        .iter()
+                        .any(|l| p == l || p.starts_with(&format!("{l}/")))
                 });
+            }
+
+            if remote_id == st.base && lost.is_empty() {
+                let same_meta = st
+                    .base_meta
+                    .as_ref()
+                    .is_some_and(|b| b.same_as(&local_meta));
                 let dirty = local != st.base_files || !same_meta;
                 let bytes: u64 = self.files.project_files(dir).iter().map(|(_, n)| n).sum();
-                if dirty && st.role.can_write() && bytes > SHARE_LIMIT {
-                    return Err(Fail::App(Self::too_big(bytes)));
+                let limit = if dirty && st.role.can_write() {
+                    self.limits(Some(&st.cloud_id)).project_bytes
+                } else {
+                    u64::MAX
+                };
+                if bytes > limit {
+                    return Err(Fail::App(Self::too_big(bytes, limit)));
                 }
                 if dirty && st.role.can_write() && emptied(&st.base_files, &local) {
                     return Err(Fail::App(AppError::msg(tr!(
@@ -1380,7 +1491,7 @@ impl SyncService {
                 }
             }
             let merged_meta = merge_meta(st.base_meta.as_ref(), &local_meta, &remote.meta);
-            if merged_meta != local_meta {
+            if !merged_meta.same_as(&local_meta) {
                 let mut m = self.store.load(dir)?;
                 apply_meta(dir, &mut m, &merged_meta);
                 self.store.save(dir, &m)?;
@@ -1903,6 +2014,25 @@ impl SyncService {
     pub fn invites(&self, dir: &Path) -> AppResult<Vec<InviteInfo>> {
         let (token, id) = (self.token()?, self.cloud_id(dir)?);
         Ok(self.cloud.invites(&token, &id)?)
+    }
+
+    pub fn invitee(&self, dir: &Path, email: &str) -> AppResult<serde_json::Value> {
+        let (token, id) = (self.token()?, self.cloud_id(dir)?);
+        Ok(self.cloud.invitee(&token, &id, email.trim())?)
+    }
+
+    pub fn invite_email(
+        &self,
+        dir: &Path,
+        email: &str,
+        role: Role,
+    ) -> AppResult<serde_json::Value> {
+        let (token, id) = (self.token()?, self.cloud_id(dir)?);
+        Ok(self.cloud.invite_email(&token, &id, email.trim(), role)?)
+    }
+
+    pub fn invite_preview(&self, invite: &str) -> AppResult<serde_json::Value> {
+        Ok(self.cloud.invite_preview(&self.token()?, invite.trim())?)
     }
 
     pub fn revoke_invite(&self, dir: &Path, invite: &str) -> AppResult<Vec<InviteInfo>> {

@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import type {
-  Account, AccountState, AppRelease, AppUpdateInfo, Agent, AgentDraft, DocType, AgentSession, AuthProvider, BuildState, BlameRange, ChangedFile, CloudProject, CloudVersionInfo, Comment, Page, TimelineEntry, Conversation, FileDiff, FileRef, FileStat, InstalledPlugin, InstalledSkill, Invite, InviteInfo, MarketPlugin, PluginContributions, PluginOutcome, PluginScope, Llm, LogEntry, Manifest, MarketSkill, Members, Peer, ProjectCommand, Recent, RuntimeChoices, SetupItem, SharePreview, SkillScope, SourceFile, SyncRole, SyncStatus, Template, TemplatePreview, TurnOptions, PackageOpened, UiInfo, UiOutcome, VersionSummary, EventPage, Notices, NotifyPrefs, RuntimeStatus,
+  Account, AccountState, AppRelease, AppUpdateInfo, Agent, AgentDraft, DocType, AgentSession, AuthProvider, BuildState, BlameRange, ChangedFile, CloudProject, CloudVersionInfo, Comment, Page, TimelineEntry, Conversation, FileDiff, FileRef, FileStat, InstalledPlugin, InstalledSkill, EmailInvite, Invite, InviteInfo, Invitee, InvitePreview, MarketPlugin, PluginContributions, PluginOutcome, PluginScope, Llm, LogEntry, Manifest, MarketSkill, Members, Peer, ProjectCommand, Recent, RuntimeChoices, SetupItem, SharePreview, SkillScope, SourceFile, SyncRole, SyncStatus, Template, TemplatePreview, TurnOptions, PackageOpened, UiInfo, UiOutcome, VersionSummary, EventPage, Notices, NotifyPrefs, RuntimeStatus,
 } from '../types';
 
 export const projectsApi = {
@@ -94,6 +94,9 @@ export const syncApi = {
   setRole: (path: string, user: string, role: SyncRole) => invoke<Members>('sync_set_role', { path, user, role }),
   removeMember: (path: string, user: string) => invoke<Members>('sync_remove_member', { path, user }),
   invites: (path: string) => invoke<InviteInfo[]>('sync_invites', { path }),
+  invitee: (path: string, email: string) => invoke<Invitee>('sync_invitee', { path, email }),
+  inviteEmail: (path: string, email: string, role: SyncRole) => invoke<EmailInvite>('sync_invite_email', { path, email, role }),
+  invitePreview: (token: string) => invoke<InvitePreview>('sync_invite_preview', { token }),
   revokeInvite: (path: string, invite: string) => invoke<InviteInfo[]>('sync_revoke_invite', { path, invite }),
   seen: (id: string) => invoke<void>('sync_seen', { id }),
   comments: (path: string, file?: string | null) => invoke<Comment[]>('sync_comments', { path, file: file ?? null }),

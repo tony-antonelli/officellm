@@ -26,3 +26,14 @@ export function parseCommentLink(url: string) {
     return null;
   }
 }
+
+export function parseInviteLink(url: string) {
+  try {
+    const u = new URL(url);
+    if (u.host !== 'invite' && !u.pathname.replace(/^\/+/, '').startsWith('invite')) return null;
+    const token = u.searchParams.get('token');
+    return token && /^inv_[A-Za-z0-9_-]{8,128}$/.test(token) ? token : null;
+  } catch {
+    return null;
+  }
+}

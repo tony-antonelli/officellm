@@ -16,7 +16,7 @@ use crate::domain::plugin::{MarketPlugin, PluginManifest, PluginSource, RunOutco
 use crate::domain::project::{EntryKind, Manifest};
 use crate::domain::skill::{InstalledSkill, MarketSkill, SkillScope, SkillSource};
 use crate::domain::sync::{
-    Author, CloudProject, CloudVersion, Comment, EventPage, EventQuery, Invite, InviteInfo,
+    Author, CloudProject, CloudVersion, Comment, EventPage, EventQuery, Invite, InviteInfo, Limits,
     Members, Peer, Presence, Role, SyncMeta, SyncState, SyncStatus,
 };
 use crate::error::AppResult;
@@ -416,6 +416,9 @@ pub trait ProjectCloud: Send + Sync {
     fn version(&self, _token: &str, _id: &str, _vid: &str) -> CloudResult<CloudVersion> {
         Err(CloudFail::Other("version unavailable".into()))
     }
+    fn limits(&self, _token: &str, _project: Option<&str>) -> CloudResult<Limits> {
+        Err(CloudFail::Other("limits unavailable".into()))
+    }
     fn members(&self, token: &str, id: &str) -> CloudResult<Members>;
     fn events(&self, _token: &str, _id: &str, _q: &EventQuery) -> CloudResult<EventPage> {
         Err(CloudFail::Other("audit log unavailable".into()))
@@ -428,6 +431,21 @@ pub trait ProjectCloud: Send + Sync {
     }
     fn revoke_invite(&self, _token: &str, _id: &str, _invite: &str) -> CloudResult<()> {
         Err(CloudFail::Other("invite revoke unavailable".into()))
+    }
+    fn invitee(&self, _token: &str, _id: &str, _email: &str) -> CloudResult<serde_json::Value> {
+        Err(CloudFail::Other("invite by email unavailable".into()))
+    }
+    fn invite_email(
+        &self,
+        _token: &str,
+        _id: &str,
+        _email: &str,
+        _role: Role,
+    ) -> CloudResult<serde_json::Value> {
+        Err(CloudFail::Other("invite by email unavailable".into()))
+    }
+    fn invite_preview(&self, _token: &str, _invite: &str) -> CloudResult<serde_json::Value> {
+        Err(CloudFail::Other("invite preview unavailable".into()))
     }
     fn seen(&self, _token: &str, _id: &str) -> CloudResult<()> {
         Err(CloudFail::Other("seen marker unavailable".into()))

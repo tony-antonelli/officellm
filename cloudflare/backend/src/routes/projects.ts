@@ -3,7 +3,8 @@ import { randomToken, sha256Hex, sha256HexBytes } from '../crypto';
 import type { AppEnv, Bindings } from '../env';
 import { requireUser } from '../sessions';
 import { listEvents, recordEvents, versionEvents } from '../events';
-import { deliver, parseMentions, plainBody, type Notice } from '../notify';
+import { limitsFor, maxUpload } from '../limits';
+import { deliver, parseMentions, plainBody, sendInviteMail, type Notice } from '../notify';
 
 export type Role = 'owner' | 'editor' | 'commenter' | 'viewer';
 
@@ -11,13 +12,14 @@ const RANK: Record<Role, number> = { viewer: 0, commenter: 1, editor: 2, owner: 
 const INVITE_ROLES: Role[] = ['editor', 'commenter', 'viewer'];
 const INVITE_PREFIX = 'inv_';
 const INVITE_DAYS = 7;
+const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
+const cleanEmail = (v: unknown) => (typeof v === 'string' ? v.trim().toLowerCase() : '');
 const MAX_FILES = 5000;
 const MAX_FILES_JSON = 1_500_000;
 const MAX_META_JSON = 256 * 1024;
 const MAX_QUERY_HASHES = 1000;
 const LIST_LIMIT = 1000;
 const HASH = /^[0-9a-f]{64}$/;
-const MAX_PROJECT_BYTES = 200 * 1024 * 1024;
 const GZIP = 'gzip';
 
 type ProjectRow = { id: string; owner_id: string; name: string; kind: string; head: string | null; created_at: number; updated_at: number };
@@ -26,10 +28,6 @@ type Ctx = Context<AppEnv>;
 
 const blobKey = (projectId: string, hash: string) => `projects/${projectId}/blobs/${hash}`;
 
-const maxUpload = (env: Bindings) => {
-  const n = Number(env.MAX_UPLOAD_MB);
-  return (Number.isFinite(n) && n > 0 ? n : 100) * 1024 * 1024;
-};
 
 const validPath = (p: string) =>
   p.length > 0
@@ -331,6 +329,12 @@ projects.get('/:id/head', async (c) => {
   return c.json({ project: describeProject(a.project, a.role), head });
 });
 
+projects.get('/:id/limits', async (c) => {
+  const a = await access(c, 'viewer');
+  if (a instanceof Response) return a;
+  return c.json(await limitsFor(c.env, a.project.owner_id));
+});
+
 projects.get('/:id/versions', async (c) => {
   const a = await access(c, 'viewer');
   if (a instanceof Response) return a;
@@ -376,7 +380,8 @@ projects.post('/:id/versions', async (c) => {
   }
   if (sizes.size !== needed.length) return c.json({ error: 'missing_blobs' }, 400);
   const total = entries.reduce((n, [, h]) => n + (sizes.get(h as string) ?? 0), 0);
-  if (total > MAX_PROJECT_BYTES) return c.json({ error: 'project_too_large', limit: MAX_PROJECT_BYTES, size: total }, 413);
+  const { projectBytes } = await limitsFor(c.env, a.project.owner_id);
+  if (total > projectBytes) return c.json({ error: 'project_too_large', limit: projectBytes, size: total }, 413);
 
   const now = Date.now();
   const id = `${String(now).padStart(13, '0')}-${randomToken(6)}`;
@@ -475,13 +480,58 @@ projects.post('/:id/invites', async (c) => {
   return c.json({ id, token, role, expiresAt }, 201);
 });
 
+projects.get('/:id/invitee', async (c) => {
+  const a = await access(c, 'owner');
+  if (a instanceof Response) return a;
+  const email = cleanEmail(c.req.query('email'));
+  if (!EMAIL.test(email)) return c.json({ error: 'invalid_email' }, 400);
+  const u = await c.env.DB.prepare('SELECT id, name, avatar_url FROM users WHERE lower(email) = ? LIMIT 1')
+    .bind(email).first<{ id: string; name: string; avatar_url: string | null }>();
+  const member = u ? await c.env.DB.prepare('SELECT role FROM project_members WHERE project_id = ? AND user_id = ?').bind(a.project.id, u.id).first<{ role: Role }>() : null;
+  const pending = await c.env.DB.prepare('SELECT 1 AS x FROM project_invites WHERE project_id = ? AND email = ? AND accepted_at IS NULL AND expires_at > ? LIMIT 1')
+    .bind(a.project.id, email, Date.now()).first();
+  return c.json({
+    email,
+    user: u ? { id: u.id, name: u.name, avatarUrl: u.avatar_url } : null,
+    role: member?.role ?? null,
+    pending: !!pending,
+  });
+});
+
+projects.post('/:id/invites/email', async (c) => {
+  const a = await access(c, 'owner');
+  if (a instanceof Response) return a;
+  const body = await c.req.json<{ email?: unknown; role?: unknown }>().catch(() => null);
+  const email = cleanEmail(body?.email);
+  const role = (body?.role ?? 'editor') as Role;
+  if (!EMAIL.test(email)) return c.json({ error: 'invalid_email' }, 400);
+  if (!INVITE_ROLES.includes(role)) return c.json({ error: 'invalid_role' }, 400);
+  const me = c.get('user');
+  const u = await c.env.DB.prepare('SELECT id, name FROM users WHERE lower(email) = ? LIMIT 1').bind(email).first<{ id: string; name: string }>();
+  if (u && (await memberOf(c.env, a.project.id, u.id))) return c.json({ error: 'already_member' }, 409);
+  const token = INVITE_PREFIX + randomToken(24);
+  const now = Date.now();
+  const expiresAt = now + INVITE_DAYS * 86_400_000;
+  const id = await sha256Hex(token);
+  await c.env.DB.batch([
+    c.env.DB.prepare('DELETE FROM project_invites WHERE project_id = ? AND email = ? AND accepted_at IS NULL').bind(a.project.id, email),
+    c.env.DB.prepare('INSERT INTO project_invites (id, project_id, role, created_by, created_at, expires_at, email) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .bind(id, a.project.id, role, me.id, now, expiresAt, email),
+  ]);
+  await recordEvents(c.env, a.project.id, me, [{ kind: 'invite.create', target: u?.id, title: u?.name ?? email, detail: { role, expiresAt, email } }], null, now);
+  const mailed = await sendInviteMail(c.env, email, {
+    token, role, project: a.project.name, inviter: me.name, invitee: u?.name ?? null, expiresAt,
+  }).catch(() => false);
+  return c.json({ id, email, role, expiresAt, mailed }, 201);
+});
+
 projects.get('/:id/invites', async (c) => {
   const a = await access(c, 'owner');
   if (a instanceof Response) return a;
   const now = Date.now();
   const rows = await c.env.DB.prepare(
-    'SELECT i.id, i.role, i.created_at, i.expires_at, i.uses, u.name AS created_by FROM project_invites i LEFT JOIN users u ON u.id = i.created_by WHERE i.project_id = ? ORDER BY i.created_at DESC LIMIT 100',
-  ).bind(a.project.id).all<{ id: string; role: Role; created_at: number; expires_at: number; uses: number; created_by: string | null }>();
+    'SELECT i.id, i.role, i.created_at, i.expires_at, i.uses, i.email, i.accepted_at, u.name AS created_by, v.name AS invitee_name, v.avatar_url AS invitee_avatar FROM project_invites i LEFT JOIN users u ON u.id = i.created_by LEFT JOIN users v ON i.email IS NOT NULL AND lower(v.email) = i.email WHERE i.project_id = ? ORDER BY i.created_at DESC LIMIT 100',
+  ).bind(a.project.id).all<{ id: string; role: Role; created_at: number; expires_at: number; uses: number; email: string | null; accepted_at: number | null; created_by: string | null; invitee_name: string | null; invitee_avatar: string | null }>();
   return c.json({
     invites: rows.results.map((r) => ({
       id: r.id,
@@ -491,6 +541,10 @@ projects.get('/:id/invites', async (c) => {
       createdAt: r.created_at,
       expiresAt: r.expires_at,
       expired: r.expires_at <= now,
+      email: r.email,
+      acceptedAt: r.accepted_at,
+      inviteeName: r.invitee_name,
+      inviteeAvatar: r.invitee_avatar,
     })),
   });
 });
@@ -729,21 +783,47 @@ export const invites = new Hono<AppEnv>();
 
 invites.use('*', requireUser);
 
+invites.post('/preview', async (c) => {
+  const body = await c.req.json<{ token?: unknown }>().catch(() => null);
+  const token = typeof body?.token === 'string' ? body.token.trim() : '';
+  if (!token.startsWith(INVITE_PREFIX)) return c.json({ error: 'invalid_invite' }, 400);
+  const r = await c.env.DB.prepare(
+    'SELECT i.role, i.expires_at, i.email, i.accepted_at, i.project_id, p.name AS project_name, p.kind AS project_kind, u.name AS inviter_name, u.avatar_url AS inviter_avatar FROM project_invites i JOIN projects p ON p.id = i.project_id LEFT JOIN users u ON u.id = i.created_by WHERE i.id = ?',
+  ).bind(await sha256Hex(token)).first<{ role: Role; expires_at: number; email: string | null; accepted_at: number | null; project_id: string; project_name: string; project_kind: string; inviter_name: string | null; inviter_avatar: string | null }>();
+  if (!r) return c.json({ error: 'invite_expired' }, 410);
+  const user = c.get('user');
+  const member = await c.env.DB.prepare('SELECT role FROM project_members WHERE project_id = ? AND user_id = ?').bind(r.project_id, user.id).first<{ role: Role }>();
+  return c.json({
+    projectId: r.project_id,
+    projectName: r.project_name,
+    projectKind: r.project_kind,
+    role: r.role,
+    inviter: { name: r.inviter_name ?? '', avatarUrl: r.inviter_avatar },
+    email: r.email,
+    expiresAt: r.expires_at,
+    expired: r.expires_at <= Date.now() || (!!r.email && !!r.accepted_at && !member),
+    member: !!member,
+    match: !r.email || (user.email ?? '').trim().toLowerCase() === r.email,
+  });
+});
+
 invites.post('/accept', async (c) => {
   const body = await c.req.json<{ token?: unknown }>().catch(() => null);
   const token = typeof body?.token === 'string' ? body.token.trim() : '';
   if (!token.startsWith(INVITE_PREFIX)) return c.json({ error: 'invalid_invite' }, 400);
   const invite = await c.env.DB.prepare('SELECT * FROM project_invites WHERE id = ?')
-    .bind(await sha256Hex(token)).first<{ id: string; project_id: string; role: Role; expires_at: number }>();
+    .bind(await sha256Hex(token)).first<{ id: string; project_id: string; role: Role; expires_at: number; email: string | null; accepted_at: number | null }>();
   if (!invite || invite.expires_at <= Date.now()) return c.json({ error: 'invite_expired' }, 410);
   const user = c.get('user');
+  if (invite.email && (user.email ?? '').trim().toLowerCase() !== invite.email) return c.json({ error: 'invite_wrong_account', email: invite.email }, 403);
   const existing = await c.env.DB.prepare('SELECT role FROM project_members WHERE project_id = ? AND user_id = ?')
     .bind(invite.project_id, user.id).first<{ role: Role }>();
+  if (invite.email && invite.accepted_at && !existing) return c.json({ error: 'invite_expired' }, 410);
   const now = Date.now();
   if (!existing) {
     await c.env.DB.batch([
       c.env.DB.prepare('INSERT INTO project_members (project_id, user_id, role, added_at) VALUES (?, ?, ?, ?)').bind(invite.project_id, user.id, invite.role, now),
-      c.env.DB.prepare('UPDATE project_invites SET uses = uses + 1 WHERE id = ?').bind(invite.id),
+      c.env.DB.prepare('UPDATE project_invites SET uses = uses + 1, accepted_at = COALESCE(accepted_at, ?) WHERE id = ?').bind(now, invite.id),
     ]);
     await recordEvents(c.env, invite.project_id, user, [{ kind: 'member.join', target: user.id, title: user.name, detail: { role: invite.role } }], null, now);
   } else if (RANK[invite.role] > RANK[existing.role]) {

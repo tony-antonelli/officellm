@@ -14,11 +14,18 @@ use crate::shared::new_id;
 const FRESH: Duration = Duration::from_secs(60);
 const CACHE_FILE: &str = "catalog.json";
 
+fn cache_file() -> String {
+    match crate::shared::language() {
+        "vi" => CACHE_FILE.to_string(),
+        lang => format!("catalog.{lang}.json"),
+    }
+}
+
 pub struct MarketCatalog {
     bundled: BundledCatalog,
     source: Arc<dyn CatalogSource>,
     cache: PathBuf,
-    last: Mutex<Option<(Instant, RemoteCatalog)>>,
+    last: Mutex<Option<(Instant, &'static str, RemoteCatalog)>>,
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -43,6 +50,7 @@ fn to_template(r: &RemoteTemplate) -> Template {
         doc_types: r.doc_types.clone(),
         version: r.version.clone(),
         source: "market".into(),
+        ..Template::default()
     }
 }
 
@@ -57,13 +65,14 @@ impl MarketCatalog {
     }
 
     fn read_cache(&self) -> Option<RemoteCatalog> {
-        let t = fs::read_to_string(self.cache.join(CACHE_FILE)).ok()?;
+        let t = fs::read_to_string(self.cache.join(cache_file())).ok()?;
         serde_json::from_str(&t).ok()
     }
 
     fn remote(&self) -> Option<RemoteCatalog> {
-        if let Some((at, c)) = self.last.lock().unwrap().as_ref() {
-            if at.elapsed() < FRESH {
+        let lang = crate::shared::language();
+        if let Some((at, l, c)) = self.last.lock().unwrap().as_ref() {
+            if at.elapsed() < FRESH && *l == lang {
                 return Some(c.clone());
             }
         }
@@ -71,9 +80,9 @@ impl MarketCatalog {
             Ok(c) => {
                 let _ = fs::create_dir_all(&self.cache);
                 if let Ok(t) = serde_json::to_string(&c) {
-                    let _ = fs::write(self.cache.join(CACHE_FILE), t);
+                    let _ = fs::write(self.cache.join(cache_file()), t);
                 }
-                *self.last.lock().unwrap() = Some((Instant::now(), c.clone()));
+                *self.last.lock().unwrap() = Some((Instant::now(), lang, c.clone()));
                 Some(c)
             }
             Err(_) => self.read_cache(),

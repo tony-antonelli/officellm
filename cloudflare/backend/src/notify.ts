@@ -111,3 +111,45 @@ export async function deliver(env: Bindings, notices: Notice[]) {
   const to = new Map(rows.results.filter((r) => r.email && r.wants === 1).map((r) => [r.id, r.email as string]));
   await Promise.all(mailable.filter((n) => to.has(n.userId)).map((n) => sendMail(env, to.get(n.userId) as string, n).catch(() => false)));
 }
+
+export type InviteMail = { token: string; role: string; project: string; inviter: string; invitee: string | null; expiresAt: number };
+
+const ROLE_VI: Record<string, string> = { editor: 'chỉnh sửa', commenter: 'bình luận', viewer: 'xem' };
+
+export function renderInviteMail(m: InviteMail, base = '') {
+  const title = `${m.inviter} mời bạn tham gia ${m.project}`;
+  const open = `${base}/open/invite?t=${encodeURIComponent(m.token)}`;
+  const role = ROLE_VI[m.role] ?? m.role;
+  const until = new Date(m.expiresAt).toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
+  const hello = m.invitee ? `Chào ${m.invitee},` : 'Chào bạn,';
+  const text = [
+    title, '', hello, '',
+    `${m.inviter} mời bạn cùng làm dự án “${m.project}” trên OfficeLLM với quyền ${role}.`, '',
+    `Mở dự án: ${open}`, '',
+    `Lời mời có hiệu lực đến ${until} và chỉ dùng được với tài khoản OfficeLLM đăng nhập bằng email này.`,
+    'Chưa có OfficeLLM? Tải tại https://officellm.vn/download',
+  ].join('\n');
+  const font = "-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif";
+  const html = `<!doctype html><html><body style="margin:0;padding:0;background:#ffffff">
+<div style="max-width:520px;margin:0 auto;padding:32px 20px;font-family:${font};font-size:14px;line-height:1.6;color:#24292f">
+${base ? `<p style="margin:0 0 24px"><img src="${escape(base)}/assets/logo.png" width="28" height="28" alt="OfficeLLM" style="display:block;border:0;border-radius:6px"></p>` : ''}
+<p style="margin:0 0 8px;font-size:18px;font-weight:600">${escape(title)}</p>
+<p style="margin:0 0 16px;color:#57606a">${escape(hello)}</p>
+<p style="margin:0 0 24px"><b>${escape(m.inviter)}</b> mời bạn cùng làm dự án <b>${escape(m.project)}</b> trên OfficeLLM với quyền <b>${escape(role)}</b>.</p>
+<p style="margin:0 0 28px"><a href="${escape(open)}" style="display:inline-block;padding:10px 20px;border-radius:8px;background:#2f5bea;color:#ffffff;font-size:14px;font-weight:600;text-decoration:none">Mở dự án</a></p>
+<p style="margin:0 0 8px;font-size:12px;color:#8c959f">Lời mời có hiệu lực đến ${escape(until)} và chỉ dùng được với tài khoản OfficeLLM đăng nhập bằng email này.</p>
+<p style="margin:0;padding-top:16px;border-top:1px solid #eaeef2;font-size:12px;color:#8c959f">Chưa có OfficeLLM? <a href="https://officellm.vn/download" style="color:#2f5bea">Tải về</a>, đăng nhập bằng email này rồi bấm lại nút Mở dự án.</p>
+</div></body></html>`;
+  return { subject: title, text, html };
+}
+
+export async function sendInviteMail(env: Bindings, to: string, m: InviteMail) {
+  if (!env.RESEND_API_KEY || !env.RESEND_FROM) return false;
+  const mail = renderInviteMail(m, env.PUBLIC_URL ?? '');
+  const res = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ from: env.RESEND_FROM, to: [to], subject: mail.subject, text: mail.text, html: mail.html }),
+  });
+  return res.ok;
+}

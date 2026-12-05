@@ -12,8 +12,8 @@ use crate::domain::chat::ChatEvent;
 use crate::domain::history::{FileChange, FileMap, Origin};
 use crate::domain::project::Manifest;
 use crate::domain::sync::{
-    Author, CloudProject, CloudVersion, Comment, Invite, InviteInfo, Members, Role, SyncMeta,
-    SyncPhase, MARK_LOCAL,
+    Author, CloudProject, CloudVersion, Comment, Invite, InviteInfo, Limits, Members, Role,
+    SyncMeta, SyncPhase, MARK_LOCAL,
 };
 use crate::infrastructure::fs_store::FsProjectStore;
 use crate::infrastructure::history_store::FsHistoryStore;
@@ -32,6 +32,7 @@ struct Server {
     invites: Vec<InviteInfo>,
     seen: HashMap<String, u64>,
     seq: u64,
+    limits: Option<Limits>,
 }
 
 #[derive(Default)]
@@ -150,6 +151,14 @@ impl ProjectCloud for FakeCloud {
         s.head = Some(v.id.clone());
         Ok(v)
     }
+    fn limits(&self, _: &str, _: Option<&str>) -> CloudResult<Limits> {
+        self.s
+            .lock()
+            .unwrap()
+            .limits
+            .ok_or(CloudFail::Other("old server".into()))
+    }
+
     fn versions(&self, token: &str, _: &str, limit: usize) -> CloudResult<Vec<CloudVersion>> {
         self.project(token)?;
         let s = self.s.lock().unwrap();
@@ -201,6 +210,10 @@ impl ProjectCloud for FakeCloud {
             created_at: at,
             expires_at: 0,
             expired: false,
+            email: None,
+            accepted_at: None,
+            invitee_name: None,
+            invitee_avatar: None,
         });
         Ok(Invite {
             id,
@@ -444,6 +457,36 @@ fn pair() -> (
     let b = device(&cloud, "binh");
     let db = b.accept("inv_x", &temp(), "t").unwrap();
     (cloud, a, da, b, db)
+}
+
+#[test]
+fn share_limits_come_from_the_server() {
+    let cloud = Arc::new(FakeCloud::default());
+    let a = device(&cloud, "an");
+    let dir = project(DOC);
+    let fallback = a.preview(&dir).unwrap();
+    assert_eq!(
+        (fallback.limit, fallback.resource_limit),
+        (
+            Limits::default().project_bytes,
+            Limits::default().resource_bytes
+        )
+    );
+    let gb = 1024 * 1024 * 1024;
+    cloud.s.lock().unwrap().limits = Some(Limits {
+        project_bytes: gb,
+        resource_bytes: gb,
+    });
+    let b = device(&cloud, "binh");
+    let raised = b.preview(&dir).unwrap();
+    assert_eq!((raised.limit, raised.resource_limit), (gb, gb));
+    cloud.s.lock().unwrap().limits = Some(Limits {
+        project_bytes: 1,
+        resource_bytes: 1,
+    });
+    let small = device(&cloud, "chi");
+    let err = small.share(&dir, &[]).unwrap_err().to_string();
+    assert!(err.contains("MB"), "{err}");
 }
 
 #[test]
@@ -1793,4 +1836,142 @@ fn a_current_app_can_still_remove_a_plugin_for_everyone() {
     assert_eq!(a.sync(&da).phase, SyncPhase::Idle);
     assert_eq!(b.sync(&db).phase, SyncPhase::Idle);
     assert!(!db.join(".claude/plugins/uml/plugin.json").exists());
+}
+
+#[test]
+fn a_lost_shared_folder_comes_back_from_the_cloud() {
+    let cloud = Arc::new(FakeCloud::default());
+    let a = device(&cloud, "an");
+    let da = project(DOC);
+    let code = temp().join("ma-nguon");
+    std::fs::create_dir_all(code.join("src")).unwrap();
+    std::fs::write(code.join("src/app.rs"), "fn main() {}").unwrap();
+    let store = FsProjectStore::default();
+    let mut m = store.load(&da).unwrap();
+    m.truth.push(crate::domain::project::Truth {
+        id: "t-code".into(),
+        kind: crate::domain::project::EntryKind::Folder,
+        path: code.to_string_lossy().to_string(),
+        ..Default::default()
+    });
+    store.save(&da, &m).unwrap();
+    assert_eq!(
+        a.share(&da, &["t-code".into()]).unwrap().phase,
+        SyncPhase::Idle
+    );
+    assert_eq!(read(&da, "sources/ma-nguon/src/app.rs"), "fn main() {}");
+
+    std::fs::remove_dir_all(da.join("sources/ma-nguon")).unwrap();
+    std::fs::write(da.join("main.tex"), "moi\n").unwrap();
+    assert_eq!(a.sync(&da).phase, SyncPhase::Idle);
+    assert_eq!(read(&da, "sources/ma-nguon/src/app.rs"), "fn main() {}");
+
+    let b = device(&cloud, "binh");
+    let db = b.accept("inv_x", &temp(), "t").unwrap();
+    assert_eq!(read(&db, "sources/ma-nguon/src/app.rs"), "fn main() {}");
+    assert_eq!(read(&db, "main.tex"), "moi\n");
+}
+
+#[test]
+fn the_same_knowledge_attached_on_two_machines_stays_one_row() {
+    let (cloud, a, da, b, db) = pair();
+    let mine_a = temp().join("tham-khao.md");
+    std::fs::write(&mine_a, "ban cua an").unwrap();
+    let mine_b = temp().join("Tham-Khao.md");
+    std::fs::write(&mine_b, "ban cua binh").unwrap();
+    attach(&da, "t-zz-an", &mine_a);
+    a.update_shared(&da, &[]).unwrap();
+    attach(&db, "t-aa-binh", &mine_b);
+    b.update_shared(&db, &[]).unwrap();
+    for _ in 0..3 {
+        a.sync(&da);
+        b.sync(&db);
+    }
+    let store = FsProjectStore::default();
+    for (dir, path) in [(&da, &mine_a), (&db, &mine_b)] {
+        let m = store.load(dir).unwrap();
+        let rows: Vec<_> = m
+            .truth
+            .iter()
+            .filter(|t| t.name().eq_ignore_ascii_case("tham-khao.md"))
+            .collect();
+        assert_eq!(rows.len(), 1, "{:?}", m.truth);
+        assert_eq!(rows[0].id, "t-aa-binh");
+        assert!(!rows[0].inactive);
+        assert_eq!(Path::new(&rows[0].path), path.as_path());
+    }
+    let settled = cloud.s.lock().unwrap().seq;
+    for _ in 0..4 {
+        a.sync(&da);
+        b.sync(&db);
+    }
+    assert_eq!(cloud.s.lock().unwrap().seq, settled);
+    let head = head_of(&cloud);
+    assert_eq!(head.meta.truth.len(), 1, "{:?}", head.meta.truth);
+}
+
+#[test]
+fn different_knowledge_order_on_each_machine_makes_no_new_versions() {
+    let (cloud, a, da, b, db) = pair();
+    let outside = temp();
+    for (i, name) in ["mot.md", "hai.md", "ba.md"].iter().enumerate() {
+        let p = outside.join(name);
+        std::fs::write(&p, name).unwrap();
+        let store = FsProjectStore::default();
+        let mut m = store.load(&da).unwrap();
+        m.truth.push(crate::domain::project::Truth {
+            id: format!("t-{i}"),
+            path: p.to_string_lossy().to_string(),
+            added: 10 - i as u64,
+            ..Default::default()
+        });
+        store.save(&da, &m).unwrap();
+    }
+    a.update_shared(&da, &["t-1".into()]).unwrap();
+    for _ in 0..3 {
+        a.sync(&da);
+        b.sync(&db);
+    }
+    let settled = cloud.s.lock().unwrap().seq;
+    for _ in 0..4 {
+        b.sync(&db);
+        a.sync(&da);
+    }
+    assert_eq!(cloud.s.lock().unwrap().seq, settled);
+}
+
+#[test]
+fn twins_left_by_an_older_version_fold_on_the_next_sync() {
+    let (_, a, da, _, _) = pair();
+    let mine = temp().join("tham-khao");
+    std::fs::create_dir_all(&mine).unwrap();
+    let store = FsProjectStore::default();
+    let mut m = store.load(&da).unwrap();
+    for t in [
+        crate::domain::project::Truth {
+            id: "t-mine".into(),
+            kind: crate::domain::project::EntryKind::Folder,
+            path: mine.to_string_lossy().to_string(),
+            description: "cua toi".into(),
+            ..Default::default()
+        },
+        crate::domain::project::Truth {
+            id: "t-from-binh".into(),
+            kind: crate::domain::project::EntryKind::Folder,
+            label: "tham-khao".into(),
+            inactive: true,
+            ..Default::default()
+        },
+    ] {
+        m.truth.push(t);
+    }
+    store.save(&da, &m).unwrap();
+    a.update_shared(&da, &[]).unwrap();
+    a.sync(&da);
+    let m = store.load(&da).unwrap();
+    assert_eq!(m.truth.len(), 1, "{:?}", m.truth);
+    assert_eq!(m.truth[0].id, "t-from-binh");
+    assert!(!m.truth[0].inactive);
+    assert_eq!(Path::new(&m.truth[0].path), mine.as_path());
+    assert_eq!(m.truth[0].description, "cua toi");
 }

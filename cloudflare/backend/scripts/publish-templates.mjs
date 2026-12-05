@@ -40,12 +40,22 @@ const buildKit = (kit, root) => {
     const files = join(dir, 'files');
     mkdirSync(join(files, 'slides'), { recursive: true });
     mkdirSync(join(files, 'layouts'), { recursive: true });
-    const template = { name: spec.name, description: spec.description, kind: 'slides', main: 'deck.json', docTypes: kit.docTypes };
+    const template = { name: spec.name, description: spec.description, kind: 'slides', main: 'deck.json', docTypes: kit.docTypes, ...(spec.i18n ? { i18n: spec.i18n } : {}) };
     writeFileSync(join(dir, 'template.json'), `${JSON.stringify(template)}\n`);
     writeFileSync(join(files, 'theme.css'), `${base}\n\n${readFileSync(join(themeDir, 'theme.css'), 'utf8').trimEnd()}\n`);
     if (existsSync(join(themeDir, 'LICENSE'))) copyFileSync(join(themeDir, 'LICENSE'), join(files, 'THEME-LICENSE.txt'));
     for (const f of layouts) copyFileSync(join(src, 'layouts', f), join(files, 'layouts', f));
     for (const n of kit.deck) copyFileSync(join(src, 'layouts', `${n}.html`), join(files, 'slides', `${n}.html`));
+    const localeRoot = join(src, 'locales');
+    for (const lang of existsSync(localeRoot) ? readdirSync(localeRoot).filter((l) => /^[a-z]{2}$/.test(l)) : []) {
+      const from = join(localeRoot, lang, 'layouts');
+      if (!existsSync(from)) continue;
+      const to = join(dir, 'locales', lang);
+      mkdirSync(join(to, 'slides'), { recursive: true });
+      mkdirSync(join(to, 'layouts'), { recursive: true });
+      for (const f of readdirSync(from).filter((x) => x.endsWith('.html'))) copyFileSync(join(from, f), join(to, 'layouts', f));
+      for (const n of kit.deck) if (existsSync(join(from, `${n}.html`))) copyFileSync(join(from, `${n}.html`), join(to, 'slides', `${n}.html`));
+    }
     const deck = { title: '{{TEN_DU_AN}}', theme: 'theme.css', slides: kit.deck.map((n) => `slides/${n}.html`) };
     writeFileSync(join(files, 'deck.json'), `${JSON.stringify(deck, null, 2)}\n`);
     return [spec.template, { dir, info: { position: kit.position + i, author: spec.author ?? kit.author } }];
@@ -69,11 +79,32 @@ const entries = [
   ...(config.slideKit ? buildKit(config.slideKit, kitRoot) : []),
 ];
 
-for (const [id, { dir, info }] of entries) {
-  if (only.length && !only.includes(id)) continue;
-  const spec = JSON.parse(readFileSync(join(dir, 'template.json'), 'utf8'));
-  const files = walk(dir).map((f) => relative(dir, f)).sort();
+const LOCALES = 'locales';
 
+const localeVariant = (dir, spec, lang) => {
+  const overlay = join(dir, LOCALES, lang);
+  if (!existsSync(overlay)) return null;
+  const work = mkdtempSync(join(tmpdir(), `officellm-template-${lang}-`));
+  const files = join(work, 'files');
+  mkdirSync(files, { recursive: true });
+  const copyTree = (from) => {
+    if (!existsSync(from)) return;
+    for (const f of walk(from)) {
+      const to = join(files, relative(from, f));
+      mkdirSync(dirname(to), { recursive: true });
+      copyFileSync(f, to);
+    }
+  };
+  copyTree(join(dir, 'files'));
+  copyTree(overlay);
+  const t = spec.i18n?.[lang] ?? {};
+  const { i18n, ...rest } = spec;
+  writeFileSync(join(work, 'template.json'), `${JSON.stringify({ ...rest, name: t.name ?? spec.name, description: t.description ?? spec.description })}\n`);
+  return work;
+};
+
+const publish = async (id, dir, info, spec, lang) => {
+  const files = walk(dir).map((f) => relative(dir, f)).filter((f) => !f.startsWith(`${LOCALES}/`)).sort();
   const hash = createHash('sha256');
   for (const f of files) hash.update(f).update('\0').update(readFileSync(join(dir, f)));
   const version = `${info.version ?? '1.0.0'}-${hash.digest('hex').slice(0, 8)}`;
@@ -84,9 +115,10 @@ for (const [id, { dir, info }] of entries) {
   const bytes = readFileSync(archive);
   rmSync(work, { recursive: true, force: true });
 
+  const local = lang ? spec.i18n?.[lang] ?? {} : {};
   const meta = {
-    title: info.title ?? spec.name,
-    summary: info.summary ?? spec.description,
+    title: lang ? local.name ?? spec.name : info.title ?? spec.name,
+    summary: lang ? local.description ?? spec.description : info.summary ?? spec.description,
     kind: spec.kind,
     docTypes: info.docTypes ?? spec.docTypes ?? [],
     main: spec.main,
@@ -94,30 +126,51 @@ for (const [id, { dir, info }] of entries) {
     author: info.author ?? config.author ?? '',
     files: files.length,
     position: info.position ?? 0,
+    languages: spec.languages ?? [],
   };
-  console.log(`${id} ${version} ${meta.kind} [${meta.docTypes.join(', ')}] ${files.length} files ${(bytes.length / 1024).toFixed(0)} KiB`);
+  const tag = lang ? `${id} [${lang}]` : id;
+  console.log(`${tag} ${version} ${meta.kind} [${meta.docTypes.join(', ')}] ${files.length} files ${(bytes.length / 1024).toFixed(0)} KiB`);
   const preview = previewOf(dir, spec);
   if (preview) console.log(`  preview: ${preview.slides.length} slides`);
-  if (out && preview) writeFileSync(join(resolve(out), `${id}.preview.json`), JSON.stringify(preview));
-  if (dryRun) continue;
+  if (out && preview) writeFileSync(join(resolve(out), `${id}${lang ? `.${lang}` : ''}.preview.json`), JSON.stringify(preview));
+  if (dryRun) return;
 
+  const langHeader = lang ? { 'x-template-lang': lang } : {};
   const res = await fetch(`${api}/admin/market/templates/${id}`, {
     method: 'PUT',
     headers: {
       authorization: `Bearer ${token}`,
       'content-type': 'application/zip',
       'x-template-meta': encodeURIComponent(JSON.stringify(meta)),
+      ...langHeader,
     },
     body: bytes,
   });
-  if (!res.ok) throw new Error(`${id}: ${res.status} ${await res.text()}`);
+  if (!res.ok) throw new Error(`${tag}: ${res.status} ${await res.text()}`);
   if (preview) {
     const shown = await fetch(`${api}/admin/market/templates/${id}/preview`, {
       method: 'PUT',
-      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', ...langHeader },
       body: JSON.stringify(preview),
     });
-    if (!shown.ok) throw new Error(`${id} preview: ${shown.status} ${await shown.text()}`);
+    if (!shown.ok) throw new Error(`${tag} preview: ${shown.status} ${await shown.text()}`);
+  }
+};
+
+for (const [id, { dir, info }] of entries) {
+  if (only.length && !only.includes(id)) continue;
+  const spec = JSON.parse(readFileSync(join(dir, 'template.json'), 'utf8'));
+  await publish(id, dir, info, spec, null);
+  const langs = existsSync(join(dir, LOCALES)) ? readdirSync(join(dir, LOCALES)).filter((l) => /^[a-z]{2}$/.test(l) && l !== 'vi') : [];
+  for (const lang of langs) {
+    if (spec.languages?.length && !spec.languages.includes(lang)) continue;
+    const variant = localeVariant(dir, spec, lang);
+    if (!variant) continue;
+    try {
+      await publish(id, variant, info, { ...spec, ...JSON.parse(readFileSync(join(variant, 'template.json'), 'utf8')), i18n: spec.i18n }, lang);
+    } finally {
+      rmSync(variant, { recursive: true, force: true });
+    }
   }
 }
 

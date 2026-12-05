@@ -7,8 +7,8 @@ use crate::domain::history::FileMap;
 use crate::domain::plugin::MarketPlugin;
 use crate::domain::skill::MarketSkill;
 use crate::domain::sync::{
-    CloudProject, CloudVersion, Comment, EventPage, EventQuery, Invite, InviteInfo, Members, Role,
-    SyncMeta,
+    CloudProject, CloudVersion, Comment, EventPage, EventQuery, Invite, InviteInfo, Limits,
+    Members, Role, SyncMeta,
 };
 use crate::error::{AppError, AppResult};
 use crate::ports::{
@@ -354,6 +354,8 @@ fn fail(e: ureq::Error) -> CloudFail {
     }
 }
 
+const LANG_HEADER: &str = "x-officellm-lang";
+
 fn bearer(token: &str) -> String {
     format!("Bearer {token}")
 }
@@ -461,6 +463,13 @@ impl ProjectCloud for HttpCloud {
     fn head(&self, token: &str, id: &str) -> CloudResult<(CloudProject, Option<CloudVersion>)> {
         let r: HeadReply = self.get_json(token, &format!("/v1/projects/{id}/head"))?;
         Ok((r.project, r.head))
+    }
+
+    fn limits(&self, token: &str, project: Option<&str>) -> CloudResult<Limits> {
+        match project {
+            Some(id) => self.get_json(token, &format!("/v1/projects/{id}/limits")),
+            None => self.get_json(token, "/v1/me/limits"),
+        }
     }
 
     fn versions(&self, token: &str, id: &str, limit: usize) -> CloudResult<Vec<CloudVersion>> {
@@ -608,6 +617,40 @@ impl ProjectCloud for HttpCloud {
             .invites)
     }
 
+    fn invitee(&self, token: &str, id: &str, email: &str) -> CloudResult<serde_json::Value> {
+        self.get_json(
+            token,
+            &format!(
+                "/v1/projects/{id}/invitee?email={}",
+                urlencoding_path(email)
+            ),
+        )
+    }
+
+    fn invite_email(
+        &self,
+        token: &str,
+        id: &str,
+        email: &str,
+        role: Role,
+    ) -> CloudResult<serde_json::Value> {
+        self.send_json(
+            token,
+            "POST",
+            &format!("/v1/projects/{id}/invites/email"),
+            json!({ "email": email, "role": role }),
+        )
+    }
+
+    fn invite_preview(&self, token: &str, invite: &str) -> CloudResult<serde_json::Value> {
+        self.send_json(
+            token,
+            "POST",
+            "/v1/invites/preview",
+            json!({ "token": invite }),
+        )
+    }
+
     fn revoke_invite(&self, token: &str, id: &str, invite: &str) -> CloudResult<()> {
         self.agent
             .delete(self.url(&format!("/v1/projects/{id}/invites/{invite}")))
@@ -735,6 +778,7 @@ impl crate::ports::CatalogSource for HttpCloud {
         let mut r = self
             .agent
             .get(self.url("/v1/market/catalog"))
+            .header(LANG_HEADER, crate::shared::language())
             .call()
             .map_err(offline)?;
         r.body_mut().read_json().map_err(offline)
@@ -742,7 +786,12 @@ impl crate::ports::CatalogSource for HttpCloud {
 
     fn template_archive(&self, id: &str) -> AppResult<SkillArchive> {
         let path = format!("/v1/market/templates/{}/archive", urlencoding_path(id));
-        let mut r = match self.agent.get(self.url(&path)).call() {
+        let mut r = match self
+            .agent
+            .get(self.url(&path))
+            .header(LANG_HEADER, crate::shared::language())
+            .call()
+        {
             Ok(r) => r,
             Err(ureq::Error::StatusCode(404)) => {
                 return Err(tr!(
@@ -780,7 +829,12 @@ impl crate::ports::CatalogSource for HttpCloud {
         id: &str,
     ) -> AppResult<Option<crate::domain::catalog::TemplatePreview>> {
         let path = format!("/v1/market/templates/{}/preview", urlencoding_path(id));
-        match self.agent.get(self.url(&path)).call() {
+        match self
+            .agent
+            .get(self.url(&path))
+            .header(LANG_HEADER, crate::shared::language())
+            .call()
+        {
             Ok(mut r) => r.body_mut().read_json().map(Some).map_err(offline),
             Err(ureq::Error::StatusCode(404)) => Ok(None),
             Err(e) => Err(offline(e)),

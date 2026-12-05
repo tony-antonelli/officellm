@@ -11,7 +11,7 @@ const tmeta = (over: Record<string, unknown> = {}) =>
   encodeURIComponent(JSON.stringify({ title: 'Đồ án PTIT', summary: 'Theo QĐ 4228', kind: 'docs', docTypes: ['thesis'], main: 'main.tex', version: '1.0.0', files: 4, ...over }));
 const auth = { authorization: `Bearer ${ADMIN}` };
 
-type Catalog = { docTypes: { id: string; kind: string; label: { vi: string; en: string } }[]; templates: { id: string; docTypes: string[]; kind: string; version: string; sha256: string }[] };
+type Catalog = { docTypes: { id: string; kind: string; label: { vi: string; en: string } }[]; templates: { id: string; title: string; summary: string; docTypes: string[]; kind: string; version: string; sha256: string }[] };
 
 describe('catalog', () => {
   it('serves the seeded document types', async () => {
@@ -73,6 +73,42 @@ describe('catalog', () => {
     await preview({ theme: '', slides: ['<a>'] });
     expect((await call('/admin/market/templates/tc', { method: 'DELETE', headers: auth })).status).toBe(200);
     expect(await env.BUCKET.head('market/templates/tc/1.1.0-preview.json')).toBeNull();
+  });
+
+  it('serves a language picked by header and keeps requests without it on the Vietnamese base', async () => {
+    const put = (id: string, body: Uint8Array, m: string, extra: Record<string, string> = {}) =>
+      call(`/admin/market/templates/${id}`, { method: 'PUT', headers: { ...auth, ...extra, 'x-template-meta': m, 'content-type': 'application/zip' }, body });
+    const en = { 'x-officellm-lang': 'en' };
+    expect((await put('bc', zip('vi'), tmeta({ title: 'Báo cáo chung', summary: 'Báo cáo gọn', version: '1.0.0-aa' }))).status).toBe(200);
+    expect((await put('ptit', zip('ptit'), tmeta({ title: 'Đồ án PTIT', version: '1.0.0-bb', languages: ['vi'] }))).status).toBe(200);
+    expect((await put('ghost', zip('x'), tmeta({ title: 'General report', summary: 'S', version: '1.0.0-cc' }), { 'x-template-lang': 'en' })).status).toBe(404);
+    expect((await put('bc', zip('x'), tmeta({ version: '1.0.0-cc' }), { 'x-template-lang': 'vi' })).status).toBe(400);
+    expect((await put('bc', zip('en'), tmeta({ title: 'General report', summary: 'A compact report', version: '1.0.0-dd' }), { 'x-template-lang': 'en' })).status).toBe(200);
+
+    const plain = (await (await call('/v1/market/catalog')).json()) as Catalog;
+    expect(plain.templates.filter((t) => ['bc', 'ptit'].includes(t.id)).map((t) => [t.id, t.title, t.version])).toEqual([['bc', 'Báo cáo chung', '1.0.0-aa'], ['ptit', 'Đồ án PTIT', '1.0.0-bb']]);
+    const english = (await (await call('/v1/market/catalog', { headers: en })).json()) as Catalog;
+    expect(english.templates.filter((t) => ['bc', 'ptit'].includes(t.id)).map((t) => [t.id, t.title, t.summary, t.version])).toEqual([['bc', 'General report', 'A compact report', '1.0.0-dd']]);
+    const french = (await (await call('/v1/market/catalog', { headers: { 'x-officellm-lang': 'fr' } })).json()) as Catalog;
+    expect(french.templates.filter((t) => ['bc', 'ptit'].includes(t.id)).map((t) => t.title)).toEqual(['Báo cáo chung']);
+
+    expect(new Uint8Array(await (await call('/v1/market/templates/bc/archive')).arrayBuffer())).toEqual(zip('vi'));
+    const enArchive = await call('/v1/market/templates/bc/archive', { headers: en });
+    expect(enArchive.headers.get('x-template-version')).toBe('1.0.0-dd');
+    expect(enArchive.headers.get('x-template-sha256')).toBe(english.templates.find((t) => t.id === 'bc')!.sha256);
+    expect(new Uint8Array(await enArchive.arrayBuffer())).toEqual(zip('en'));
+
+    const preview = (body: unknown, extra: Record<string, string> = {}) =>
+      call('/admin/market/templates/bc/preview', { method: 'PUT', headers: { ...auth, ...extra, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    expect((await preview({ theme: '', slides: ['<p>Xin chào</p>'] })).status).toBe(200);
+    expect((await preview({ theme: '', slides: ['<p>Hello</p>'] }, { 'x-template-lang': 'en' })).status).toBe(200);
+    expect(await (await call('/v1/market/templates/bc/preview')).json()).toEqual({ theme: '', slides: ['<p>Xin chào</p>'] });
+    expect(await (await call('/v1/market/templates/bc/preview', { headers: en })).json()).toEqual({ theme: '', slides: ['<p>Hello</p>'] });
+
+    expect((await call('/admin/market/templates/bc', { method: 'DELETE', headers: auth })).status).toBe(200);
+    expect(await env.BUCKET.head('market/templates/bc/1.0.0-dd.en.zip')).toBeNull();
+    expect((await call('/v1/market/templates/bc/archive', { headers: en })).status).toBe(404);
+    await call('/admin/market/templates/ptit', { method: 'DELETE', headers: auth });
   });
 
   it('replaces document types', async () => {

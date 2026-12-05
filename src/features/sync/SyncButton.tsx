@@ -5,10 +5,11 @@ import { useAccount } from '../../shared/account';
 import { fmtSize, timeAgo } from '../../shared/format';
 import { useT } from '../../shared/i18n';
 import { tint } from '../../shared/people';
-import type { Invite, InviteInfo, Members, Peer, SharePreview, SyncRole, SyncStatus, Transfer } from '../../shared/types';
-import { ICheck, ICloud, ICopy, IDoc, IFolder, IRefresh, ITrash } from '../../shared/ui/Icons';
+import type { InviteInfo, Members, Peer, SharePreview, SyncRole, SyncStatus, Transfer } from '../../shared/types';
+import { ICloud, IDoc, IFolder, IMail, IRefresh, ITrash } from '../../shared/ui/Icons';
 import { useOpenSettings } from '../../shared/ui/SettingsContext';
 import Select from '../../shared/ui/Select';
+import InviteByEmail from './InviteByEmail';
 import { TransferLine, useTransfer } from './Transfer';
 
 const TONE: Record<SyncStatus['phase'], string> = {
@@ -135,10 +136,7 @@ function SharePanel({ path, name, status, setStatus, onClose, onOpenFile, transf
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [members, setMembers] = useState<Members | null>(null);
-  const [inviteRole, setInviteRole] = useState<SyncRole>('editor');
-  const [invite, setInvite] = useState<Invite | null>(null);
   const [codes, setCodes] = useState<InviteInfo[]>([]);
-  const [copied, setCopied] = useState(false);
   const [preview, setPreview] = useState<SharePreview | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [initial, setInitial] = useState<Set<string>>(new Set());
@@ -185,24 +183,11 @@ function SharePanel({ path, name, status, setStatus, onClose, onOpenFile, transf
     });
   };
   const fork = () => { onClose(); onFork?.(); };
-  const createInvite = () => run(async () => {
-    const made = await syncApi.invite(path, inviteRole);
-    setInvite(made);
-    setCopied(false);
-    setCodes(await syncApi.invites(path));
-  });
-  const revoke = async (id: string) => {
-    if (!(await ask(t.sync.revokeConfirm, { kind: 'warning' }))) return;
-    await run(async () => {
-      setCodes(await syncApi.revokeInvite(path, id));
-      if (invite?.id === id) setInvite(null);
-    });
+  const revoke = async (c: InviteInfo) => {
+    if (!(await ask(c.email ? t.sync.cancelInviteConfirm(c.inviteeName || c.email) : t.sync.revokeConfirm, { kind: 'warning' }))) return;
+    await run(async () => setCodes(await syncApi.revokeInvite(path, c.id)));
   };
-  const copy = async () => {
-    if (!invite) return;
-    await navigator.clipboard.writeText(invite.token);
-    setCopied(true);
-  };
+  const open = codes.filter((c) => !c.acceptedAt && !(c.expired && !c.email));
   const setRole = (user: string, role: SyncRole) => run(async () => setMembers(await syncApi.setRole(path, user, role)));
   const remove = async (user: string, who: string) => {
     if (!(await ask(t.sync.removeConfirm(who), { kind: 'warning' }))) return;
@@ -285,30 +270,27 @@ function SharePanel({ path, name, status, setStatus, onClose, onOpenFile, transf
             </div>
           )}
 
-          {owner && (
-            <div className="share-invite">
-              <Select<SyncRole> value={inviteRole} onChange={(v) => { setInviteRole(v); setInvite(null); }}
-                options={(['editor', 'commenter', 'viewer'] as const).map((r) => ({ value: r, label: t.sync.roles[r] }))} />
-              <button className="btn sm" disabled={busy} onClick={createInvite}>{t.sync.createInvite}</button>
-            </div>
-          )}
-          {invite && (
-            <div className="share-token" title={t.sync.inviteHint}>
-              <code className="ellipsis">{invite.token}</code>
-              <button className="icon-btn sm" title={copied ? t.sync.copied : t.sync.copy} onClick={copy}>{copied ? <ICheck size={13} /> : <ICopy size={13} />}</button>
-            </div>
-          )}
+          {owner && <InviteByEmail path={path} onInvited={() => { void syncApi.invites(path).then(setCodes).catch(() => {}); }} />}
 
-          {owner && codes.length > 0 && (
+          {owner && open.length > 0 && (
             <>
-              <div className="share-label">{t.sync.invites}</div>
-              <div className="share-list">
-                {codes.map((c) => (
-                  <div key={c.id} className={`share-item ${c.expired ? 'gone' : ''}`}>
-                    <span className="share-tag">{t.sync.roles[c.role]}</span>
-                    <span className="ellipsis share-name">{t.sync.inviteUses(c.uses)}</span>
-                    <span className="muted share-size">{c.expired ? t.sync.inviteExpired : timeAgo(c.createdAt)}</span>
-                    <button className="icon-btn sm danger" title={t.sync.revoke} disabled={busy} onClick={() => revoke(c.id)}><ITrash size={13} /></button>
+              <div className="share-label">{t.sync.invitations}</div>
+              <div className="share-people">
+                {open.map((c) => (
+                  <div key={c.id} className={`share-person ${c.expired ? 'gone' : ''}`}>
+                    {c.inviteeAvatar
+                      ? <img src={c.inviteeAvatar} alt="" referrerPolicy="no-referrer" />
+                      : <span className="sync-avatar">{c.email ? (c.inviteeName || c.email)[0].toUpperCase() : <IMail size={13} />}</span>}
+                    <span className="share-who">
+                      <span className="ellipsis">{c.email ? c.inviteeName || c.email : t.sync.inviteOldCode}</span>
+                      <span className="ellipsis muted">
+                        {c.email
+                          ? `${c.inviteeName ? `${c.email} · ` : ''}${c.expired ? t.sync.inviteExpired : `${t.sync.inviteWaiting} · ${timeAgo(c.createdAt)}`}`
+                          : t.sync.inviteUses(c.uses)}
+                      </span>
+                    </span>
+                    <span className="muted share-role">{t.sync.roles[c.role]}</span>
+                    <button className="icon-btn sm danger" title={t.sync.revoke} disabled={busy} onClick={() => revoke(c)}><ITrash size={13} /></button>
                   </div>
                 ))}
               </div>

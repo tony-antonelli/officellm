@@ -228,6 +228,36 @@ pub async fn sync_invite(s: State<'_, AppState>, path: String, role: Role) -> Ap
 }
 
 #[tauri::command]
+pub async fn sync_invitee(
+    s: State<'_, AppState>,
+    path: String,
+    email: String,
+) -> AppResult<serde_json::Value> {
+    blocking(&s, move |svc| svc.invitee(Path::new(&path), &email)).await
+}
+
+#[tauri::command]
+pub async fn sync_invite_email(
+    s: State<'_, AppState>,
+    path: String,
+    email: String,
+    role: Role,
+) -> AppResult<serde_json::Value> {
+    blocking(&s, move |svc| {
+        svc.invite_email(Path::new(&path), &email, role)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn sync_invite_preview(
+    s: State<'_, AppState>,
+    token: String,
+) -> AppResult<serde_json::Value> {
+    blocking(&s, move |svc| svc.invite_preview(&token)).await
+}
+
+#[tauri::command]
 pub async fn sync_set_role(
     s: State<'_, AppState>,
     path: String,

@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use super::system::{copy_dir, walk_files};
-use crate::domain::catalog::{DocType, Recent, Template, TemplatePreview};
+use crate::domain::catalog::{DocType, Recent, Template, TemplatePreview, LOCALES_DIR};
 use crate::domain::skill::{fits_language, frontmatter, SKILL_FILE};
 use crate::error::{AppError, AppResult};
 use crate::ports::{RecentStore, TemplateCatalog};
@@ -78,6 +78,10 @@ pub(crate) fn instantiate_dir(
     if files.is_dir() {
         copy_dir(&files, dest)?;
     }
+    let overlay = dir.join(LOCALES_DIR).join(crate::shared::language());
+    if overlay.is_dir() {
+        copy_dir(&overlay, dest)?;
+    }
     for f in walk_files(dest, &TEXT_EXT) {
         if let Ok(t) = fs::read_to_string(&f) {
             if t.contains(NAME_PLACEHOLDER) {
@@ -107,18 +111,20 @@ pub(crate) fn preview_dir(dir: &Path, tpl: &Template) -> Option<TemplatePreview>
         return None;
     }
     let files = dir.join("files");
-    let deck: serde_json::Value = serde_json::from_str(&read_small(&files, &tpl.main)?).ok()?;
+    let overlay = dir.join(LOCALES_DIR).join(crate::shared::language());
+    let read = |rel: &str| read_small(&overlay, rel).or_else(|| read_small(&files, rel));
+    let deck: serde_json::Value = serde_json::from_str(&read(&tpl.main)?).ok()?;
     let theme = deck
         .get("theme")
         .and_then(|v| v.as_str())
-        .and_then(|rel| read_small(&files, rel))
+        .and_then(read)
         .unwrap_or_default();
     let slides: Vec<String> = deck
         .get("slides")?
         .as_array()?
         .iter()
         .filter_map(|v| v.as_str())
-        .filter_map(|rel| read_small(&files, rel))
+        .filter_map(read)
         .take(PREVIEW_SLIDES)
         .collect();
     (!slides.is_empty()).then_some(TemplatePreview { theme, slides })
@@ -146,7 +152,7 @@ impl BundledCatalog {
         let mut tpl: Template = serde_json::from_str(&t).ok()?;
         tpl.id = id.to_string();
         tpl.source = "bundled".into();
-        Some(tpl)
+        Some(tpl.localized(crate::shared::language()))
     }
 }
 
@@ -156,6 +162,7 @@ impl TemplateCatalog for BundledCatalog {
             .map(|rd| {
                 rd.flatten()
                     .filter_map(|e| self.read_template(&e.file_name().to_string_lossy()))
+                    .filter(|t| t.offered_in(crate::shared::language()))
                     .collect()
             })
             .unwrap_or_default()

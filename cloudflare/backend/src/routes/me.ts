@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import type { AppEnv } from '../env';
 import { requireUser, revokeAllSessions } from '../sessions';
 import { findUser, identitiesOf } from '../users';
+import { limitsFor } from '../limits';
 import { deleteAllFiles } from './files';
 import { deleteOwnedProjects } from './projects';
 
@@ -15,6 +16,8 @@ me.get('/', async (c) => {
   const user = c.get('user');
   return c.json({ ...user, providers: await identitiesOf(c.env, user.id) });
 });
+
+me.get('/limits', async (c) => c.json(await limitsFor(c.env, c.get('user').id)));
 
 me.patch('/', async (c) => {
   const body = await c.req.json<{ name?: unknown }>().catch(() => null);

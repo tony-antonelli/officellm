@@ -7,6 +7,22 @@ use super::project::{EntryKind, Resource, Truth};
 
 pub const SHARE_LIMIT: u64 = 200 * 1024 * 1024;
 pub const RESOURCE_LIMIT: u64 = 100 * 1024 * 1024;
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Limits {
+    pub project_bytes: u64,
+    pub resource_bytes: u64,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            project_bytes: SHARE_LIMIT,
+            resource_bytes: RESOURCE_LIMIT,
+        }
+    }
+}
+
 pub const LOCAL_ONLY: [&str; 1] = ["AGENTS.md"];
 pub const SHARED_DIR: &str = "sources";
 pub const LEGACY_SHARED_DIR: &str = "tri-thuc";
@@ -46,6 +62,73 @@ pub struct SyncMeta {
 }
 
 pub const SYNC_FORMAT: u32 = 2;
+
+impl SyncMeta {
+    pub fn canonical(mut self) -> Self {
+        sort_truth(&mut self.truth);
+        self.resources
+            .sort_by(|a, b| (a.added, &a.id).cmp(&(b.added, &b.id)));
+        self
+    }
+
+    pub fn same_as(&self, other: &SyncMeta) -> bool {
+        let norm = |m: &SyncMeta| {
+            SyncMeta {
+                format: SYNC_FORMAT,
+                incoming: vec![],
+                ..m.clone()
+            }
+            .canonical()
+        };
+        norm(self) == norm(other)
+    }
+}
+
+pub fn sort_truth(truth: &mut [Truth]) {
+    truth.sort_by(|a, b| (a.added, &a.id).cmp(&(b.added, &b.id)));
+}
+
+pub fn fold_same_name(own: &mut [Truth], incoming: Vec<Truth>) -> Vec<Truth> {
+    let placeholder = |t: &Truth| t.inactive && t.path.is_empty();
+    let mut dropped: Vec<String> = vec![];
+    for o in own.iter_mut().filter(|o| !o.inactive) {
+        let twins: Vec<&Truth> = incoming
+            .iter()
+            .filter(|p| placeholder(p) && p.id != o.id && o.same_source(p))
+            .collect();
+        let Some(first) = twins.iter().min_by(|a, b| a.id.cmp(&b.id)) else {
+            continue;
+        };
+        dropped.extend(twins.iter().map(|p| p.id.clone()));
+        if first.id < o.id {
+            o.id = first.id.clone();
+            o.added = first.added;
+            o.label = first.label.clone();
+            if !first.description.trim().is_empty() {
+                o.description = first.description.clone();
+            }
+        }
+    }
+    let mut kept: Vec<Truth> = vec![];
+    for t in incoming {
+        if dropped.contains(&t.id) {
+            continue;
+        }
+        if placeholder(&t) {
+            if let Some(i) = kept
+                .iter()
+                .position(|k| placeholder(k) && k.same_source(&t))
+            {
+                if t.id < kept[i].id {
+                    kept[i] = t;
+                }
+                continue;
+            }
+        }
+        kept.push(t);
+    }
+    kept
+}
 
 pub fn unseen_by_legacy(path: &str) -> bool {
     path.starts_with(".claude/plugins/")
@@ -333,6 +416,14 @@ pub struct InviteInfo {
     pub created_at: u64,
     pub expires_at: u64,
     pub expired: bool,
+    #[serde(default)]
+    pub email: Option<String>,
+    #[serde(default)]
+    pub accepted_at: Option<u64>,
+    #[serde(default)]
+    pub invitee_name: Option<String>,
+    #[serde(default)]
+    pub invitee_avatar: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -633,11 +724,57 @@ pub fn merge_meta(base: Option<&SyncMeta>, local: &SyncMeta, remote: &SyncMeta) 
         incoming: vec![],
         format: SYNC_FORMAT,
     }
+    .canonical()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn truth(id: &str, path: &str, label: &str, added: u64) -> Truth {
+        Truth {
+            id: id.into(),
+            path: path.into(),
+            kind: EntryKind::Folder,
+            label: label.into(),
+            inactive: path.is_empty(),
+            added,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn placeholders_fold_into_the_local_source_with_the_same_name() {
+        let mut own = vec![truth("t-m", "/Users/x/refs/tham-khao", "", 5)];
+        let incoming = vec![
+            truth("t-c", "", "Tham-Khao", 2),
+            truth("t-z", "", "tham-khao", 9),
+            truth("t-p", "", "Paper", 3),
+            truth("t-q", "", "Paper", 1),
+            truth("t-s", "sources/x", "", 4),
+        ];
+        let kept = fold_same_name(&mut own, incoming);
+        assert_eq!(own[0].id, "t-c");
+        assert_eq!(own[0].path, "/Users/x/refs/tham-khao");
+        assert_eq!(own[0].added, 2);
+        let ids: Vec<&str> = kept.iter().map(|t| t.id.as_str()).collect();
+        assert_eq!(ids, vec!["t-p", "t-s"]);
+    }
+
+    #[test]
+    fn meta_order_does_not_count_as_a_change() {
+        let a = SyncMeta {
+            truth: vec![truth("t-2", "", "b", 2), truth("t-1", "", "a", 1)],
+            ..Default::default()
+        };
+        let b = SyncMeta {
+            truth: vec![truth("t-1", "", "a", 1), truth("t-2", "", "b", 2)],
+            format: SYNC_FORMAT,
+            ..Default::default()
+        };
+        assert!(a.same_as(&b));
+        assert_eq!(a.canonical().truth[0].id, "t-1");
+    }
 
     fn s(x: &str) -> Option<String> {
         Some(x.to_string())

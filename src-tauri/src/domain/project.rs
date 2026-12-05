@@ -52,19 +52,29 @@ pub struct Truth {
 }
 
 impl Truth {
-    pub fn unshared(&self) -> Truth {
-        let label = if self.label.is_empty() {
+    pub fn name(&self) -> String {
+        if self.label.is_empty() {
             std::path::Path::new(&self.path)
                 .file_name()
                 .map(|n| n.to_string_lossy().to_string())
                 .unwrap_or_default()
         } else {
             self.label.clone()
-        };
+        }
+    }
+
+    pub fn same_source(&self, other: &Truth) -> bool {
+        let name = self.name();
+        self.kind == other.kind
+            && !name.trim().is_empty()
+            && name.trim().to_lowercase() == other.name().trim().to_lowercase()
+    }
+
+    pub fn unshared(&self) -> Truth {
         Truth {
             path: String::new(),
             inactive: true,
-            label,
+            label: self.name(),
             origin: String::new(),
             ..self.clone()
         }

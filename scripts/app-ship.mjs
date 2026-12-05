@@ -121,6 +121,7 @@ if (next !== current) {
 const started = Date.now();
 for (const t of targets) {
   const locale = { LANG: 'en_US.UTF-8', LC_ALL: 'en_US.UTF-8' };
+  if (process.platform === 'darwin') locale.PATH = `/usr/bin:/bin:/usr/sbin:/sbin:${process.env.PATH ?? ''}`;
   let ok = run(`build ${t}`, npm, ['run', env.build, '--', ...BUILDS[t].extra], locale);
   if (!ok && t === 'mac') ok = run(`build ${t} (retry)`, npm, ['run', env.build, '--', ...BUILDS[t].extra], locale);
   if (!ok) {

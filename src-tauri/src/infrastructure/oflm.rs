@@ -454,7 +454,11 @@ impl Package {
                 .map_err(bad)?;
             Ok(())
         })?;
-        if let Err(e) = fs::File::open(&tmp).and_then(|f| f.sync_all()) {
+        if let Err(e) = fs::OpenOptions::new()
+            .write(true)
+            .open(&tmp)
+            .and_then(|f| f.sync_all())
+        {
             let _ = fs::remove_file(&tmp);
             return Err(e.into());
         }

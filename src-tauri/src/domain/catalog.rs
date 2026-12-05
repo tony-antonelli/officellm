@@ -12,7 +12,39 @@ pub struct Template {
     pub doc_types: Vec<String>,
     pub version: String,
     pub source: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub languages: Vec<String>,
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub i18n: std::collections::BTreeMap<String, TemplateText>,
 }
+
+#[derive(Serialize, Deserialize, Clone, Default, Debug, PartialEq)]
+#[serde(default)]
+pub struct TemplateText {
+    pub name: String,
+    pub description: String,
+}
+
+impl Template {
+    pub fn offered_in(&self, lang: &str) -> bool {
+        self.languages.is_empty() || self.languages.iter().any(|l| l.eq_ignore_ascii_case(lang))
+    }
+
+    pub fn localized(mut self, lang: &str) -> Self {
+        if let Some(t) = self.i18n.remove(lang) {
+            if !t.name.is_empty() {
+                self.name = t.name;
+            }
+            if !t.description.is_empty() {
+                self.description = t.description;
+            }
+        }
+        self.i18n.clear();
+        self
+    }
+}
+
+pub const LOCALES_DIR: &str = "locales";
 
 #[derive(Serialize, Deserialize, Clone, Default, Debug, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
@@ -446,5 +478,34 @@ mod option_tests {
         assert_eq!(o.model.as_deref(), Some("claude-opus-5-5[1m]"));
         assert_eq!(o.effort, None);
         assert_eq!(o.access, Some(Access::Full));
+    }
+}
+
+#[cfg(test)]
+mod template_language_tests {
+    use super::*;
+
+    #[test]
+    fn picks_the_language_text_and_keeps_the_base_when_missing() {
+        let t: Template = serde_json::from_str(
+            r#"{"name":"Báo cáo","description":"Gọn","i18n":{"en":{"name":"Report","description":"Compact"}}}"#,
+        )
+        .unwrap();
+        let en = t.clone().localized("en");
+        assert_eq!(
+            (en.name.as_str(), en.description.as_str()),
+            ("Report", "Compact")
+        );
+        assert!(en.i18n.is_empty());
+        let vi = t.localized("vi");
+        assert_eq!(vi.name, "Báo cáo");
+    }
+
+    #[test]
+    fn limits_templates_to_their_languages() {
+        let only_vi: Template = serde_json::from_str(r#"{"languages":["vi"]}"#).unwrap();
+        assert!(only_vi.offered_in("vi"));
+        assert!(!only_vi.offered_in("en"));
+        assert!(Template::default().offered_in("en"));
     }
 }

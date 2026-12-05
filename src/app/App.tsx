@@ -11,7 +11,8 @@ import { getVersion } from '@tauri-apps/api/app';
 import { feedbackUrl, GUIDE_URL, REPO_URL } from '../shared/links';
 import { getT } from '../shared/i18n';
 import { onAppSignal, signalApp } from '../shared/appActions';
-import { localProject, parseCommentLink, queueFocus } from '../shared/commentLink';
+import { localProject, parseCommentLink, parseInviteLink, queueFocus } from '../shared/commentLink';
+import InviteDialog from '../features/sync/InviteDialog';
 import { syncApi } from '../shared/api/client';
 import { queuePrompt } from '../shared/pendingPrompt';
 import { updateSettings } from '../shared/settings';
@@ -69,6 +70,7 @@ export default function App() {
   };
   const [meta, setMeta] = useState<Record<string, TabMeta>>({});
   const [settings, setSettings] = useState<SettingsPage | null>(null);
+  const [invite, setInvite] = useState<string | null>(null);
   const t = useT();
   const openSettings = useCallback((page?: SettingsPage) => setSettings(page ?? 'account'), []);
   const closeSettings = useCallback(() => setSettings(null), []);
@@ -171,6 +173,8 @@ export default function App() {
     };
     const drain = async () => {
       for (const url of await syncApi.pendingLinks().catch(() => [] as string[])) {
+        const invite = parseInviteLink(url);
+        if (invite) { setInvite(invite); continue; }
         const l = parseCommentLink(url);
         if (l) await open(l.project, l.comment);
       }
@@ -286,6 +290,12 @@ export default function App() {
         );
       })}
       <UpdateToast />
+      {invite && (
+        <InviteDialog
+          token={invite} onClose={() => setInvite(null)}
+          onOpen={(path) => { const tb = tabsRef.current; const existing = tb.tabs.find((x) => x.project === path); if (existing) tb.select(existing.id); else tb.add(path); }}
+        />
+      )}
       <ActivityDock />
       {settings && (
         <Suspense fallback={null}>

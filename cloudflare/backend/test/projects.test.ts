@@ -224,6 +224,64 @@ describe('projects', () => {
     expect(dead.status).toBe(410);
   });
 
+  it('invites by email: looks up the person, mails a link bound to that address and opens once', async () => {
+    const owner = await user('yen');
+    const invitee = await user('zung');
+    const other = await user('zeta');
+    const p = (await (await owner.json('/v1/projects', 'POST', { name: 'Báo cáo' })).json()) as { id: string };
+
+    const found = (await (await owner.call(`/v1/projects/${p.id}/invitee?email=ZUNG@example.com`)).json()) as { user: { name: string } | null; role: string | null; pending: boolean };
+    expect(found).toMatchObject({ user: { name: 'zung' }, role: null, pending: false });
+    const nobody = (await (await owner.call(`/v1/projects/${p.id}/invitee?email=ghost@example.com`)).json()) as { user: unknown };
+    expect(nobody.user).toBeNull();
+    expect((await owner.call(`/v1/projects/${p.id}/invitee?email=nope`)).status).toBe(400);
+    expect((await invitee.call(`/v1/projects/${p.id}/invitee?email=zung@example.com`)).status).toBe(404);
+
+    const sent: { to: string[]; html: string; text: string }[] = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).startsWith('https://api.resend.com/')) { sent.push(JSON.parse(String(init?.body))); return new Response('{}', { status: 200 }); }
+      return realFetch(input, init);
+    }) as typeof fetch;
+    const mailEnv = { ...env, RESEND_API_KEY: 'k', RESEND_FROM: 'OfficeLLM <a@b.c>', PUBLIC_URL: 'https://api.test' };
+    const ownerToken = (await createSession(env, owner.id, 'test')).token;
+    let made: Response;
+    try {
+      made = await app.request(`${BASE}/v1/projects/${p.id}/invites/email`, {
+        method: 'POST', headers: { authorization: `Bearer ${ownerToken}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ email: 'Zung@Example.com', role: 'commenter' }),
+      }, mailEnv);
+    } finally { globalThis.fetch = realFetch; }
+    expect(made.status).toBe(201);
+    const inv = (await made.json()) as { email: string; mailed: boolean; token?: string };
+    expect(inv).toMatchObject({ email: 'zung@example.com', mailed: true });
+    expect(inv.token).toBeUndefined();
+    expect(sent).toHaveLength(1);
+    expect(sent[0].to).toEqual(['zung@example.com']);
+    const token = /open\/invite\?t=([A-Za-z0-9_-]+)/.exec(sent[0].text)?.[1];
+    expect(token).toMatch(/^inv_/);
+
+    const page = await app.request(`${BASE}/open/invite?t=${token}`, {}, env);
+    expect(await page.text()).toContain(`officellm://invite?token=${token}`);
+
+    const listed = (await (await owner.call(`/v1/projects/${p.id}/invites`)).json()) as { invites: { email: string; acceptedAt: number | null; inviteeName: string }[] };
+    expect(listed.invites[0]).toMatchObject({ email: 'zung@example.com', acceptedAt: null, inviteeName: 'zung' });
+
+    const peek = (await (await invitee.json('/v1/invites/preview', 'POST', { token })).json()) as Record<string, unknown>;
+    expect(peek).toMatchObject({ projectName: 'Báo cáo', role: 'commenter', inviter: { name: 'yen' }, match: true, member: false, expired: false });
+    expect(((await (await other.json('/v1/invites/preview', 'POST', { token })).json()) as { match: boolean }).match).toBe(false);
+    expect((await other.json('/v1/invites/accept', 'POST', { token })).status).toBe(403);
+
+    const joined = await invitee.json('/v1/invites/accept', 'POST', { token });
+    expect(joined.status).toBe(200);
+    expect(((await joined.json()) as { role: string }).role).toBe('commenter');
+    expect((await invitee.json('/v1/invites/accept', 'POST', { token })).status).toBe(200);
+    const after = (await (await owner.call(`/v1/projects/${p.id}/invites`)).json()) as { invites: { acceptedAt: number | null }[] };
+    expect(after.invites[0].acceptedAt).toBeTypeOf('number');
+    const again = await owner.json(`/v1/projects/${p.id}/invites/email`, 'POST', { email: 'zung@example.com' });
+    expect(again.status).toBe(409);
+  });
+
   it('accepts gzip blobs, serves them back compressed and caps project size', async () => {
     const a = await user('hoa');
     const p = (await (await a.json('/v1/projects', 'POST', { name: 'Nén' })).json()) as { id: string };
@@ -248,6 +306,30 @@ describe('projects', () => {
     expect(big.status).toBe(413);
     expect(((await big.json()) as { error: string }).error).toBe('project_too_large');
     expect((await a.json(`/v1/projects/${p.id}/versions`, 'POST', { parent: null, files: { 'a.tex': h } })).status).toBe(201);
+  });
+
+  it('raises the project cap for members of a plan and reports limits', async () => {
+    const owner = await user('khanh');
+    const other = await user('lam');
+    const MB = 1024 * 1024;
+    const mine = (await (await owner.call('/v1/me/limits')).json()) as { plan: string | null; projectBytes: number; resourceBytes: number };
+    expect(mine).toMatchObject({ plan: null, projectBytes: 200 * MB, resourceBytes: 100 * MB });
+    await env.DB.prepare('INSERT INTO plans (email, plan, project_mb, created_at) VALUES (?, ?, ?, ?)').bind('khanh@example.com', 'pro', 1024, Date.now()).run();
+    const raised = (await (await owner.call('/v1/me/limits')).json()) as { plan: string; projectBytes: number; resourceBytes: number };
+    expect(raised).toMatchObject({ plan: 'pro', projectBytes: 1024 * MB, resourceBytes: 1024 * MB });
+    expect(((await (await other.call('/v1/me/limits')).json()) as { projectBytes: number }).projectBytes).toBe(200 * MB);
+
+    const p = (await (await owner.json('/v1/projects', 'POST', { name: 'Lớn' })).json()) as { id: string };
+    const h = await upload(owner, p.id, 'to');
+    await env.DB.prepare('UPDATE project_blobs SET size = ? WHERE project_id = ? AND sha256 = ?').bind(300 * MB, p.id, h).run();
+    expect((await owner.json(`/v1/projects/${p.id}/versions`, 'POST', { parent: null, files: { 'a.bin': h } })).status).toBe(201);
+    const four = await owner.json(`/v1/projects/${p.id}/versions`, 'POST', { parent: null, files: { 'a.bin': h, 'b.bin': h, 'c.bin': h, 'd.bin': h } });
+    expect(four.status).toBe(409);
+    const head = ((await (await owner.call(`/v1/projects/${p.id}/head`)).json()) as { head: { id: string } }).head.id;
+    const over = await owner.json(`/v1/projects/${p.id}/versions`, 'POST', { parent: head, files: { 'a.bin': h, 'b.bin': h, 'c.bin': h, 'd.bin': h } });
+    expect(over.status).toBe(413);
+    expect(((await (await owner.call(`/v1/projects/${p.id}/limits`)).json()) as { projectBytes: number }).projectBytes).toBe(1024 * MB);
+    expect((await other.call(`/v1/projects/${p.id}/limits`)).status).toBe(404);
   });
 
   it('keeps an append-only audit log of what each member changed', async () => {

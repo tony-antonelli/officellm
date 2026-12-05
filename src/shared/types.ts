@@ -93,7 +93,17 @@ export type SharePreview = { files: number; bytes: number; limit: number; resour
 export type Peer = { id: string; name: string; avatarUrl: string | null; device: string; file: string | null; line: number; since: number };
 export type Presence = { project: string; people: Peer[] };
 export type Invite = { id: string; token: string; role: SyncRole; expiresAt: number };
-export type InviteInfo = { id: string; role: SyncRole; uses: number; createdBy: string; createdAt: number; expiresAt: number; expired: boolean };
+export type InviteInfo = {
+  id: string; role: SyncRole; uses: number; createdBy: string; createdAt: number; expiresAt: number; expired: boolean;
+  email?: string | null; acceptedAt?: number | null; inviteeName?: string | null; inviteeAvatar?: string | null;
+};
+export type Invitee = { email: string; user: { id: string; name: string; avatarUrl: string | null } | null; role: SyncRole | 'owner' | null; pending: boolean };
+export type EmailInvite = { id: string; email: string; role: SyncRole; expiresAt: number; mailed: boolean };
+export type InvitePreview = {
+  projectId: string; projectName: string; projectKind: string; role: SyncRole;
+  inviter: { name: string; avatarUrl: string | null }; email: string | null; expiresAt: number;
+  expired: boolean; member: boolean; match: boolean;
+};
 export type Comment = {
   id: string; author: Author; parentId: string | null; path: string; line: number; quote: string; body: string;
   mentions: Mention[]; reactions: Reaction[]; resolved: boolean; createdAt: number; updatedAt: number;
