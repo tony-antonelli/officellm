@@ -3,6 +3,10 @@
     "externalBin": [
       "binaries/tectonic"
     ],
-    "createUpdaterArtifacts": true
+    "createUpdaterArtifacts": true,
+    "resources": {
+      "../content/resources/skills": "skills",
+      "../content/resources/templates/reels-co-ban": "templates/reels-co-ban"
+    }
   }
 }

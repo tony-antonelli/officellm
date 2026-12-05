@@ -6,8 +6,9 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const config = JSON.parse(readFileSync(join(here, 'market-skills.json'), 'utf8'));
-const source = resolve(here, config.source);
+const content = resolve(here, '../../../content/cloudflare/backend/scripts');
+const config = JSON.parse(readFileSync(join(content, 'market-skills.json'), 'utf8'));
+const source = resolve(content, config.source);
 const api = (process.env.MARKET_API ?? process.argv[2] ?? '').replace(/\/$/, '');
 const token = process.env.ADMIN_TOKEN ?? '';
 const dryRun = process.argv.includes('--dry-run');

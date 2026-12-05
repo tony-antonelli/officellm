@@ -69,7 +69,7 @@ Không phải sửa tầng ứng dụng hay giao diện: lịch sử, quyền, t
 1. Cài `DocumentCompiler` cho loại `slides` (biên dịch, tệp nguồn nào cần build lại, PDF ra ở đâu,
    ghi chú cho AGENTS.md) trong `infrastructure/`.
 2. Đăng ký trong `compose` ở `lib.rs`: `Compilers::default().with(…).with(Arc::new(SlidesCompiler))`.
-3. Thêm mẫu `resources/templates/<id>/template.json` với `"kind": "slides"`.
+3. Thêm mẫu `content/resources/templates/<id>/template.json` (repo riêng `officellm-plugins`, gắn vào `content/`) với `"kind": "slides"`.
 4. Bật `ready: true` cho mục `slides` trong `src/features/home/docKinds.tsx`.
 
 ### Thay kho lưu

@@ -33,8 +33,9 @@ const retry = async (send, label, tries = 4) => {
 };
 
 const here = dirname(fileURLToPath(import.meta.url));
-const config = JSON.parse(readFileSync(join(here, 'market-plugins.json'), 'utf8'));
-const source = resolve(here, config.source);
+const content = resolve(here, '../../../content/cloudflare/backend/scripts');
+const config = JSON.parse(readFileSync(join(content, 'market-plugins.json'), 'utf8'));
+const source = resolve(content, config.source);
 const api = (process.env.MARKET_API ?? process.argv[2] ?? '').replace(/\/$/, '');
 const token = process.env.ADMIN_TOKEN ?? '';
 const dryRun = process.argv.includes('--dry-run');

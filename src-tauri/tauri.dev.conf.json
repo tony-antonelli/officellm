@@ -28,5 +28,11 @@
         ]
       }
     }
+  },
+  "bundle": {
+    "resources": {
+      "../content/resources/skills": "skills",
+      "../content/resources/templates/reels-co-ban": "templates/reels-co-ban"
+    }
   }
 }

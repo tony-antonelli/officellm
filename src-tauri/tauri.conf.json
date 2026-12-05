@@ -48,7 +48,6 @@
       "icons/icon.ico"
     ],
     "resources": {
-      "../resources/skills": "skills",
       "../resources/doc-types.json": "doc-types.json"
     },
     "macOS": {

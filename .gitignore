@@ -7,7 +7,11 @@ src-tauri/gen
 .agents
 dist-bundle.zip
 src-tauri/binaries
-resources/plugins/*/bin/
-resources/plugins/*/platforms/
+resources/skills/
+resources/plugins/
+resources/templates/
+cloudflare/backend/market/
+cloudflare/backend/scripts/market-*.json
+cloudflare/backend/scripts/*-runtime.mjs
 cloudflare/backend/.cache/
 .env.local

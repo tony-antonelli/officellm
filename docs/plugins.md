@@ -123,6 +123,6 @@ Gói zip có thể chứa thẳng `plugin.json` hoặc một thư mục bọc ng
 ## Kho plugin
 
 Backend lưu mỗi plugin với nhiều bản build theo nền tảng (xem `cloudflare/backend/README.md`, mục Market plugin).
-Thư mục nguồn của plugin trên Kho là `resources/plugins/<tên>`; nếu có `platforms/<os-arch>/` thì mỗi thư mục con đó
+Thư mục nguồn của plugin trên Kho là `content/resources/plugins/<tên>` (repo riêng `officellm-plugins`, gắn vào `content/`); nếu có `platforms/<os-arch>/` thì mỗi thư mục con đó
 được trộn với phần chung thành một bản build riêng, thường để đặt `bin/` của từng hệ điều hành. App tải bản đúng nền
 tảng của máy, không có thì lấy bản `any`, và kiểm tra SHA-256 trước khi cài.

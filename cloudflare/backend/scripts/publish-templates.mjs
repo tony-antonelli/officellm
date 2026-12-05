@@ -6,8 +6,9 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const config = JSON.parse(readFileSync(join(here, 'market-templates.json'), 'utf8'));
-const source = resolve(here, config.source);
+const content = resolve(here, '../../../content/cloudflare/backend/scripts');
+const config = JSON.parse(readFileSync(join(content, 'market-templates.json'), 'utf8'));
+const source = resolve(content, config.source);
 const api = (process.env.MARKET_API ?? process.argv[2] ?? '').replace(/\/$/, '');
 const token = process.env.ADMIN_TOKEN ?? '';
 const out = process.argv.find((a) => a.startsWith('--out='))?.slice(6);
@@ -28,7 +29,7 @@ const walk = (dir) => readdirSync(dir).flatMap((name) => {
 });
 
 const buildKit = (kit, root) => {
-  const src = resolve(here, kit.source);
+  const src = resolve(content, kit.source);
   const base = readFileSync(join(src, 'base.css'), 'utf8').trimEnd();
   const layouts = readdirSync(join(src, 'layouts')).filter((f) => f.endsWith('.html')).sort();
   const missing = kit.deck.filter((n) => !layouts.includes(`${n}.html`));
