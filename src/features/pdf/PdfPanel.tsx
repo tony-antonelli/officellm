@@ -4,7 +4,7 @@ import { buildApi, filesApi } from '../../shared/api/client';
 import { useT } from '../../shared/i18n';
 import type { BuildState } from '../../shared/types';
 import { PdfPane } from './pdfpane.js';
-import { IExport, IMinus, IPlus, IRefresh, IRegion } from '../../shared/ui/Icons';
+import { IChevron, IClose, IExport, IMinus, IPlus, IRefresh, IRegion, ISearch } from '../../shared/ui/Icons';
 import { useTabActive, useTabActiveRef } from '../../shared/ui/TabContext';
 
 const SLEEP_MS = 2 * 60_000;
@@ -24,10 +24,15 @@ export default forwardRef<PdfHandle, {
   const [page, setPage] = useState('');
   const [region, setRegion] = useState(false);
   const [note, setNote] = useState('');
+  const [finding, setFinding] = useState(false);
+  const [query, setQuery] = useState('');
+  const [found, setFound] = useState<{ current: number; total: number; state: number | null }>({ current: 0, total: 0, state: null });
+  const findBox = useRef<HTMLInputElement>(null);
   const attachRef = useRef(onAttach);
   attachRef.current = onAttach;
   const sourceRef = useRef(onSource);
   sourceRef.current = onSource;
+  const openFindRef = useRef(() => {});
 
   useImperativeHandle(ref, () => ({ pane: () => pane.current }), []);
 
@@ -36,6 +41,7 @@ export default forwardRef<PdfHandle, {
       project: path,
       onAttach: (a: any, u?: boolean) => attachRef.current(a, u),
       onScale: setScale,
+      onFind: setFound,
       onPage: setPage,
       onSource: (s: { file: string; line: number } | null) => {
         if (s) sourceRef.current(s);
@@ -55,6 +61,16 @@ export default forwardRef<PdfHandle, {
 
   useEffect(() => { pane.current?.setRegionMode(region); }, [region]);
   useEffect(() => {
+    if (!finding) return;
+    if (!query.trim()) { setFound({ current: 0, total: 0, state: null }); void pane.current?.clearFind(); return; }
+    const id = setTimeout(() => void pane.current?.find(query), 180);
+    return () => clearTimeout(id);
+  }, [query, finding, build?.version]);
+  const openFind = () => { setFinding(true); requestAnimationFrame(() => { findBox.current?.focus(); findBox.current?.select(); }); };
+  const closeFind = () => { setFinding(false); setFound({ current: 0, total: 0, state: null }); void pane.current?.clearFind(); };
+  openFindRef.current = openFind;
+  const step = (previous: boolean) => { if (query.trim()) void pane.current?.find(query, { again: true, previous }); };
+  useEffect(() => {
     if (visible) {
       void pane.current?.wake();
       requestAnimationFrame(() => pane.current?.refit());
@@ -68,7 +84,8 @@ export default forwardRef<PdfHandle, {
       if (!live.current) return;
       const t = e.target as HTMLElement;
       const typing = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'l') { if (pane.current?.addSelection()) e.preventDefault(); }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f' && !t?.closest?.('.cm-editor, .chat, textarea')) { e.preventDefault(); openFindRef.current(); }
+      else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'l') { if (pane.current?.addSelection()) e.preventDefault(); }
       else if (!typing && e.key.toLowerCase() === 'r' && !e.metaKey && !e.ctrlKey) setRegion((v) => !v);
       else if (e.key === 'Escape') setRegion(false);
     };
@@ -94,7 +111,8 @@ export default forwardRef<PdfHandle, {
         <span className={`pill ${st}`}><span className="pill-dot" />{t.pdf.status[st] || st}</span>
         <span className="muted ellipsis">{note || info}</span>
         <span className="spacer" data-tauri-drag-region />
-        <button className={`tool-btn ${region ? 'active' : ''}`} onClick={() => setRegion((v) => !v)} title={t.pdf.regionTip}><IRegion /> {t.pdf.region}</button>
+        <button className={`icon-btn ${finding ? 'on' : ''}`} onClick={() => (finding ? closeFind() : openFind())} title={t.pdf.findTip}><ISearch /></button>
+        <button className={`tool-btn ${region ? 'active' : ''}`} onClick={() => setRegion((v) => !v)} title={t.pdf.regionTip}><IRegion /> <span>{t.pdf.region}</span></button>
         <div className="seg">
           <button onClick={() => pane.current?.zoomOut()} title={t.pdf.zoomOut}><IMinus /></button>
           <button className="zoom-level" onClick={() => pane.current?.fitWidth()} title={t.pdf.fitWidth}>{scale}%</button>
@@ -105,6 +123,25 @@ export default forwardRef<PdfHandle, {
         <button className="btn primary sm" onClick={exportPdf} title={t.pdf.exportTip}><IExport /> {t.pdf.exportTitle}</button>
       </header>
       {st === 'error' && <div className="build-errors">{errs.join('\n')}{build?.log ? `\n\n${build.log}` : ''}</div>}
+      {finding && (
+        <div className="pdf-find" role="search">
+          <ISearch size={13} />
+          <input
+            ref={findBox} value={query} placeholder={t.pdf.findPlaceholder} aria-label={t.pdf.findPlaceholder}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') { e.preventDefault(); step(e.shiftKey); }
+              if (e.key === 'Escape') { e.preventDefault(); closeFind(); }
+            }}
+          />
+          <span className={`pdf-find-count ${query.trim() && found.state === 1 ? 'none' : ''}`}>
+            {query.trim() ? (found.state === 1 ? t.pdf.findNone : found.total ? `${found.current}/${found.total}` : '…') : ''}
+          </span>
+          <button className="icon-btn xs flip" title={t.pdf.findPrev} disabled={!found.total} onClick={() => step(true)}><IChevron size={13} /></button>
+          <button className="icon-btn xs" title={t.pdf.findNext} disabled={!found.total} onClick={() => step(false)}><IChevron size={13} /></button>
+          <button className="icon-btn xs" title={t.pdf.findClose} onClick={closeFind}><IClose size={12} /></button>
+        </div>
+      )}
       <div className="pdf-panel" ref={host} />
     </section>
   );

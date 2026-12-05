@@ -35,16 +35,16 @@ fn describe(dir: &Path, scope: SkillScope) -> Option<InstalledSkill> {
 pub(crate) fn unpack(archive: &[u8], dest: &Path) -> AppResult<()> {
     let bad = |e: zip::result::ZipError| {
         AppError::msg(tr!(
-            "Kỹ năng bị lỗi: {}",
-            "The skill package is damaged: {}",
+            "Gói tải về bị lỗi: {}",
+            "The package is damaged: {}",
             e
         ))
     };
     let mut zip = zip::ZipArchive::new(Cursor::new(archive)).map_err(bad)?;
     if zip.len() > MAX_ENTRIES {
         return Err(tr!(
-            "Kỹ năng có quá nhiều tệp.",
-            "The skill package has too many files."
+            "Gói có quá nhiều tệp.",
+            "The package has too many files."
         )
         .into());
     }
@@ -53,8 +53,8 @@ pub(crate) fn unpack(archive: &[u8], dest: &Path) -> AppResult<()> {
         let mut entry = zip.by_index(i).map_err(bad)?;
         let Some(rel) = entry.enclosed_name() else {
             return Err(tr!(
-                "Kỹ năng có tệp không an toàn nên không được thêm.",
-                "The skill package contains an unsafe path."
+                "Gói có tệp không an toàn nên không được thêm.",
+                "The package contains an unsafe path."
             )
             .into());
         };
@@ -68,7 +68,7 @@ pub(crate) fn unpack(archive: &[u8], dest: &Path) -> AppResult<()> {
         }
         total += entry.size();
         if total > MAX_UNPACKED {
-            return Err(tr!("Kỹ năng quá lớn.", "The skill package is too large.").into());
+            return Err(tr!("Gói quá lớn.", "The package is too large.").into());
         }
         if let Some(parent) = out.parent() {
             fs::create_dir_all(parent)?;

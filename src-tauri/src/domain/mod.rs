@@ -5,6 +5,7 @@ pub mod build;
 pub mod catalog;
 pub mod chat;
 pub mod history;
+pub mod plugin;
 pub mod project;
 pub mod skill;
 pub mod sync;

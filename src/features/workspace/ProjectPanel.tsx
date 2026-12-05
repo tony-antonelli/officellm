@@ -4,7 +4,7 @@ import { useT } from '../../shared/i18n';
 import { llmName } from '../../shared/llm';
 import { LlmIcon } from '../../shared/ui/LlmIcon';
 import type { Conversation, Llm, Manifest } from '../../shared/types';
-import { IChat, IChevron, IClose, IDots, IHistory, IPlus, IReveal, ISave, ISearch, ISidebar, ISpark, ITrash } from '../../shared/ui/Icons';
+import { IChat, IChevron, IClose, ICopy, IDots, IHistory, IPlus, IReveal, ISave, ISearch, ISidebar, ISpark, ITrash } from '../../shared/ui/Icons';
 import { revealItemInDir } from '@tauri-apps/plugin-opener';
 import { fileName } from '../packages/openPackage';
 import { saveAsPackage } from '../packages/saveAs';
@@ -42,6 +42,7 @@ export default function ProjectPanel(props: {
   onResizeStart: (e: React.MouseEvent) => void;
   pkg: PackageInfo | null;
   cover?: ReactNode;
+  onFork?: () => void;
 }) {
   const { m, running, waiting, unread } = props;
   const t = useT();
@@ -134,6 +135,7 @@ export default function ProjectPanel(props: {
             ? <button onClick={() => { setProjectMenu(false); revealItemInDir(props.pkg!.source); }}><IReveal size={14} /> {t.packages.reveal}</button>
             : <button onClick={() => { setProjectMenu(false); revealItemInDir(`${props.path}/officellm.json`); }}><IReveal size={14} /> {t.panel.revealProject}</button>}
           {!props.pkg && <button onClick={() => { setProjectMenu(false); void saveAsPackage(props.path, m.name, t); }}><ISave size={14} /> {t.packages.saveAs}</button>}
+          {props.onFork && <button title={t.sync.forkTip} onClick={() => { setProjectMenu(false); props.onFork?.(); }}><ICopy size={14} /> {t.sync.fork}</button>}
           {props.pkg && (
             <div className="menu-note">
               {t.packages.autosave(fileName(props.pkg.source))}

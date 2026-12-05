@@ -1292,3 +1292,37 @@ fn an_editor_cut_to_viewer_sees_edits_blocked_and_can_fork() {
     a.sync(&da);
     assert_eq!(read(&da, "main.tex"), DOC);
 }
+
+#[test]
+fn reordered_knowledge_does_not_bounce_between_machines() {
+    let (cloud, a, da, b, db) = pair();
+    let outside = temp();
+    let note = outside.join("ghi-chu.md");
+    std::fs::write(&note, "a").unwrap();
+    let doc = outside.join("tai-lieu.md");
+    std::fs::write(&doc, "b").unwrap();
+    attach(&da, "t-note", &note);
+    attach(&da, "t-doc", &doc);
+    a.update_shared(&da, &["t-doc".into()]).unwrap();
+    b.sync(&db);
+    let mine = temp().join("cua-binh.md");
+    std::fs::write(&mine, "c").unwrap();
+    let store = FsProjectStore::default();
+    let mut mb = store.load(&db).unwrap();
+    mb.apply(crate::domain::project::Change::AttachTruth {
+        id: "t-note".into(),
+        path: mine.to_string_lossy().to_string(),
+        kind: crate::domain::project::EntryKind::File,
+    });
+    store.save(&db, &mb).unwrap();
+    for _ in 0..3 {
+        b.sync(&db);
+        a.sync(&da);
+    }
+    let settled = cloud.s.lock().unwrap().seq;
+    for _ in 0..4 {
+        b.sync(&db);
+        a.sync(&da);
+    }
+    assert_eq!(cloud.s.lock().unwrap().seq, settled);
+}

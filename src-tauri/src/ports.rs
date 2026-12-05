@@ -11,6 +11,7 @@ use crate::domain::catalog::{
 };
 use crate::domain::chat::{ChatEvent, FileRef, LogEntry, UsageRecord};
 use crate::domain::history::{FileMap, Version};
+use crate::domain::plugin::{MarketPlugin, PluginManifest, PluginSource, RunOutcome};
 use crate::domain::project::{EntryKind, Manifest};
 use crate::domain::skill::{InstalledSkill, MarketSkill, SkillScope, SkillSource};
 use crate::domain::sync::{
@@ -243,6 +244,46 @@ pub struct SkillArchive {
 pub trait SkillMarket: Send + Sync {
     fn list(&self, query: &str) -> AppResult<Vec<MarketSkill>>;
     fn archive(&self, id: &str) -> AppResult<SkillArchive>;
+}
+
+pub struct PluginArchive {
+    pub bytes: Vec<u8>,
+    pub version: String,
+    pub sha256: String,
+    pub platform: String,
+}
+
+pub trait PluginMarket: Send + Sync {
+    fn list(&self, query: &str) -> AppResult<Vec<MarketPlugin>>;
+    fn archive(&self, id: &str, platform: &str) -> AppResult<PluginArchive>;
+}
+
+pub trait PluginStore: Send + Sync {
+    fn folders(&self, root: &Path) -> Vec<PathBuf>;
+    fn read(&self, dir: &Path) -> Option<(PluginManifest, Option<PluginSource>)>;
+    fn install_archive(
+        &self,
+        root: &Path,
+        name: &str,
+        archive: &[u8],
+        source: &PluginSource,
+    ) -> AppResult<()>;
+    fn install_folder(&self, root: &Path, from: &Path) -> AppResult<String>;
+    fn remove(&self, root: &Path, name: &str) -> AppResult<()>;
+    fn fingerprint(&self, dir: &Path) -> String;
+}
+
+pub struct ExecSpec {
+    pub program: PathBuf,
+    pub args: Vec<String>,
+    pub cwd: PathBuf,
+    pub env: Vec<(String, String)>,
+    pub timeout: std::time::Duration,
+}
+
+pub trait PluginRunner: Send + Sync {
+    fn exec(&self, spec: ExecSpec) -> AppResult<RunOutcome>;
+    fn which(&self, program: &str) -> Option<PathBuf>;
 }
 
 pub trait LocalDb: Send + Sync {
