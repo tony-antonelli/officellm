@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { Identify, identify, reset, setUserId } from '@amplitude/unified';
 import { accountApi } from './api/client';
 import type { Account, AuthProvider } from './types';
 
@@ -13,8 +14,22 @@ export type AccountStore = {
 let state: AccountStore = { loaded: false, onboarded: false, account: null, server: '', signingIn: null };
 const subscribers = new Set<() => void>();
 
+const track = (before: Account | null, after: Account | null) => {
+  if (after) {
+    if (before?.id !== after.id) setUserId(after.id);
+    if (before?.id === after.id && before.name === after.name && before.email === after.email && before.provider === after.provider) return;
+    const who = new Identify().set('name', after.name).set('provider', String(after.provider));
+    if (after.email) who.set('email', after.email);
+    identify(who);
+  } else if (before) {
+    reset();
+  }
+};
+
 const set = (patch: Partial<AccountStore>) => {
+  const before = state.account;
   state = { ...state, ...patch };
+  if ('account' in patch) track(before, state.account);
   subscribers.forEach((f) => f());
 };
 
