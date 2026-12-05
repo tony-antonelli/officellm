@@ -68,6 +68,7 @@ export const syncApi = {
   share: (path: string, include: string[]) => invoke<SyncStatus>('sync_share', { path, include }),
   updateShared: (path: string, include: string[]) => invoke<SyncStatus>('sync_update_shared', { path, include }),
   unlink: (path: string) => invoke<SyncStatus>('sync_unlink', { path }),
+  fork: (path: string) => invoke<string>('sync_fork', { path }),
   now: (path: string) => invoke<SyncStatus>('sync_now', { path }),
   watch: (path: string) => invoke<void>('sync_watch', { path }),
   poke: (path: string) => invoke<void>('sync_poke', { path }),

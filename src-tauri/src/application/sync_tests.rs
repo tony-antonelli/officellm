@@ -1243,7 +1243,12 @@ fn knowledge_left_out_on_purpose_stays_out() {
 #[test]
 fn a_viewer_without_changes_stays_in_sync() {
     let (cloud, _, _, b, db) = pair();
-    cloud.s.lock().unwrap().roles.insert("binh".into(), Role::Viewer);
+    cloud
+        .s
+        .lock()
+        .unwrap()
+        .roles
+        .insert("binh".into(), Role::Viewer);
     assert_eq!(b.sync(&db).phase, SyncPhase::Idle);
 }
 
@@ -1254,7 +1259,12 @@ fn an_editor_cut_to_viewer_sees_edits_blocked_and_can_fork() {
     std::fs::write(&note, "ngoai").unwrap();
     attach(&db, "t-own", &note);
     b.sync(&db);
-    cloud.s.lock().unwrap().roles.insert("binh".into(), Role::Viewer);
+    cloud
+        .s
+        .lock()
+        .unwrap()
+        .roles
+        .insert("binh".into(), Role::Viewer);
     std::fs::write(db.join("main.tex"), "ban cua binh\n").unwrap();
     let st = b.sync(&db);
     assert_eq!(st.phase, SyncPhase::ReadOnly);
@@ -1272,7 +1282,10 @@ fn an_editor_cut_to_viewer_sees_edits_blocked_and_can_fork() {
     assert_ne!(old.id, new.id);
     assert_ne!(old.name, new.name);
     let t = new.truth.iter().find(|t| t.id == "t-own").unwrap();
-    assert_eq!(Path::new(&t.path), mine.join("tri-thuc/ghi-chu.md").as_path());
+    assert_eq!(
+        Path::new(&t.path),
+        mine.join("tri-thuc/ghi-chu.md").as_path()
+    );
     assert_eq!(b.status(&mine).phase, SyncPhase::Off);
     assert_eq!(read(&db, "main.tex"), "ban cua binh\n");
     assert_eq!(cloud.s.lock().unwrap().seq, before);

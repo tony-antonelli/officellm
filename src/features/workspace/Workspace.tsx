@@ -41,8 +41,8 @@ import WorkspaceRail from './WorkspaceRail';
 
 export type TabMeta = { title: string; busy: 'run' | 'wait' | '' };
 
-export default function Workspace({ path, llms, onHome, onMeta, onView, restore }: {
-  path: string; llms: Llm[]; onHome: () => void; onMeta?: (meta: TabMeta) => void;
+export default function Workspace({ path, llms, onHome, onMeta, onView, restore, onOpenProject }: {
+  path: string; llms: Llm[]; onHome: () => void; onMeta?: (meta: TabMeta) => void; onOpenProject?: (path: string) => void;
   onView?: (view: View) => void; restore?: { view: View; token: number; wake?: boolean } | null;
 }) {
   const t = useT();
@@ -327,7 +327,7 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore 
         {shared && (
           <button className={`icon-btn collab-toggle ${collab ? 'on' : ''}`} title={t.collab.toggle} aria-pressed={collab} onClick={() => setCollab((x) => !x)}><IUsers /></button>
         )}
-        <ShareMenu path={path} name={m.name} status={sync} setStatus={setSync} people={people} onOpenFile={(f) => openSource(f)} />
+        <ShareMenu path={path} name={m.name} status={sync} setStatus={setSync} people={people} onOpenFile={(f) => openSource(f)} onFork={onOpenProject} />
       </>, slot)}
     </AppFrame>
   );
