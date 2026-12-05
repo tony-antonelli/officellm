@@ -44,6 +44,14 @@ fn relevant(root: &Path, p: &Path) -> bool {
     }
 }
 const ATTEMPTS: usize = 4;
+const CLOUD_VERSIONS: usize = 100;
+
+fn app(e: Fail) -> AppError {
+    match e {
+        Fail::Cloud(c) => AppError::from(c),
+        Fail::App(a) => a,
+    }
+}
 
 pub type TokenFn = Arc<dyn Fn() -> Option<String> + Send + Sync>;
 pub type BusyFn = Arc<dyn Fn(&Path) -> bool + Send + Sync>;
@@ -896,6 +904,7 @@ impl SyncService {
                 message: String::new(),
                 meta: st.base_meta.clone().unwrap_or_default(),
                 files: FileMap::new(),
+                file_count: 0,
                 created_at: 0,
             });
             if local != remote.files {
@@ -908,6 +917,7 @@ impl SyncService {
                             "Before cloud changes"
                         ),
                         conv: None,
+                        author: None,
                     },
                 );
             }
@@ -989,11 +999,117 @@ impl SyncService {
                         origin: Origin::Sync,
                         label: &label,
                         conv: None,
+                        author: Some(a),
                     },
                 );
             }
         }
         Err(Fail::Cloud(CloudFail::Conflict))
+    }
+
+    pub fn cloud_versions(&self, dir: &Path) -> AppResult<Vec<CloudVersionInfo>> {
+        let token = self.token()?;
+        let id = self.cloud_id(dir)?;
+        let base = self.store.read_sync_state(dir).and_then(|s| s.base);
+        Ok(self
+            .cloud
+            .versions(&token, &id, CLOUD_VERSIONS)?
+            .into_iter()
+            .map(|v| CloudVersionInfo {
+                current: base.as_deref() == Some(v.id.as_str()),
+                id: v.id,
+                at: v.created_at,
+                author: v.author,
+                message: v.message,
+                file_count: v.file_count,
+            })
+            .collect())
+    }
+
+    fn cloud_version(&self, dir: &Path, vid: &str) -> AppResult<(String, String, CloudVersion)> {
+        let token = self.token()?;
+        let id = self.cloud_id(dir)?;
+        let mut v = self.cloud.version(&token, &id, vid)?;
+        v.files.retain(|p, _| safe_rel(p));
+        Ok((token, id, v))
+    }
+
+    pub fn cloud_files(&self, dir: &Path, vid: &str) -> AppResult<Vec<ChangedFile>> {
+        let (_, _, v) = self.cloud_version(dir, vid)?;
+        Ok(compare(&v.files, &self.files.capture(dir, None)?.files))
+    }
+
+    pub fn cloud_diff(&self, dir: &Path, vid: &str, path: &str) -> AppResult<FileDiff> {
+        let (token, id, v) = self.cloud_version(dir, vid)?;
+        let old = match v.files.get(path) {
+            Some(h) => self.ensure_blob(&token, dir, &id, h).map_err(app)?,
+            None => vec![],
+        };
+        let new = self.files.read_file(dir, path).unwrap_or_default();
+        Ok(file_diff(path, &old, &new, 3))
+    }
+
+    pub fn cloud_restore(&self, dir: &Path, vid: &str, file: Option<&str>) -> AppResult<()> {
+        let (token, id, v) = self.cloud_version(dir, vid)?;
+        let lock = self
+            .locks
+            .lock()
+            .unwrap()
+            .entry(dir.to_path_buf())
+            .or_default()
+            .clone();
+        let held = lock.lock().unwrap_or_else(|e| e.into_inner());
+        let wanted: Vec<(String, String)> = match file {
+            Some(p) => v
+                .files
+                .get(p)
+                .map(|h| vec![(p.to_string(), h.clone())])
+                .unwrap_or_default(),
+            None => v.files.iter().map(|(p, h)| (p.clone(), h.clone())).collect(),
+        };
+        let mut blobs = Vec::with_capacity(wanted.len());
+        for (p, h) in &wanted {
+            blobs.push((p.clone(), self.ensure_blob(&token, dir, &id, h).map_err(app)?));
+        }
+        self.history.checkpoint(
+            dir,
+            Checkpoint {
+                origin: Origin::BeforeRestore,
+                label: &tr!("Trước khi lấy lại bản trên đám mây", "Before cloud restore"),
+                conv: None,
+                author: None,
+            },
+        )?;
+        let now = self.files.capture(dir, None)?.files;
+        let gone: Vec<&String> = match file {
+            Some(p) => now.keys().filter(|k| k.as_str() == p && !v.files.contains_key(p)).collect(),
+            None => now.keys().filter(|k| !v.files.contains_key(*k)).collect(),
+        };
+        for p in gone {
+            self.files.remove_file(dir, p)?;
+        }
+        for (p, bytes) in blobs {
+            if now.get(&p).map(String::as_str) != v.files.get(&p).map(String::as_str) {
+                self.files.write_file(dir, &p, &bytes)?;
+            }
+        }
+        let who = v.author.as_ref().map(|a| a.name.clone()).unwrap_or_default();
+        let label = match file {
+            Some(p) => tr!("Lấy lại {} từ bản của {}", "Restored {} from {}'s cloud version", p, who),
+            None => tr!("Lấy lại bản trên đám mây của {}", "Restored {}'s cloud version", who),
+        };
+        self.history.checkpoint(
+            dir,
+            Checkpoint {
+                origin: Origin::Restore,
+                label: &label,
+                conv: None,
+                author: None,
+            },
+        )?;
+        drop(held);
+        self.poke(dir);
+        Ok(())
     }
 
     pub fn list(&self) -> AppResult<Vec<CloudProject>> {

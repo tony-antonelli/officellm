@@ -159,6 +159,10 @@ impl AccountService {
         }
     }
 
+    pub fn me(&self) -> Option<Account> {
+        self.db.load_session().ok().flatten().map(|s| s.account)
+    }
+
     pub fn token(&self) -> Option<String> {
         self.db.load_session().ok().flatten().map(|s| s.token)
     }

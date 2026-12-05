@@ -106,7 +106,20 @@ pub struct CloudVersion {
     pub meta: SyncMeta,
     #[serde(default)]
     pub files: FileMap,
+    #[serde(default)]
+    pub file_count: usize,
     pub created_at: u64,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudVersionInfo {
+    pub id: String,
+    pub at: u64,
+    pub author: Option<Author>,
+    pub message: String,
+    pub file_count: usize,
+    pub current: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]

@@ -202,6 +202,7 @@ impl ChatService {
                     origin: Origin::BeforeAi,
                     label: &label,
                     conv: Some(&conv),
+                    author: None,
                 },
             );
         }
@@ -516,6 +517,7 @@ impl TurnSink for TurnRecorder {
                 origin: Origin::AfterAi,
                 label: &self.label,
                 conv: Some(&self.conv),
+                author: None,
             },
         );
         self.shared.turns.lock().unwrap().remove(&self.conv);

@@ -2,6 +2,8 @@ use serde::{Deserialize, Serialize};
 use similar::{ChangeTag, TextDiff};
 use std::collections::BTreeMap;
 
+pub use super::sync::Author;
+
 pub type FileMap = BTreeMap<String, String>;
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,6 +37,8 @@ pub struct Version {
     pub files: FileMap,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pdf: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author: Option<Author>,
 }
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,6 +64,7 @@ pub struct VersionSummary {
     pub origin: Origin,
     pub label: String,
     pub conv: Option<String>,
+    pub author: Option<Author>,
     pub file_count: usize,
     pub has_pdf: bool,
     pub changes: ChangeStats,
@@ -144,9 +149,28 @@ pub fn summarize(v: &Version, previous: Option<&Version>) -> VersionSummary {
         origin: v.origin,
         label: v.label.clone(),
         conv: v.conv.clone(),
+        author: v.author.clone(),
         file_count: v.files.len(),
         has_pdf: v.pdf.is_some(),
         changes: stats(&compare(before, &v.files)),
+    }
+}
+
+pub fn file_diff(path: &str, old: &[u8], new: &[u8], context: usize) -> FileDiff {
+    let (Some(a), Some(b)) = (as_text(old), as_text(new)) else {
+        return FileDiff {
+            path: path.to_string(),
+            binary: true,
+            ..Default::default()
+        };
+    };
+    let (lines, added, removed) = line_diff(a, b, context);
+    FileDiff {
+        path: path.to_string(),
+        binary: false,
+        lines,
+        added,
+        removed,
     }
 }
 

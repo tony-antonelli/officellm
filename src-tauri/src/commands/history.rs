@@ -58,6 +58,7 @@ pub fn history_checkpoint(
             origin: Origin::Manual,
             label: &label,
             conv: None,
+            author: None,
         },
     )
 }
