@@ -76,7 +76,7 @@ export type SyncStatus = {
   lastSync: number; conflicts: string[]; message: string; incoming: Incoming[]; joining: boolean;
 };
 export type Incoming = { path: string; files: number; bytes: number };
-export type CloudProject = { id: string; name: string; kind: string; head: string | null; role: SyncRole; owner: string | null; updatedAt: number };
+export type CloudProject = { id: string; name: string; kind: string; head: string | null; role: SyncRole; owner: string | null; updatedAt: number; unread?: boolean };
 export type Member = { id: string; name: string; email: string | null; avatarUrl: string | null; role: SyncRole; addedAt: number };
 export type Members = { role: SyncRole; members: Member[] };
 export type ExternalItem = {
@@ -84,9 +84,14 @@ export type ExternalItem = {
   kind: 'file' | 'folder' | 'project'; exists: boolean; files: number; bytes: number; shared: boolean;
 };
 export type SharePreview = { files: number; bytes: number; limit: number; resourceLimit: number; external: ExternalItem[] };
-export type Peer = { id: string; name: string; avatarUrl: string | null; device: string; file: string | null; since: number };
+export type Peer = { id: string; name: string; avatarUrl: string | null; device: string; file: string | null; line: number; since: number };
 export type Presence = { project: string; people: Peer[] };
-export type Invite = { token: string; role: SyncRole; expiresAt: number };
+export type Invite = { id: string; token: string; role: SyncRole; expiresAt: number };
+export type InviteInfo = { id: string; role: SyncRole; uses: number; createdBy: string; createdAt: number; expiresAt: number; expired: boolean };
+export type Comment = {
+  id: string; author: Author; path: string; line: number; quote: string; body: string;
+  resolved: boolean; createdAt: number; updatedAt: number;
+};
 export type VersionSummary = {
   id: string; at: number; origin: Origin; label: string; conv: string | null; author: Author | null;
   fileCount: number; hasPdf: boolean; changes: { added: number; modified: number; removed: number };

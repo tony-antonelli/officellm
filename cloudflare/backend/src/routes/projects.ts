@@ -171,11 +171,18 @@ projects.use('*', requireUser);
 
 projects.get('/', async (c) => {
   const rows = await c.env.DB.prepare(
-    `SELECT p.*, m.role AS role, u.name AS owner_name FROM project_members m
+    `SELECT p.*, m.role AS role, m.seen_at AS seen_at, u.name AS owner_name FROM project_members m
      JOIN projects p ON p.id = m.project_id JOIN users u ON u.id = p.owner_id
      WHERE m.user_id = ? ORDER BY p.updated_at DESC LIMIT 500`,
-  ).bind(c.get('user').id).all<ProjectRow & { role: Role; owner_name: string }>();
-  return c.json({ projects: rows.results.map((r) => ({ ...describeProject(r, r.role), owner: r.owner_name })) });
+  ).bind(c.get('user').id).all<ProjectRow & { role: Role; owner_name: string; seen_at: number }>();
+  return c.json({
+    projects: rows.results.map((r) => ({
+      ...describeProject(r, r.role),
+      owner: r.owner_name,
+      // Anything on the project that happened after this member last looked at it.
+      unread: r.updated_at > r.seen_at,
+    })),
+  });
 });
 
 projects.post('/', async (c) => {
@@ -397,9 +404,11 @@ projects.get('/:id/members', async (c) => {
   const rows = await c.env.DB.prepare(
     'SELECT u.id, u.name, u.email, u.avatar_url, m.role, m.added_at FROM project_members m JOIN users u ON u.id = m.user_id WHERE m.project_id = ? ORDER BY m.added_at',
   ).bind(a.project.id).all<{ id: string; name: string; email: string | null; avatar_url: string | null; role: Role; added_at: number }>();
+  const owner = a.role === 'owner';
   return c.json({
     role: a.role,
-    members: rows.results.map((r) => ({ id: r.id, name: r.name, email: r.email, avatarUrl: r.avatar_url, role: r.role, addedAt: r.added_at })),
+    // Only the owner needs addresses, and only to manage the team.
+    members: rows.results.map((r) => ({ id: r.id, name: r.name, email: owner || r.id === c.get('user').id ? r.email : null, avatarUrl: r.avatar_url, role: r.role, addedAt: r.added_at })),
   });
 });
 
@@ -435,9 +444,147 @@ projects.post('/:id/invites', async (c) => {
   const token = INVITE_PREFIX + randomToken(24);
   const now = Date.now();
   const expiresAt = now + INVITE_DAYS * 86_400_000;
+  const id = await sha256Hex(token);
   await c.env.DB.prepare('INSERT INTO project_invites (id, project_id, role, created_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)')
-    .bind(await sha256Hex(token), a.project.id, role, c.get('user').id, now, expiresAt).run();
-  return c.json({ token, role, expiresAt }, 201);
+    .bind(id, a.project.id, role, c.get('user').id, now, expiresAt).run();
+  return c.json({ id, token, role, expiresAt }, 201);
+});
+
+projects.get('/:id/invites', async (c) => {
+  const a = await access(c, 'owner');
+  if (a instanceof Response) return a;
+  const now = Date.now();
+  const rows = await c.env.DB.prepare(
+    'SELECT i.id, i.role, i.created_at, i.expires_at, i.uses, u.name AS created_by FROM project_invites i LEFT JOIN users u ON u.id = i.created_by WHERE i.project_id = ? ORDER BY i.created_at DESC LIMIT 100',
+  ).bind(a.project.id).all<{ id: string; role: Role; created_at: number; expires_at: number; uses: number; created_by: string | null }>();
+  return c.json({
+    invites: rows.results.map((r) => ({
+      id: r.id,
+      role: r.role,
+      uses: r.uses,
+      createdBy: r.created_by ?? '',
+      createdAt: r.created_at,
+      expiresAt: r.expires_at,
+      expired: r.expires_at <= now,
+    })),
+  });
+});
+
+projects.delete('/:id/invites/:iid', async (c) => {
+  const a = await access(c, 'owner');
+  if (a instanceof Response) return a;
+  await c.env.DB.prepare('DELETE FROM project_invites WHERE project_id = ? AND id = ?')
+    .bind(a.project.id, c.req.param('iid')).run();
+  return c.body(null, 204);
+});
+
+// Marks everything up to now as read, so the cloud list can show what is new.
+projects.post('/:id/seen', async (c) => {
+  const a = await access(c, 'viewer');
+  if (a instanceof Response) return a;
+  const now = Date.now();
+  await c.env.DB.prepare('UPDATE project_members SET seen_at = ? WHERE project_id = ? AND user_id = ?')
+    .bind(now, a.project.id, c.get('user').id).run();
+  return c.json({ seenAt: now });
+});
+
+type CommentRow = { id: string; author_id: string; author_name: string | null; path: string; line: number; quote: string; body: string; resolved: number; created_at: number; updated_at: number };
+
+const describeComment = (r: CommentRow) => ({
+  id: r.id,
+  author: { id: r.author_id, name: r.author_name ?? '' },
+  path: r.path,
+  line: r.line,
+  quote: r.quote,
+  body: r.body,
+  resolved: r.resolved === 1,
+  createdAt: r.created_at,
+  updatedAt: r.updated_at,
+});
+
+const MAX_BODY = 4000;
+const MAX_QUOTE = 400;
+const MAX_LINE = 10_000_000;
+
+const cleanBody = (v: unknown) => (typeof v === 'string' ? v.trim().slice(0, MAX_BODY) : '');
+
+async function readComment(env: Bindings, projectId: string, cid: string) {
+  const row = await env.DB.prepare(
+    'SELECT c.*, u.name AS author_name FROM project_comments c LEFT JOIN users u ON u.id = c.author_id WHERE c.project_id = ? AND c.id = ?',
+  ).bind(projectId, cid).first<CommentRow>();
+  return row;
+}
+
+projects.get('/:id/comments', async (c) => {
+  const a = await access(c, 'viewer');
+  if (a instanceof Response) return a;
+  const path = c.req.query('path');
+  if (path !== undefined && !validPath(path)) return c.json({ error: 'invalid_path' }, 400);
+  const limit = Math.min(Math.max(Number(c.req.query('limit')) || 200, 1), 500);
+  const rows = path
+    ? await c.env.DB.prepare(
+        'SELECT c.*, u.name AS author_name FROM project_comments c LEFT JOIN users u ON u.id = c.author_id WHERE c.project_id = ? AND c.path = ? ORDER BY c.line, c.created_at LIMIT ?',
+      ).bind(a.project.id, path, limit).all<CommentRow>()
+    : await c.env.DB.prepare(
+        'SELECT c.*, u.name AS author_name FROM project_comments c LEFT JOIN users u ON u.id = c.author_id WHERE c.project_id = ? ORDER BY c.created_at DESC LIMIT ?',
+      ).bind(a.project.id, limit).all<CommentRow>();
+  return c.json({ comments: rows.results.map(describeComment) });
+});
+
+projects.post('/:id/comments', async (c) => {
+  const a = await access(c, 'commenter');
+  if (a instanceof Response) return a;
+  const body = await c.req.json<{ path?: unknown; line?: unknown; quote?: unknown; body?: unknown }>().catch(() => null);
+  const path = typeof body?.path === 'string' ? body.path : '';
+  const line = Number(body?.line);
+  const text = cleanBody(body?.body);
+  if (!validPath(path) || !Number.isInteger(line) || line < 1 || line > MAX_LINE || !text) {
+    return c.json({ error: 'invalid_comment' }, 400);
+  }
+  // The selected text the comment hangs on, so it still makes sense if lines move.
+  const quote = typeof body?.quote === 'string' ? body.quote.trim().slice(0, MAX_QUOTE) : '';
+  const id = crypto.randomUUID();
+  const now = Date.now();
+  const author = c.get('user');
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      'INSERT INTO project_comments (id, project_id, author_id, path, line, quote, body, resolved, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?)',
+    ).bind(id, a.project.id, author.id, path, line, quote, text, now, now),
+    // A comment is activity too, so it lights the "new" dot in other members' lists.
+    c.env.DB.prepare('UPDATE projects SET updated_at = ? WHERE id = ?').bind(now, a.project.id),
+  ]);
+  await later(c, tellRoom(c.env, a.project.id, '/notify', { type: 'comment', id, author: { id: author.id, name: author.name } }));
+  return c.json(describeComment({ id, author_id: author.id, author_name: author.name, path, line, quote, body: text, resolved: 0, created_at: now, updated_at: now }), 201);
+});
+
+projects.patch('/:id/comments/:cid', async (c) => {
+  const a = await access(c, 'commenter');
+  if (a instanceof Response) return a;
+  const row = await readComment(c.env, a.project.id, c.req.param('cid'));
+  if (!row) return c.json({ error: 'not_found' }, 404);
+  const body = await c.req.json<{ body?: unknown; resolved?: unknown }>().catch(() => null);
+  const mine = row.author_id === c.get('user').id;
+  const text = body?.body === undefined ? null : cleanBody(body.body);
+  if (text !== null && !text) return c.json({ error: 'invalid_comment' }, 400);
+  if (text !== null && !mine) return c.json({ error: 'forbidden' }, 403);
+  const resolved = body?.resolved === undefined ? null : body.resolved === true ? 1 : 0;
+  if (text === null && resolved === null) return c.json({ error: 'invalid_comment' }, 400);
+  const now = Date.now();
+  await c.env.DB.prepare('UPDATE project_comments SET body = ?, resolved = ?, updated_at = ? WHERE project_id = ? AND id = ?')
+    .bind(text ?? row.body, resolved ?? row.resolved, now, a.project.id, row.id).run();
+  await later(c, tellRoom(c.env, a.project.id, '/notify', { type: 'comment', id: row.id, author: { id: row.author_id, name: row.author_name ?? '' } }));
+  return c.json(describeComment({ ...row, body: text ?? row.body, resolved: resolved ?? row.resolved, updated_at: now }));
+});
+
+projects.delete('/:id/comments/:cid', async (c) => {
+  const a = await access(c, 'commenter');
+  if (a instanceof Response) return a;
+  const row = await readComment(c.env, a.project.id, c.req.param('cid'));
+  if (!row) return c.json({ error: 'not_found' }, 404);
+  if (row.author_id !== c.get('user').id && a.role !== 'owner') return c.json({ error: 'forbidden' }, 403);
+  await c.env.DB.prepare('DELETE FROM project_comments WHERE project_id = ? AND id = ?').bind(a.project.id, row.id).run();
+  await later(c, tellRoom(c.env, a.project.id, '/notify', { type: 'comment', id: row.id, deleted: true }));
+  return c.body(null, 204);
 });
 
 export const invites = new Hono<AppEnv>();

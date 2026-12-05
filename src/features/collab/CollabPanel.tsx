@@ -5,6 +5,7 @@ import { useT } from '../../shared/i18n';
 import { tint, useFaces } from '../../shared/people';
 import type { BuildState, TimelineEntry, TimelineFile } from '../../shared/types';
 import { IClose, IUsers } from '../../shared/ui/Icons';
+import { CommentList } from './Comments';
 import { pageOf, pageTexts } from '../pdf/pageText';
 import { usePaged } from '../../shared/paged';
 import { LoadMore } from '../../shared/ui/LoadMore';
@@ -75,12 +76,16 @@ function FileChange({ f, page, onOpen }: { f: TimelineFile; page: number | null;
   );
 }
 
-export default function CollabPanel({ path, build, syncedAt, onOpen, onClose }: {
-  path: string; build: BuildState | null; syncedAt: number;
-  onOpen: (file: string, line?: number) => void; onClose: () => void;
+export default function CollabPanel({ path, build, syncedAt, file, line, quote = '', tabNonce = 0, onComment, onOpen, onClose }: {
+  path: string; build: BuildState | null; syncedAt: number; file: string | null; line: number; quote?: string;
+  tabNonce?: number; onComment?: () => void; onOpen: (file: string, line?: number) => void; onClose: () => void;
 }) {
   const t = useT();
   const faces = useFaces(path, true);
+  const [tab, setTab] = useState<'timeline' | 'comments'>('timeline');
+  const [tick, setTick] = useState(0);
+  useEffect(() => { setTick((n) => n + 1); }, [syncedAt]);
+  useEffect(() => { if (tabNonce) setTab('comments'); }, [tabNonce]);
   const { items: entries, more, busy, error, loadMore } = usePaged((o, l) => syncApi.timeline(path, o, l), path, syncedAt, 15, 'timeline');
   const [pages, setPages] = useState<string[]>([]);
   const [show, setShowRaw] = useState<Show>(() => {
@@ -111,6 +116,12 @@ export default function CollabPanel({ path, build, syncedAt, onOpen, onClose }: 
         <IUsers /><span className="ellipsis">{t.collab.title}</span>
         <button className="icon-btn sm bar-end" title={t.collab.hide} onClick={onClose}><IClose /></button>
       </header>
+      <div className="collab-tabs" role="tablist">
+        <button role="tab" aria-selected={tab === 'timeline'} className={tab === 'timeline' ? 'on' : ''} onClick={() => setTab('timeline')}>{t.collab.title}</button>
+        <button role="tab" aria-selected={tab === 'comments'} className={tab === 'comments' ? 'on' : ''} onClick={() => setTab('comments')}>{t.sync.comments}</button>
+      </div>
+      {tab === 'timeline' ? (
+        <>
       <p className="collab-intro">{t.collab.intro}</p>
       <div className="collab-show">
         <span className="collab-show-label">{t.collab.show}</span>
@@ -154,6 +165,14 @@ export default function CollabPanel({ path, build, syncedAt, onOpen, onClose }: 
         </ol>
       )}
       <LoadMore more={more} busy={busy && entries !== null} onMore={loadMore} label={t.common.loading} />
+        </>
+      ) : (
+        <CommentList
+          path={path} file={file} line={line} quote={quote} refresh={tick}
+          onOpen={(f, l) => onOpen(f, l)}
+          onAdded={() => { setTick((n) => n + 1); onComment?.(); }}
+        />
+      )}
     </aside>
   );
 }

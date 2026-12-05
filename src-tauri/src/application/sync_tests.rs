@@ -12,7 +12,8 @@ use crate::domain::chat::ChatEvent;
 use crate::domain::history::{FileChange, FileMap, Origin};
 use crate::domain::project::Manifest;
 use crate::domain::sync::{
-    Author, CloudProject, CloudVersion, Invite, Members, Role, SyncMeta, SyncPhase, MARK_LOCAL,
+    Author, CloudProject, CloudVersion, Comment, Invite, InviteInfo, Members, Role, SyncMeta,
+    SyncPhase, MARK_LOCAL,
 };
 use crate::infrastructure::fs_store::FsProjectStore;
 use crate::infrastructure::history_store::FsHistoryStore;
@@ -27,6 +28,9 @@ struct Server {
     versions: HashMap<String, CloudVersion>,
     blobs: HashMap<String, Vec<u8>>,
     roles: HashMap<String, Role>,
+    comments: Vec<Comment>,
+    invites: Vec<InviteInfo>,
+    seen: HashMap<String, u64>,
     seq: u64,
 }
 
@@ -181,8 +185,25 @@ impl ProjectCloud for FakeCloud {
     fn remove_member(&self, _: &str, _: &str, _: &str) -> CloudResult<()> {
         Ok(())
     }
-    fn invite(&self, _: &str, _: &str, role: Role) -> CloudResult<Invite> {
+    fn invite(&self, token: &str, _: &str, role: Role) -> CloudResult<Invite> {
+        if self.project(token)?.role != Role::Owner {
+            return Err(CloudFail::Forbidden);
+        }
+        let mut s = self.s.lock().unwrap();
+        s.seq += 1;
+        let at = s.seq;
+        let id = format!("i{at}");
+        s.invites.push(InviteInfo {
+            id: id.clone(),
+            role,
+            uses: 0,
+            created_by: token.into(),
+            created_at: at,
+            expires_at: 0,
+            expired: false,
+        });
         Ok(Invite {
+            id,
             token: "inv_x".into(),
             role,
             expires_at: 0,
@@ -195,6 +216,127 @@ impl ProjectCloud for FakeCloud {
             .roles
             .insert(token.into(), Role::Editor);
         self.project(token)
+    }
+
+    fn invites(&self, token: &str, _: &str) -> CloudResult<Vec<InviteInfo>> {
+        if self.project(token)?.role != Role::Owner {
+            return Err(CloudFail::Forbidden);
+        }
+        Ok(self.s.lock().unwrap().invites.clone())
+    }
+
+    fn revoke_invite(&self, token: &str, _: &str, invite: &str) -> CloudResult<()> {
+        if self.project(token)?.role != Role::Owner {
+            return Err(CloudFail::Forbidden);
+        }
+        self.s.lock().unwrap().invites.retain(|i| i.id != invite);
+        Ok(())
+    }
+
+    fn seen(&self, token: &str, _: &str) -> CloudResult<()> {
+        self.project(token)?;
+        self.s
+            .lock()
+            .unwrap()
+            .seen
+            .insert(token.into(), crate::shared::now_ms());
+        Ok(())
+    }
+
+    fn comments(&self, token: &str, _: &str, path: Option<&str>) -> CloudResult<Vec<Comment>> {
+        self.project(token)?;
+        let s = self.s.lock().unwrap();
+        Ok(s.comments
+            .iter()
+            .filter(|c| path.is_none_or(|p| c.path == p))
+            .cloned()
+            .collect())
+    }
+
+    fn add_comment(
+        &self,
+        token: &str,
+        _: &str,
+        path: &str,
+        line: u64,
+        quote: &str,
+        body: &str,
+    ) -> CloudResult<Comment> {
+        let role = self.project(token)?.role;
+        if !matches!(role, Role::Owner | Role::Editor | Role::Commenter) {
+            return Err(CloudFail::Forbidden);
+        }
+        let mut s = self.s.lock().unwrap();
+        s.seq += 1;
+        let at = s.seq;
+        let c = Comment {
+            id: format!("c{at}"),
+            author: Author {
+                id: token.into(),
+                name: token.into(),
+            },
+            path: path.into(),
+            line,
+            quote: quote.into(),
+            body: body.into(),
+            resolved: false,
+            created_at: at,
+            updated_at: at,
+        };
+        s.comments.push(c.clone());
+        Ok(c)
+    }
+
+    fn edit_comment(
+        &self,
+        token: &str,
+        _: &str,
+        cid: &str,
+        body: Option<&str>,
+        resolved: Option<bool>,
+    ) -> CloudResult<Comment> {
+        let role = self.project(token)?.role;
+        if !matches!(role, Role::Owner | Role::Editor | Role::Commenter) {
+            return Err(CloudFail::Forbidden);
+        }
+        let mut s = self.s.lock().unwrap();
+        if !s.comments.iter().any(|c| c.id == cid) {
+            return Err(CloudFail::NotFound);
+        }
+        if body.is_some()
+            && s.comments
+                .iter()
+                .find(|c| c.id == cid)
+                .is_some_and(|c| c.author.id != token)
+        {
+            return Err(CloudFail::Forbidden);
+        }
+        s.seq += 1;
+        let at = s.seq;
+        let c = s
+            .comments
+            .iter_mut()
+            .find(|c| c.id == cid)
+            .ok_or(CloudFail::NotFound)?;
+        if let Some(b) = body {
+            c.body = b.into();
+        }
+        if let Some(r) = resolved {
+            c.resolved = r;
+        }
+        c.updated_at = at;
+        Ok(c.clone())
+    }
+
+    fn delete_comment(&self, token: &str, _: &str, cid: &str) -> CloudResult<()> {
+        let role = self.project(token)?.role;
+        let mut s = self.s.lock().unwrap();
+        let c = s.comments.iter().find(|c| c.id == cid).ok_or(CloudFail::NotFound)?.clone();
+        if c.author.id != token && role != Role::Owner {
+            return Err(CloudFail::Forbidden);
+        }
+        s.comments.retain(|c| c.id != cid);
+        Ok(())
     }
 }
 
@@ -1471,4 +1613,82 @@ fn an_emptied_folder_is_refused_instead_of_pushed() {
     assert_eq!(b.sync(&db).phase, SyncPhase::Error);
     assert_eq!(cloud.s.lock().unwrap().seq, before);
     everything_is_there(&cloud);
+}
+
+#[test]
+fn comments_travel_between_devices_and_keep_their_author() {
+    let (cloud, a, da, b, db) = pair();
+    a.add_comment(&da, "main.tex", 3, "dong 3", "Chỗ này cần ví dụ.")
+        .expect("commenter-side owners can comment");
+    let seen = b.comments(&db, None).unwrap();
+    assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0].line, 3);
+    assert_eq!(seen[0].author.name, "an");
+    assert_eq!(seen[0].quote, "dong 3");
+    assert_eq!(b.comments(&db, Some("khac.tex")).unwrap().len(), 0);
+    assert_eq!(b.comments(&db, Some("main.tex")).unwrap().len(), 1);
+    assert!(cloud.s.lock().unwrap().comments.len() == 1);
+}
+
+#[test]
+#[test]
+fn viewers_read_comments_but_cannot_write_them() {
+    let (cloud, _a, _da, b, db) = pair();
+    cloud
+        .s
+        .lock()
+        .unwrap()
+        .roles
+        .insert("binh".into(), Role::Viewer);
+    assert!(b.add_comment(&db, "main.tex", 1, "", "x").is_err());
+    assert!(b.seen(ID).is_ok());
+    assert_eq!(b.comments(&db, None).unwrap().len(), 0);
+
+    cloud
+        .s
+        .lock()
+        .unwrap()
+        .roles
+        .insert("binh".into(), Role::Commenter);
+    assert!(b.add_comment(&db, "main.tex", 1, "", "Góp ý").is_ok());
+    assert_eq!(b.comments(&db, None).unwrap().len(), 1);
+}
+
+#[test]
+#[test]
+fn only_the_author_edits_a_comment_and_the_owner_may_still_delete_it() {
+    let (cloud, a, da, b, db) = pair();
+    let mine = b.add_comment(&db, "main.tex", 2, "dong 2", "Bản nháp").unwrap();
+    assert!(a.edit_comment(&da, &mine.id, Some("viết lại"), None).is_err());
+    assert!(!a.comments(&da, None).unwrap()[0].body.is_empty());
+    assert!(a.edit_comment(&da, &mine.id, None, Some(true)).is_ok());
+    assert!(a.comments(&da, None).unwrap()[0].resolved);
+    assert!(a.delete_comment(&da, &mine.id).is_ok());
+    assert!(cloud.s.lock().unwrap().comments.is_empty());
+    assert!(b.delete_comment(&db, &mine.id).is_err());
+}
+
+#[test]
+#[test]
+fn the_owner_lists_and_revokes_invite_codes() {
+    let (cloud, a, da, b, db) = pair();
+    let made = a.invite(&da, Role::Commenter).unwrap();
+    let listed = a.invites(&da).unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].id, made.id);
+    assert_eq!(listed[0].role, Role::Commenter);
+    assert!(b.invites(&db).is_err());
+    assert!(b.revoke_invite(&db, &made.id).is_err());
+    assert!(a.revoke_invite(&da, &made.id).unwrap().is_empty());
+    assert!(cloud.s.lock().unwrap().invites.is_empty());
+}
+
+#[test]
+#[test]
+fn marking_a_project_seen_records_the_moment() {
+    let (cloud, a, da, b, db) = pair();
+    assert!(a.seen(ID).is_ok());
+    let _ = (&da, &db);
+    assert!(cloud.s.lock().unwrap().seen.contains_key("an"));
+    assert!(b.seen(ID).is_ok());
 }

@@ -6,7 +6,7 @@ use crate::domain::account::Account;
 use crate::domain::history::FileMap;
 use crate::domain::plugin::MarketPlugin;
 use crate::domain::skill::MarketSkill;
-use crate::domain::sync::{CloudProject, CloudVersion, Invite, Members, Role, SyncMeta};
+use crate::domain::sync::{CloudProject, CloudVersion, Comment, Invite, InviteInfo, Members, Role, SyncMeta};
 use crate::error::{AppError, AppResult};
 use crate::ports::{
     CloudAuth, CloudFail, CloudResult, Exchanged, LiveConn, PluginArchive, PluginMarket,
@@ -352,6 +352,19 @@ fn bearer(token: &str) -> String {
     format!("Bearer {token}")
 }
 
+fn urlencode(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for b in value.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b'/' => {
+                out.push(b as char)
+            }
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
 #[derive(Deserialize)]
 struct ProjectList {
     projects: Vec<CloudProject>,
@@ -371,6 +384,16 @@ struct HeadReply {
 #[derive(Deserialize)]
 struct Missing {
     missing: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct CommentsReply {
+    comments: Vec<Comment>,
+}
+
+#[derive(Deserialize)]
+struct InvitesReply {
+    invites: Vec<InviteInfo>,
 }
 
 impl HttpCloud {
@@ -554,6 +577,82 @@ impl ProjectCloud for HttpCloud {
             "/v1/invites/accept",
             json!({ "token": invite }),
         )
+    }
+
+    fn invites(&self, token: &str, id: &str) -> CloudResult<Vec<InviteInfo>> {
+        Ok(self
+            .get_json::<InvitesReply>(token, &format!("/v1/projects/{id}/invites"))?
+            .invites)
+    }
+
+    fn revoke_invite(&self, token: &str, id: &str, invite: &str) -> CloudResult<()> {
+        self.agent
+            .delete(self.url(&format!("/v1/projects/{id}/invites/{invite}")))
+            .header("authorization", &bearer(token))
+            .call()
+            .map_err(fail)?;
+        Ok(())
+    }
+
+    fn seen(&self, token: &str, id: &str) -> CloudResult<()> {
+        self.send_json::<serde_json::Value>(token, "POST", &format!("/v1/projects/{id}/seen"), json!({}))?;
+        Ok(())
+    }
+
+    fn comments(&self, token: &str, id: &str, path: Option<&str>) -> CloudResult<Vec<Comment>> {
+        let query = path.map_or(String::new(), |p| format!("?path={}", urlencode(p)));
+        Ok(self
+            .get_json::<CommentsReply>(token, &format!("/v1/projects/{id}/comments{query}"))?
+            .comments)
+    }
+
+    fn add_comment(
+        &self,
+        token: &str,
+        id: &str,
+        path: &str,
+        line: u64,
+        quote: &str,
+        body: &str,
+    ) -> CloudResult<Comment> {
+        self.send_json(
+            token,
+            "POST",
+            &format!("/v1/projects/{id}/comments"),
+            json!({ "path": path, "line": line, "quote": quote, "body": body }),
+        )
+    }
+
+    fn edit_comment(
+        &self,
+        token: &str,
+        id: &str,
+        cid: &str,
+        body: Option<&str>,
+        resolved: Option<bool>,
+    ) -> CloudResult<Comment> {
+        let mut payload = serde_json::Map::new();
+        if let Some(b) = body {
+            payload.insert("body".into(), json!(b));
+        }
+        if let Some(r) = resolved {
+            payload.insert("resolved".into(), json!(r));
+        }
+        self.send_json(
+            token,
+            "PATCH",
+            &format!("/v1/projects/{id}/comments/{cid}"),
+            serde_json::Value::Object(payload),
+        )
+    }
+
+    fn delete_comment(&self, token: &str, id: &str, cid: &str) -> CloudResult<()> {
+        self.agent
+            .delete(self.url(&format!("/v1/projects/{id}/comments/{cid}")))
+            .header("authorization", &bearer(token))
+            .call()
+            .map_err(fail)?;
+        Ok(())
     }
 }
 

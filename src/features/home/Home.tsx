@@ -194,7 +194,10 @@ export default function Home({ llms, onOpen, intent, onIntentDone }: {
                     <div key={c.id} className="cloud-card">
                       <span className="cloud-face" title={c.owner ?? ''}>{initials(c.owner ?? c.name)}</span>
                       <span className="cloud-text">
-                        <span className="ellipsis cloud-name">{c.name}</span>
+                        <span className="ellipsis cloud-name">
+                          {c.unread && <span className="unread-dot" title={t.sync.newActivity} />}
+                          {c.name}
+                        </span>
                         <span className="ellipsis cloud-sub">{c.owner ? t.sync.ownedBy(c.owner) : t.sync.roles[c.role]} · {timeAgo(c.updatedAt)}</span>
                       </span>
                       <span className={`role-chip ${c.role}`}>{t.sync.roles[c.role]}</span>
@@ -202,7 +205,7 @@ export default function Home({ llms, onOpen, intent, onIntentDone }: {
                         className={`icon-btn cloud-get ${busy === c.id ? 'busy' : ''}`}
                         title={busy === c.id && percentOf(progress) !== null ? t.sync.fetchPct(percentOf(progress)!) : t.sync.download}
                         disabled={!!fetching}
-                        onClick={() => download(c.id, (p, k) => syncApi.clone(c.id, p, k))}
+                        onClick={() => { void syncApi.seen(c.id).catch(() => {}); void download(c.id, (p, k) => syncApi.clone(c.id, p, k)); }}
                       >
                         {busy === c.id ? <ProgressRing pct={percentOf(progress)} /> : <IDownload size={15} />}
                       </button>
