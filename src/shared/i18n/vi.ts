@@ -132,7 +132,7 @@ export const vi = {
     originPicked: (name: string) => `Đã chọn: ${name}`,
     originChange: 'Chọn tệp khác',
     wordFilter: 'Tài liệu Word',
-    convertPrompt: (name: string, file: string, checks: number) => `Tài liệu Word "${name}" đã được chuyển tự động sang LaTeX ở ${file} (ảnh trong hinh/word/); bản gốc dạng chữ có trong Kiến thức của dự án. Hãy ghép bản chuyển này vào mẫu: chia nội dung theo chương vào các tệp trong chuong/ và cập nhật main.tex, điền bìa và thông tin nếu tài liệu có, chuyển danh mục tài liệu tham khảo sang đúng định dạng của mẫu. Giữ nguyên nội dung, không tóm tắt hay thêm bớt. Sửa ${checks} chỗ đánh dấu "% docx: cần kiểm tra" và so với bản gốc ở những chỗ công thức, bảng có vẻ sai. Xong thì xoá thư mục tu-word/, build PDF và liệt kê những chỗ tôi nên xem lại.`,
+    convertPrompt: (name: string, file: string, checks: number) => `Tài liệu Word "${name}" đã được chuyển tự động sang LaTeX ở ${file} (ảnh trong figures/word/); bản gốc dạng chữ có trong Kiến thức của dự án. Hãy ghép bản chuyển này vào mẫu: chia nội dung theo chương vào các tệp trong chuong/ và cập nhật main.tex, điền bìa và thông tin nếu tài liệu có, chuyển danh mục tài liệu tham khảo sang đúng định dạng của mẫu. Giữ nguyên nội dung, không tóm tắt hay thêm bớt. Sửa ${checks} chỗ đánh dấu "% docx: cần kiểm tra" và so với bản gốc ở những chỗ công thức, bảng có vẻ sai. Xong thì xoá thư mục tu-word/, build PDF và liệt kê những chỗ tôi nên xem lại.`,
     stepDetails: 'Thông tin',
     close: 'Đóng',
     typeTitle: (slides: boolean): string => (slides ? 'Bộ slide này để làm gì?' : 'Bạn đang viết gì?'),

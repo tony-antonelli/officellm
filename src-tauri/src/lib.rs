@@ -295,9 +295,9 @@ pub fn run() {
                 }),
             );
             if let Some(state) = app.try_state::<commands::AppState>() {
-                state.projects.use_packer(Arc::new(
-                    infrastructure::packages::HubPacker(hub.clone()),
-                ));
+                state
+                    .projects
+                    .use_packer(Arc::new(infrastructure::packages::HubPacker(hub.clone())));
             }
             app.manage(hub);
             let early = EARLY_OPENS

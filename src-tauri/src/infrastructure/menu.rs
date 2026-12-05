@@ -1,4 +1,4 @@
-use tauri::menu::{IsMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
+use tauri::menu::{AboutMetadata, IsMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Emitter, Runtime};
 
 pub const MENU_EVENT: &str = "menu";
@@ -55,13 +55,26 @@ fn submenu<R: Runtime>(
     Submenu::with_items(app, label, true, &refs)
 }
 
+const REPO: &str = "https://github.com/tony-antonelli/officellm";
+
 pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let name = app.package_info().name.clone();
+    let about = AboutMetadata {
+        name: Some(name.clone()),
+        version: Some(app.package_info().version.to_string()),
+        copyright: Some("© 2026 Tony".into()),
+        credits: Some(format!("From Tony with Love ❤️\n{REPO}")),
+        comments: Some("From Tony with Love ❤️".into()),
+        website: Some(REPO.into()),
+        website_label: Some("GitHub".into()),
+        icon: app.default_window_icon().cloned(),
+        ..Default::default()
+    };
     let app_menu = submenu(
         app,
         &name,
         vec![
-            Box::new(PredefinedMenuItem::about(app, None, None)?),
+            Box::new(PredefinedMenuItem::about(app, None, Some(about))?),
             sep(app)?,
             item(
                 app,

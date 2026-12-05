@@ -578,7 +578,11 @@ fn shared_copy(dir: &Path, m: &Manifest, id: &str) -> Option<PathBuf> {
 
 pub fn document_path(parent: &Path, name: &str) -> PathBuf {
     let base = safe_name(name.trim());
-    let base = if base.is_empty() { "OfficeLLM".to_string() } else { base };
+    let base = if base.is_empty() {
+        "OfficeLLM".to_string()
+    } else {
+        base
+    };
     (1..)
         .map(|n| {
             if n == 1 {

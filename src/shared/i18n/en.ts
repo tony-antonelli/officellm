@@ -136,7 +136,7 @@ export const en: Dict = {
     originPicked: (name: string) => `Selected: ${name}`,
     originChange: 'Choose another file',
     wordFilter: 'Word document',
-    convertPrompt: (name: string, file: string, checks: number) => `The Word document "${name}" was converted to LaTeX automatically in ${file} (images in hinh/word/); a text copy of the original is in the project's Knowledge. Merge this conversion into the template: split the content by chapter into the files in chuong/ and update main.tex, fill the cover and details if the document has them, and move the reference list into the template's format. Keep the content as is, do not summarise, add or drop anything. Fix the ${checks} places marked "% docx: cần kiểm tra" and compare equations and tables with the original where they look wrong. Then delete the tu-word/ folder, build the PDF and list the places I should review.`,
+    convertPrompt: (name: string, file: string, checks: number) => `The Word document "${name}" was converted to LaTeX automatically in ${file} (images in figures/word/); a text copy of the original is in the project's Knowledge. Merge this conversion into the template: split the content by chapter into the files in chuong/ and update main.tex, fill the cover and details if the document has them, and move the reference list into the template's format. Keep the content as is, do not summarise, add or drop anything. Fix the ${checks} places marked "% docx: cần kiểm tra" and compare equations and tables with the original where they look wrong. Then delete the tu-word/ folder, build the PDF and list the places I should review.`,
     stepDetails: 'Details',
     close: 'Close',
     typeTitle: (slides: boolean) => (slides ? 'What is this deck for?' : 'What are you writing?'),

@@ -3,7 +3,7 @@ import '@fontsource-variable/newsreader/opsz-italic.css';
 import { useEffect, useState, type ReactNode } from 'react';
 import ConnectRuntime, { CONNECTABLE } from '../runtimes/ConnectRuntime';
 import { openUrl } from '@tauri-apps/plugin-opener';
-import appMark from '../../assets/app-mark.svg';
+import appMark from '../../assets/app-mark.png';
 import reportVi from '../../assets/onboarding/report-vi.jpg';
 import reportEn from '../../assets/onboarding/report-en.jpg';
 import coverVi from '../../assets/onboarding/slide-cover-vi.jpg';

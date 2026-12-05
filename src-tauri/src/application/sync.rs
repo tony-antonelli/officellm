@@ -15,7 +15,8 @@ use crate::domain::sync::{
     CloudProject, CloudVersion, CloudVersionInfo, Comment, EventPage, EventQuery, ExternalItem,
     ExternalSource, FetchProgress, FetchStage, Invite, InviteInfo, Members, Overlap, Page,
     PathPlan, Peer, Presence, Role, SharePreview, SyncMeta, SyncPhase, SyncState, SyncStatus,
-    Transfer, TransferKind, LEGACY_SHARED_DIR, LOCAL_ONLY, RESOURCE_LIMIT, SHARED_DIR, SHARE_LIMIT, SYNC_FORMAT,
+    Transfer, TransferKind, LEGACY_SHARED_DIR, LOCAL_ONLY, RESOURCE_LIMIT, SHARED_DIR, SHARE_LIMIT,
+    SYNC_FORMAT,
 };
 use crate::error::{AppError, AppResult};
 use crate::ports::{
@@ -1986,8 +1987,14 @@ mod shared_dir_tests {
         assert_eq!(shared_dir(&dir), dir.join("tri-thuc"));
         std::fs::create_dir_all(dir.join("sources")).unwrap();
         assert_eq!(shared_dir(&dir), dir.join("sources"));
-        assert_eq!(crate::domain::sync::incoming_group("tri-thuc/Kho/a.pdf"), "tri-thuc/Kho");
-        assert_eq!(crate::domain::sync::incoming_group("sources/Kho/a.pdf"), "sources/Kho");
+        assert_eq!(
+            crate::domain::sync::incoming_group("tri-thuc/Kho/a.pdf"),
+            "tri-thuc/Kho"
+        );
+        assert_eq!(
+            crate::domain::sync::incoming_group("sources/Kho/a.pdf"),
+            "sources/Kho"
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 }

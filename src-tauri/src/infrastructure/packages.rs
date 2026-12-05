@@ -201,9 +201,7 @@ impl PackageHub {
             return k;
         }
         if let Some(id) = package_id(source) {
-            let free = |k: &Path| {
-                owner(k).is_none_or(|s| s == shown || !Path::new(&s).is_file())
-            };
+            let free = |k: &Path| owner(k).is_none_or(|s| s == shown || !Path::new(&s).is_file());
             if let Some(k) = (1..50)
                 .map(|n| {
                     self.root.join(if n == 1 {
@@ -685,6 +683,33 @@ mod tests {
             Opened::Ready { path, .. } => PathBuf::from(path),
             Opened::Locked { .. } => panic!("locked"),
         }
+    }
+
+    #[test]
+    fn legacy_folder_is_packed_and_keeps_share_state() {
+        let base = temp();
+        let src = base.join("Báo cáo");
+        fs::create_dir_all(src.join("tri-thuc")).unwrap();
+        fs::create_dir_all(src.join(".officellm/history")).unwrap();
+        fs::write(src.join("officellm.json"), r#"{"id":"p-legacy","name":"Báo cáo"}"#).unwrap();
+        fs::write(src.join("tri-thuc/a.md"), "nguồn").unwrap();
+        fs::write(src.join(".officellm/sync.json"), r#"{"remote":"r1"}"#).unwrap();
+        fs::write(src.join(".officellm/history/v1"), "blob").unwrap();
+        let dest = base.join("Báo cáo.oflm");
+        let (h, _) = hub(&base);
+        let work = h.pack(&src, &dest, "Báo cáo").unwrap();
+        assert!(dest.is_file());
+        assert!(h.is_work(&work));
+        assert!(!h.is_work(&src));
+        assert_eq!(fs::read_to_string(work.join("tri-thuc/a.md")).unwrap(), "nguồn");
+        assert_eq!(fs::read_to_string(work.join(".officellm/sync.json")).unwrap(), r#"{"remote":"r1"}"#);
+        assert!(work.join(".officellm/history/v1").is_file());
+        h.close_all();
+        fs::remove_dir_all(&src).unwrap();
+        let (h2, _) = hub(&base);
+        let again = ready(h2.open(&dest, true).unwrap());
+        assert_eq!(again, work);
+        assert!(again.join(".officellm/sync.json").is_file());
     }
 
     #[test]

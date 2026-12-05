@@ -539,9 +539,7 @@ mod tests {
         );
         let files = opened.files().unwrap();
         assert_eq!(files.len(), 6);
-        assert!(files
-            .iter()
-            .any(|f| f.0 == ".officellm/history/blobs/ab"));
+        assert!(files.iter().any(|f| f.0 == ".officellm/history/blobs/ab"));
         let hashes: std::collections::HashSet<_> = files.iter().map(|f| &f.1).collect();
         assert_eq!(hashes.len(), 5);
         let dst = base.join("dst");

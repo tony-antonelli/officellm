@@ -21,7 +21,7 @@ import NewProjectDialog from './NewProjectDialog';
 import AssistantBox, { AssistantPage, type AssistantChat } from './AssistantBox';
 import { onAppSignal } from '../../shared/appActions';
 import { JoinScreen, ProgressRing, percentOf, useFetchProgress } from './Fetching';
-import appMark from '../../assets/app-mark.svg';
+import appMark from '../../assets/app-mark.png';
 
 function greeting(t: Dict) {
   const h = new Date().getHours();

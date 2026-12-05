@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { open } from '@tauri-apps/plugin-dialog';
-import appMark from '../../assets/app-mark.svg';
+import appMark from '../../assets/app-mark.png';
 import { projectsApi } from '../../shared/api/client';
 import { docHint, docIcon, docLabel, useDocTypes } from '../../shared/docTypes';
 import { queuePrompt } from '../../shared/pendingPrompt';
