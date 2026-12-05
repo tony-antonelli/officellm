@@ -259,6 +259,7 @@ impl ProjectCloud for FakeCloud {
         _: &str,
         path: &str,
         line: u64,
+        quote: &str,
         body: &str,
     ) -> CloudResult<Comment> {
         let role = self.project(token)?.role;
@@ -276,6 +277,7 @@ impl ProjectCloud for FakeCloud {
             },
             path: path.into(),
             line,
+            quote: quote.into(),
             body: body.into(),
             resolved: false,
             created_at: at,
@@ -1616,12 +1618,13 @@ fn an_emptied_folder_is_refused_instead_of_pushed() {
 #[test]
 fn comments_travel_between_devices_and_keep_their_author() {
     let (cloud, a, da, b, db) = pair();
-    a.add_comment(&da, "main.tex", 3, "Chỗ này cần ví dụ.")
+    a.add_comment(&da, "main.tex", 3, "dong 3", "Chỗ này cần ví dụ.")
         .expect("commenter-side owners can comment");
     let seen = b.comments(&db, None).unwrap();
     assert_eq!(seen.len(), 1);
     assert_eq!(seen[0].line, 3);
     assert_eq!(seen[0].author.name, "an");
+    assert_eq!(seen[0].quote, "dong 3");
     assert_eq!(b.comments(&db, Some("khac.tex")).unwrap().len(), 0);
     assert_eq!(b.comments(&db, Some("main.tex")).unwrap().len(), 1);
     assert!(cloud.s.lock().unwrap().comments.len() == 1);
@@ -1637,7 +1640,7 @@ fn viewers_read_comments_but_cannot_write_them() {
         .unwrap()
         .roles
         .insert("binh".into(), Role::Viewer);
-    assert!(b.add_comment(&db, "main.tex", 1, "x").is_err());
+    assert!(b.add_comment(&db, "main.tex", 1, "", "x").is_err());
     assert!(b.seen(ID).is_ok());
     assert_eq!(b.comments(&db, None).unwrap().len(), 0);
 
@@ -1647,7 +1650,7 @@ fn viewers_read_comments_but_cannot_write_them() {
         .unwrap()
         .roles
         .insert("binh".into(), Role::Commenter);
-    assert!(b.add_comment(&db, "main.tex", 1, "Góp ý").is_ok());
+    assert!(b.add_comment(&db, "main.tex", 1, "", "Góp ý").is_ok());
     assert_eq!(b.comments(&db, None).unwrap().len(), 1);
 }
 
@@ -1655,7 +1658,7 @@ fn viewers_read_comments_but_cannot_write_them() {
 #[test]
 fn only_the_author_edits_a_comment_and_the_owner_may_still_delete_it() {
     let (cloud, a, da, b, db) = pair();
-    let mine = b.add_comment(&db, "main.tex", 2, "Bản nháp").unwrap();
+    let mine = b.add_comment(&db, "main.tex", 2, "dong 2", "Bản nháp").unwrap();
     assert!(a.edit_comment(&da, &mine.id, Some("viết lại"), None).is_err());
     assert!(!a.comments(&da, None).unwrap()[0].body.is_empty());
     assert!(a.edit_comment(&da, &mine.id, None, Some(true)).is_ok());

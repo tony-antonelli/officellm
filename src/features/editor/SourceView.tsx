@@ -14,6 +14,7 @@ import type { BlameRange, BuildState, Manifest, SourceFile } from '../../shared/
 import { ICheck, ICode, IInfo, IRefresh } from '../../shared/ui/Icons';
 import { blameTooltip, type BlameSource } from './blame';
 import { commentMarks, markComments, scrollToLine } from './commentMarks';
+import { SelectionBubble, type Picked } from './selectionBubble';
 import { buildIndex, type Heading, type ProjectIndex } from './latex';
 import { languageFor, outlineFor } from './languages';
 
@@ -47,9 +48,10 @@ const theme = EditorView.theme({
 
 const errText = (e: unknown) => String((e as { message?: string })?.message ?? e);
 
-export default function SourceView({ path, m, build, target, showSwitcher, shared = false, syncedAt = 0, readOnly = false, comments = 0, onState }: {
+export default function SourceView({ path, m, build, target, showSwitcher, shared = false, syncedAt = 0, readOnly = false, comments = 0, onPick, onState }: {
   path: string; m: Manifest; build: BuildState | null; target: SourceTarget; showSwitcher: boolean;
-  shared?: boolean; syncedAt?: number; readOnly?: boolean; comments?: number; onState: (s: SourceState) => void;
+  shared?: boolean; syncedAt?: number; readOnly?: boolean; comments?: number;
+  onPick?: (p: { line: number; quote: string }) => void; onState: (s: SourceState) => void;
 }) {
   const lock = useRef(new Compartment());
   const lockedRef = useRef(readOnly);
@@ -67,6 +69,7 @@ export default function SourceView({ path, m, build, target, showSwitcher, share
   const [note, setNote] = useState('');
   const [pos, setPos] = useState({ line: 1, col: 1 });
   const [text, setText] = useState('');
+  const [ready, setReady] = useState(0);
   const index = useRef<ProjectIndex>({ labels: [], cites: [], files: [] });
   const fileRef = useRef<string | null>(null);
   const lastSaved = useRef('');
@@ -168,6 +171,7 @@ export default function SourceView({ path, m, build, target, showSwitcher, share
       state: EditorState.create({ doc: '' }),
     });
     view.current = v;
+    setReady((n) => n + 1);
     let keep = 0;
     const onScroll = () => { window.clearTimeout(keep); keep = window.setTimeout(() => rememberRef.current(), 200); };
     v.scrollDOM.addEventListener('scroll', onScroll, { passive: true });
@@ -363,7 +367,13 @@ export default function SourceView({ path, m, build, target, showSwitcher, share
           </div>
         )}
         {error && <div className="banner err" onClick={() => setError('')}>{error}</div>}
-        <div className="src-editor" ref={host} hidden={!file} />
+        <div className="src-editor-wrap">
+          <div className="src-editor" ref={host} hidden={!file} />
+          <SelectionBubble
+            view={view.current} host={host.current} file={file} version={ready + (loaded ? 1 : 0)}
+            onComment={(p) => { markComments(view.current!, [...commentLines.current, p.line]); onPick?.({ line: p.line, quote: p.text }); }}
+          />
+        </div>
         {!file && loaded && <div className="src-pick"><ICode size={26} /><div>{editable.length ? e.pick : e.noFiles}</div><div className="muted">{e.jumpHint}</div></div>}
       </div>
     </div>

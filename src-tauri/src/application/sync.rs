@@ -1885,10 +1885,11 @@ impl SyncService {
         dir: &Path,
         path: &str,
         line: u64,
+        quote: &str,
         body: &str,
     ) -> AppResult<Comment> {
         let (token, id) = (self.token()?, self.cloud_id(dir)?);
-        Ok(self.cloud.add_comment(&token, &id, path, line, body)?)
+        Ok(self.cloud.add_comment(&token, &id, path, line, quote, body)?)
     }
 
     pub fn edit_comment(

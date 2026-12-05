@@ -117,13 +117,15 @@ describe('projects', () => {
     const view = (await (await owner.json(`/v1/projects/${p.id}/invites`, 'POST', { role: 'viewer' })).json()) as { token: string };
     await muted.json('/v1/invites/accept', 'POST', { token: view.token });
 
-    const added = await reader.json(`/v1/projects/${p.id}/comments`, 'POST', { path: 'chuong-1.tex', line: 12, body: 'Câu này lặp ý.' });
+    const added = await reader.json(`/v1/projects/${p.id}/comments`, 'POST', { path: 'chuong-1.tex', line: 12, quote: '  câu này lặp ý  ', body: 'Bỏ bớt nhé.' });
     expect(added.status).toBe(201);
-    const comment = (await added.json()) as { id: string; line: number; resolved: boolean; author: { name: string } };
-    expect(comment).toMatchObject({ line: 12, resolved: false, author: { name: 'yen' } });
+    const comment = (await added.json()) as { id: string; line: number; quote: string; resolved: boolean; author: { name: string } };
+    expect(comment).toMatchObject({ line: 12, quote: 'câu này lặp ý', resolved: false, author: { name: 'yen' } });
 
     expect((await muted.json(`/v1/projects/${p.id}/comments`, 'POST', { path: 'a.tex', line: 1, body: 'x' })).status).toBe(403);
     expect((await muted.json(`/v1/projects/${p.id}/comments`, 'POST', { path: 'a.tex', line: 0, body: 'x' })).status).toBe(403);
+    const longQuote = await reader.json(`/v1/projects/${p.id}/comments`, 'POST', { path: 'a.tex', line: 1, quote: 'q'.repeat(900), body: 'x' });
+    expect(((await longQuote.json()) as { quote: string }).quote.length).toBe(400);
 
     const seenByViewer = (await (await muted.call(`/v1/projects/${p.id}/comments?path=chuong-1.tex`)).json()) as { comments: { id: string }[] };
     expect(seenByViewer.comments.map((c) => c.id)).toEqual([comment.id]);

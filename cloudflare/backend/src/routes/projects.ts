@@ -488,13 +488,14 @@ projects.post('/:id/seen', async (c) => {
   return c.json({ seenAt: now });
 });
 
-type CommentRow = { id: string; author_id: string; author_name: string | null; path: string; line: number; body: string; resolved: number; created_at: number; updated_at: number };
+type CommentRow = { id: string; author_id: string; author_name: string | null; path: string; line: number; quote: string; body: string; resolved: number; created_at: number; updated_at: number };
 
 const describeComment = (r: CommentRow) => ({
   id: r.id,
   author: { id: r.author_id, name: r.author_name ?? '' },
   path: r.path,
   line: r.line,
+  quote: r.quote,
   body: r.body,
   resolved: r.resolved === 1,
   createdAt: r.created_at,
@@ -502,6 +503,7 @@ const describeComment = (r: CommentRow) => ({
 });
 
 const MAX_BODY = 4000;
+const MAX_QUOTE = 400;
 const MAX_LINE = 10_000_000;
 
 const cleanBody = (v: unknown) => (typeof v === 'string' ? v.trim().slice(0, MAX_BODY) : '');
@@ -532,25 +534,27 @@ projects.get('/:id/comments', async (c) => {
 projects.post('/:id/comments', async (c) => {
   const a = await access(c, 'commenter');
   if (a instanceof Response) return a;
-  const body = await c.req.json<{ path?: unknown; line?: unknown; body?: unknown }>().catch(() => null);
+  const body = await c.req.json<{ path?: unknown; line?: unknown; quote?: unknown; body?: unknown }>().catch(() => null);
   const path = typeof body?.path === 'string' ? body.path : '';
   const line = Number(body?.line);
   const text = cleanBody(body?.body);
   if (!validPath(path) || !Number.isInteger(line) || line < 1 || line > MAX_LINE || !text) {
     return c.json({ error: 'invalid_comment' }, 400);
   }
+  // The selected text the comment hangs on, so it still makes sense if lines move.
+  const quote = typeof body?.quote === 'string' ? body.quote.trim().slice(0, MAX_QUOTE) : '';
   const id = crypto.randomUUID();
   const now = Date.now();
   const author = c.get('user');
   await c.env.DB.batch([
     c.env.DB.prepare(
-      'INSERT INTO project_comments (id, project_id, author_id, path, line, body, resolved, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)',
-    ).bind(id, a.project.id, author.id, path, line, text, now, now),
+      'INSERT INTO project_comments (id, project_id, author_id, path, line, quote, body, resolved, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?)',
+    ).bind(id, a.project.id, author.id, path, line, quote, text, now, now),
     // A comment is activity too, so it lights the "new" dot in other members' lists.
     c.env.DB.prepare('UPDATE projects SET updated_at = ? WHERE id = ?').bind(now, a.project.id),
   ]);
   await later(c, tellRoom(c.env, a.project.id, '/notify', { type: 'comment', id, author: { id: author.id, name: author.name } }));
-  return c.json(describeComment({ id, author_id: author.id, author_name: author.name, path, line, body: text, resolved: 0, created_at: now, updated_at: now }), 201);
+  return c.json(describeComment({ id, author_id: author.id, author_name: author.name, path, line, quote, body: text, resolved: 0, created_at: now, updated_at: now }), 201);
 });
 
 projects.patch('/:id/comments/:cid', async (c) => {
