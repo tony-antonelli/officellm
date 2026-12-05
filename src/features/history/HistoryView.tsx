@@ -4,6 +4,8 @@ import { historyApi, syncApi } from '../../shared/api/client';
 import { getT, useT, type Dict } from '../../shared/i18n';
 import type { BuildState, ChangedFile, CloudVersionInfo, FileDiff, Manifest, Origin, VersionSummary } from '../../shared/types';
 import { IBack, IDoc, IFile, IHistory, IRestore, ISave } from '../../shared/ui/Icons';
+import { LoadMore } from '../../shared/ui/LoadMore';
+import { usePaged } from '../../shared/paged';
 
 const TONE: Record<Origin, string> = {
   manual: 'manual', before_ai: 'plain', after_ai: 'ai', auto: 'plain', before_restore: 'plain', restore: 'restore', before_sync: 'plain', sync: 'sync',
@@ -322,12 +324,11 @@ function CloudHistory({ path, tabs, locked, onChanged, onError }: {
   path: string; tabs: React.ReactNode; locked: boolean; onChanged: () => void; onError: (msg: string) => void;
 }) {
   const t = useT();
-  const [versions, setVersions] = useState<CloudVersionInfo[] | null>(null);
+  const [tick, setTick] = useState(0);
+  const { items: versions, more, busy, error, loadMore } = usePaged((o, l) => syncApi.versions(path, o, l), path, tick, 30);
   const [selected, setSelected] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
-
-  const refresh = () => syncApi.versions(path).then(setVersions).catch((e) => { setVersions([]); onError(errText(e)); });
-  useEffect(() => { refresh(); }, [path]);
+  useEffect(() => { if (error) onError(error); }, [error]);
 
   const groups = useMemo(() => {
     const out: { day: string; items: CloudVersionInfo[] }[] = [];
@@ -350,6 +351,7 @@ function CloudHistory({ path, tabs, locked, onChanged, onError }: {
     try {
       await syncApi.versionRestore(path, v.id, file);
       onChanged();
+      setTick((x) => x + 1);
       if (!file) setSelected(null);
     } catch (e) {
       onError(errText(e));
@@ -404,6 +406,7 @@ function CloudHistory({ path, tabs, locked, onChanged, onError }: {
           </section>
         ))
       )}
+      <LoadMore more={more} busy={busy && versions !== null} onMore={loadMore} label={t.common.loading} />
     </div>
   );
 }

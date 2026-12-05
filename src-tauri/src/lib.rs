@@ -347,6 +347,8 @@ pub fn run() {
             commands::sync::sync_version_files,
             commands::sync::sync_version_diff,
             commands::sync::sync_version_restore,
+            commands::sync::sync_blame,
+            commands::sync::sync_timeline,
             commands::sync::sync_invite,
             commands::sync::sync_set_role,
             commands::sync::sync_remove_member,

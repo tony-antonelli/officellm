@@ -6,11 +6,12 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use super::history::{Checkpoint, HistoryService};
+use crate::domain::blame::{blame, file_change, BlameRange, Stamp, TimelineEntry};
 use crate::domain::history::{as_text, compare, file_diff, ChangedFile, FileDiff, FileMap, Origin};
 use crate::domain::project::{EntryKind, Manifest, Resource, Truth};
 use crate::domain::sync::{
     has_markers, merge_meta, merge_with, plan_path, CloudProject, CloudVersion, CloudVersionInfo,
-    ExternalItem, ExternalSource, Invite, Members, Overlap, PathPlan, Peer, Presence, Role,
+    ExternalItem, ExternalSource, Invite, Members, Overlap, Page, PathPlan, Peer, Presence, Role,
     SharePreview, SyncMeta, SyncPhase, SyncState, SyncStatus, SHARED_DIR, SHARE_LIMIT,
 };
 use crate::error::{AppError, AppResult};
@@ -44,7 +45,11 @@ fn relevant(root: &Path, p: &Path) -> bool {
     }
 }
 const ATTEMPTS: usize = 4;
-const CLOUD_VERSIONS: usize = 100;
+const LIST_MAX: usize = 200;
+const TIMELINE_FILES: usize = 12;
+const BINARY_EXT: [&str; 9] = [
+    ".png", ".jpg", ".jpeg", ".gif", ".pdf", ".webp", ".zip", ".ttf", ".otf",
+];
 
 fn app(e: Fail) -> AppError {
     match e {
@@ -71,6 +76,7 @@ pub struct SyncService {
     focus: Mutex<HashMap<PathBuf, Option<String>>>,
     people: Mutex<HashMap<PathBuf, Vec<Peer>>>,
     last: Mutex<HashMap<PathBuf, SyncStatus>>,
+    known: Mutex<HashMap<String, CloudVersion>>,
 }
 
 enum Fail {
@@ -274,6 +280,7 @@ impl SyncService {
             focus: Mutex::new(HashMap::new()),
             people: Mutex::new(HashMap::new()),
             last: Mutex::new(HashMap::new()),
+            known: Mutex::new(HashMap::new()),
         });
         *me.me.lock().unwrap() = Arc::downgrade(&me);
         me
@@ -1007,14 +1014,25 @@ impl SyncService {
         Err(Fail::Cloud(CloudFail::Conflict))
     }
 
-    pub fn cloud_versions(&self, dir: &Path) -> AppResult<Vec<CloudVersionInfo>> {
+    fn listed(&self, token: &str, id: &str, want: usize) -> AppResult<Vec<CloudVersion>> {
+        Ok(self.cloud.versions(token, id, want.min(LIST_MAX))?)
+    }
+
+    pub fn cloud_versions(
+        &self,
+        dir: &Path,
+        offset: usize,
+        limit: usize,
+    ) -> AppResult<Page<CloudVersionInfo>> {
         let token = self.token()?;
         let id = self.cloud_id(dir)?;
         let base = self.store.read_sync_state(dir).and_then(|s| s.base);
-        Ok(self
-            .cloud
-            .versions(&token, &id, CLOUD_VERSIONS)?
+        let list = self.listed(&token, &id, offset + limit + 1)?;
+        let more = list.len() > offset + limit;
+        let items = list
             .into_iter()
+            .skip(offset)
+            .take(limit)
             .map(|v| CloudVersionInfo {
                 current: base.as_deref() == Some(v.id.as_str()),
                 id: v.id,
@@ -1023,7 +1041,8 @@ impl SyncService {
                 message: v.message,
                 file_count: v.file_count,
             })
-            .collect())
+            .collect();
+        Ok(Page { items, more })
     }
 
     fn cloud_version(&self, dir: &Path, vid: &str) -> AppResult<(String, String, CloudVersion)> {
@@ -1133,6 +1152,148 @@ impl SyncService {
         drop(held);
         self.poke(dir);
         Ok(())
+    }
+
+    fn known_version(&self, token: &str, id: &str, vid: &str) -> AppResult<CloudVersion> {
+        let key = format!("{id}/{vid}");
+        if let Some(v) = self.known.lock().unwrap().get(&key) {
+            return Ok(v.clone());
+        }
+        let mut v = self.cloud.version(token, id, vid)?;
+        v.files.retain(|p, _| safe_rel(p));
+        self.known.lock().unwrap().insert(key, v.clone());
+        Ok(v)
+    }
+
+    fn text_in(
+        &self,
+        token: &str,
+        dir: &Path,
+        id: &str,
+        v: &CloudVersion,
+        path: &str,
+    ) -> Option<String> {
+        let h = v.files.get(path)?;
+        let bytes = self.ensure_blob(token, dir, id, h).ok()?;
+        as_text(&bytes).map(str::to_string)
+    }
+
+    pub fn blame(&self, dir: &Path, path: &str) -> AppResult<Vec<BlameRange>> {
+        let token = self.token()?;
+        let id = self.cloud_id(dir)?;
+        let Some(current) = self.files.read_file(dir, path) else {
+            return Ok(vec![]);
+        };
+        let Some(current) = as_text(&current) else {
+            return Ok(vec![]);
+        };
+        let local = Stamp {
+            version: None,
+            author: None,
+            at: std::fs::metadata(dir.join(path))
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or_else(now_ms),
+        };
+        let list = self.listed(&token, &id, LIST_MAX)?;
+        let older = |vid: &str| {
+            list.iter()
+                .position(|v| v.id == vid)
+                .and_then(|i| list.get(i + 1))
+                .map(|v| v.id.clone())
+        };
+        let mut chain = vec![];
+        let mut seen = std::collections::HashSet::new();
+        let mut next = self.store.read_sync_state(dir).and_then(|s| s.base);
+        while let Some(vid) = next.take() {
+            if !seen.insert(vid.clone()) || chain.len() > LIST_MAX {
+                break;
+            }
+            let Ok(v) = self.known_version(&token, &id, &vid) else {
+                next = older(&vid);
+                continue;
+            };
+            let text = self.text_in(&token, dir, &id, &v, path);
+            let absent = text.is_none();
+            chain.push((
+                Stamp {
+                    version: Some(v.id.clone()),
+                    author: v.author.clone(),
+                    at: v.created_at,
+                },
+                text,
+            ));
+            if absent {
+                break;
+            }
+            next = v
+                .parent
+                .clone()
+                .filter(|p| {
+                    list.iter().any(|x| &x.id == p) || self.known_version(&token, &id, p).is_ok()
+                })
+                .or_else(|| older(&v.id));
+        }
+        Ok(blame(current, &local, &chain))
+    }
+
+    pub fn timeline(
+        &self,
+        dir: &Path,
+        offset: usize,
+        limit: usize,
+    ) -> AppResult<Page<TimelineEntry>> {
+        let token = self.token()?;
+        let id = self.cloud_id(dir)?;
+        let base = self.store.read_sync_state(dir).and_then(|s| s.base);
+        let list = self.listed(&token, &id, offset + limit + 1)?;
+        let more = list.len() > offset + limit;
+        let mut items = vec![];
+        for (i, listed) in list.iter().enumerate().skip(offset).take(limit) {
+            let v = self.known_version(&token, &id, &listed.id)?;
+            let before = v
+                .parent
+                .as_deref()
+                .and_then(|p| self.known_version(&token, &id, p).ok())
+                .or_else(|| {
+                    list.get(i + 1)
+                        .and_then(|o| self.known_version(&token, &id, &o.id).ok())
+                })
+                .map(|p| p.files)
+                .unwrap_or_default();
+            let changes = compare(&before, &v.files);
+            let hidden = changes.len().saturating_sub(TIMELINE_FILES);
+            let read =
+                |h: Option<&String>| h.and_then(|h| self.ensure_blob(&token, dir, &id, h).ok());
+            let files = changes
+                .into_iter()
+                .take(TIMELINE_FILES)
+                .map(|c| {
+                    let text_like = !BINARY_EXT
+                        .iter()
+                        .any(|e| c.path.to_lowercase().ends_with(e));
+                    let (old, new) = if text_like {
+                        (read(before.get(&c.path)), read(v.files.get(&c.path)))
+                    } else {
+                        (None, None)
+                    };
+                    file_change(&c.path, c.change, old.as_deref(), new.as_deref())
+                })
+                .collect();
+            items.push(TimelineEntry {
+                current: base.as_deref() == Some(v.id.as_str()),
+                id: v.id,
+                parent: v.parent,
+                at: v.created_at,
+                author: v.author,
+                message: v.message,
+                files,
+                more: hidden,
+            });
+        }
+        Ok(Page { items, more })
     }
 
     pub fn list(&self) -> AppResult<Vec<CloudProject>> {

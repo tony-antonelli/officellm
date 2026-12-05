@@ -1,5 +1,6 @@
 pub mod account;
 pub mod agent;
+pub mod blame;
 pub mod build;
 pub mod catalog;
 pub mod chat;

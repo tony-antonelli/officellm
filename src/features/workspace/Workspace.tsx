@@ -10,13 +10,14 @@ import ShareMenu from '../sync/SyncButton';
 import { usePackage } from '../packages/usePackage';
 import type { Conversation, FileRef, Llm, Resource, TurnOptions } from '../../shared/types';
 import { AppFrame, type RailBadge } from '../../shared/ui/Frame';
-import { IChat, IChevron, ICode, IExpand, IFloat, IHistory, IImage, IPlus, ISidebar, ISkill, ITruth } from '../../shared/ui/Icons';
+import { IChat, IChevron, ICode, IExpand, IFloat, IHistory, IImage, IPlus, ISidebar, ISkill, ITruth, IUsers } from '../../shared/ui/Icons';
 import { useOpenSettings } from '../../shared/ui/SettingsContext';
 import { useTabActive, useTabActiveRef } from '../../shared/ui/TabContext';
 import SkillsManager from '../skills/SkillsManager';
 import SourceView, { EMPTY_SOURCE, type SourceState } from '../editor/SourceView';
 import ChatView from '../chat/ChatView';
 import HistoryView from '../history/HistoryView';
+import CollabPanel from '../collab/CollabPanel';
 import { filesToAttachments, resourceAttachment, type Attachment, type Display } from '../chat/attachments';
 import { useChatSessions } from '../chat/useChatSessions';
 import type { Pending } from '../library/AddDialog';
@@ -94,6 +95,8 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore 
     onTurnEnd: () => { project.reload(); syncApi.poke(path).catch(() => {}); },
   });
   const [sync, setSync] = useSync(path, () => project.reload());
+  const [collab, setCollab] = useState(false);
+  const shared = !!sync?.cloudId;
   const tabOn = useTabActive();
   const people = usePeople(path);
   const focusFile = view.kind === 'source' ? view.file ?? null : null;
@@ -285,7 +288,7 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore 
           {view.kind === 'truth' && <TruthView path={path} m={m} setM={setManifest} pending={pending} setPending={setPending} />}
           {view.kind === 'history' && <HistoryView path={path} m={m} build={build} busy={ownBusy !== ''} cloud={!!sync?.cloudId} onError={setError} />}
           {view.kind === 'skills' && <div className="skills-view"><SkillsManager project={path} docTypes={projectDocTypes(m, docTypes)} onOpenGlobal={() => openSettings('skills')} /></div>}
-          {view.kind === 'source' && <SourceView path={path} m={m} build={build} target={view} showSwitcher={!panel.open} onState={setSource} />}
+          {view.kind === 'source' && <SourceView path={path} m={m} build={build} target={view} showSwitcher={!panel.open} shared={shared} syncedAt={sync?.lastSync ?? 0} onState={setSource} />}
           {view.kind === 'resources' && <ResourcesView path={path} m={m} setM={setManifest} pending={pending} setPending={setPending} onUse={attachResource} />}
         </section>
         <div className="splitter" onMouseDown={startDrag} />
@@ -294,6 +297,9 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore 
           ? <SlidesPanel path={path} m={m} build={build} onAttach={attachFromPdf} onSource={openSource} />
           : <PdfPanel ref={pdf} path={path} name={m.name} build={build} onAttach={attachFromPdf}
             onSource={(s) => openSource(s.file, s.line)} />}
+        {collab && shared && (
+          <CollabPanel path={path} build={build} syncedAt={sync?.lastSync ?? 0} onOpen={(f, l) => openSource(f, l)} onClose={() => setCollab(false)} />
+        )}
         {float.state === 'open' && (
           <div className="chat-float chat-vt" role="dialog" aria-label={chatTitle}>
             <header className="chat-float-bar">
@@ -318,7 +324,12 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore 
       </div>
       {dropHint && <div className="drop-hint">{dropHint}</div>}
       <UnsharedNotice m={m} onOpen={() => setView({ kind: 'truth' })} />
-      {tabOn && slot && createPortal(<ShareMenu path={path} name={m.name} status={sync} setStatus={setSync} people={people} onOpenFile={(f) => openSource(f)} />, slot)}
+      {tabOn && slot && createPortal(<>
+        {shared && (
+          <button className={`icon-btn collab-toggle ${collab ? 'on' : ''}`} title={t.collab.toggle} aria-pressed={collab} onClick={() => setCollab((x) => !x)}><IUsers /></button>
+        )}
+        <ShareMenu path={path} name={m.name} status={sync} setStatus={setSync} people={people} onOpenFile={(f) => openSource(f)} />
+      </>, slot)}
     </AppFrame>
   );
 }
