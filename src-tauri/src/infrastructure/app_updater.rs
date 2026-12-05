@@ -39,8 +39,13 @@ pub struct Progress {
     pub total: Option<u64>,
 }
 
+pub fn store_build() -> bool {
+    matches!(option_env!("OFFICELLM_DISTRIBUTION"), Some("store"))
+}
+
 pub fn enabled() -> bool {
     !tauri::is_dev()
+        && !store_build()
         && std::env::var("OFFICELLM_APP_UPDATES")
             .map(|v| v != "0")
             .unwrap_or(true)

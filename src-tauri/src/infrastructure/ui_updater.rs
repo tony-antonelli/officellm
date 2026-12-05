@@ -80,6 +80,7 @@ pub fn channel() -> String {
 
 pub fn enabled() -> bool {
     !tauri::is_dev()
+        && !super::app_updater::store_build()
         && std::env::var("OFFICELLM_UI_UPDATES")
             .map(|v| v != "0")
             .unwrap_or(true)

@@ -4,6 +4,12 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      only:
+        description: What to build
+        type: choice
+        options: [all, msix]
+        default: all
 
 permissions:
   contents: write
@@ -15,6 +21,7 @@ concurrency:
 jobs:
   build:
     name: release (${{ matrix.target }})
+    if: github.event_name != 'workflow_dispatch' || inputs.only != 'msix'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -69,8 +76,59 @@ jobs:
           releaseName: OfficeLLM v__VERSION__
           releaseBody: |
             Download OfficeLLM for your platform from the assets below: the `.dmg` for macOS (Apple silicon or Intel) and the `-setup.exe` or `.msi` for Windows.
-
-            Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). See the [code signing policy](https://github.com/tony-antonelli/officellm/blob/main/CODE_SIGNING_POLICY.md).
           releaseDraft: true
           prerelease: false
           args: --target ${{ matrix.target }} --config src-tauri/tauri.release.conf.json
+
+  msix:
+    name: release (msix for the Microsoft Store)
+    runs-on: windows-latest
+    env:
+      OFFICELLM_API: https://api.officellm.vn
+      OFFICELLM_DISTRIBUTION: store
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: msix
+
+      - run: npm ci
+
+      - run: node scripts/fetch-tectonic.mjs x86_64-pc-windows-msvc
+
+      - run: npx tauri build --target x86_64-pc-windows-msvc --config src-tauri/tauri.ci.conf.json --no-bundle
+
+      - run: node scripts/package-msix.mjs --target x86_64-pc-windows-msvc --config src-tauri/tauri.ci.conf.json
+
+      - name: Sign a copy with a self-signed certificate for local testing
+        shell: pwsh
+        run: |
+          $identity = Get-Content packaging/msix/identity.json | ConvertFrom-Json
+          $dir = "src-tauri/target/x86_64-pc-windows-msvc/release/bundle/msix"
+          $msix = Get-ChildItem "$dir/*.msix" | Select-Object -First 1
+          $test = Join-Path $dir ($msix.BaseName + "_test.msix")
+          Copy-Item $msix.FullName $test
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject $identity.publisher -CertStoreLocation Cert:\CurrentUser\My -TextExtension @("2.5.29.19={text}")
+          Export-Certificate -Cert $cert -FilePath (Join-Path $dir "OfficeLLM_test.cer") | Out-Null
+          $kits = "C:\Program Files (x86)\Windows Kits\10\bin"
+          $signtool = Get-ChildItem "$kits\10.*\x64\signtool.exe" | Sort-Object FullName | Select-Object -Last 1
+          & $signtool.FullName sign /fd SHA256 /sha1 $cert.Thumbprint $test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: officellm-msix
+          path: |
+            src-tauri/target/x86_64-pc-windows-msvc/release/bundle/msix/*.msix
+            src-tauri/target/x86_64-pc-windows-msvc/release/bundle/msix/*.cer
