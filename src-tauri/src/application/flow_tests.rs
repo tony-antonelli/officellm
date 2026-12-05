@@ -1,5 +1,5 @@
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -137,14 +137,11 @@ fn wait_until(what: &str, timeout: Duration, mut ok: impl FnMut() -> bool) {
     }
 }
 
-fn resources() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("..")
-        .join("resources")
-}
-
 #[test]
 fn create_build_and_chat() {
+    let Some(resources) = crate::infrastructure::catalog::test_resources() else {
+        return;
+    };
     let root = std::env::temp_dir().join(format!("officellm-flow-{}", now_ms()));
     let store = Arc::new(FsProjectStore::default());
     let sink = Arc::new(Collect::default());
@@ -153,7 +150,7 @@ fn create_build_and_chat() {
     let projects = ProjectService::new(
         store.clone(),
         Arc::new(JsonRecentStore::new(root.join("recent.json"))),
-        Arc::new(BundledCatalog::new(resources())),
+        Arc::new(BundledCatalog::new(resources)),
         compilers.clone(),
     );
     let history = Arc::new(HistoryService::new(

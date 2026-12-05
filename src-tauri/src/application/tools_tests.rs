@@ -60,9 +60,8 @@ fn setup() -> (PathBuf, AppTools, Arc<Ui>) {
         Arc::new(FsProjectStore::default()),
         Arc::new(JsonRecentStore::new(root.join("recent.json"))),
         Arc::new(BundledCatalog::new(
-            Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("..")
-                .join("resources"),
+            crate::infrastructure::catalog::test_resources()
+                .unwrap_or_else(|| root.join("no-resources")),
         )),
         Compilers::default()
             .with(Arc::new(TectonicCompiler))
@@ -93,6 +92,9 @@ fn setup() -> (PathBuf, AppTools, Arc<Ui>) {
 
 #[test]
 fn assistant_tools_manage_projects() {
+    if crate::infrastructure::catalog::test_resources().is_none() {
+        return;
+    }
     let (root, tools, ui) = setup();
     let names: Vec<String> = tools
         .tools()

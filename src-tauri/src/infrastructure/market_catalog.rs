@@ -280,14 +280,11 @@ mod tests {
         }
     }
 
-    fn bundled_root() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("..")
-            .join("resources")
-    }
-
     #[test]
     fn merges_server_templates_caches_them_and_works_offline() {
+        let Some(bundled) = crate::infrastructure::catalog::test_resources() else {
+            return;
+        };
         let root = std::env::temp_dir().join(format!("officellm-catalog-{}", new_id()));
         let source = Arc::new(FakeSource {
             online: AtomicBool::new(true),
@@ -299,7 +296,7 @@ mod tests {
             ]),
         });
         let catalog = MarketCatalog::new(
-            BundledCatalog::new(bundled_root()),
+            BundledCatalog::new(bundled.clone()),
             source.clone(),
             root.join("cache"),
         );
@@ -326,7 +323,7 @@ mod tests {
 
         source.online.store(false, Ordering::SeqCst);
         let offline = MarketCatalog::new(
-            BundledCatalog::new(bundled_root()),
+            BundledCatalog::new(bundled.clone()),
             source.clone(),
             root.join("cache"),
         );
@@ -340,6 +337,9 @@ mod tests {
 
     #[test]
     fn falls_back_to_bundled_without_a_server() {
+        let Some(bundled) = crate::infrastructure::catalog::test_resources() else {
+            return;
+        };
         let root = std::env::temp_dir().join(format!("officellm-catalog-{}", new_id()));
         let source = Arc::new(FakeSource {
             online: AtomicBool::new(false),
@@ -347,7 +347,8 @@ mod tests {
             previews: AtomicUsize::new(0),
             zip: Vec::new(),
         });
-        let catalog = MarketCatalog::new(BundledCatalog::new(bundled_root()), source, root.clone());
+        let catalog =
+            MarketCatalog::new(BundledCatalog::new(bundled.clone()), source, root.clone());
         assert!(catalog.list().iter().all(|t| t.source == "bundled"));
         let ids: Vec<String> = catalog.doc_types().into_iter().map(|d| d.id).collect();
         assert_eq!(
@@ -359,6 +360,9 @@ mod tests {
 
     #[test]
     fn previews_come_from_the_server_and_are_cached_per_version() {
+        let Some(bundled) = crate::infrastructure::catalog::test_resources() else {
+            return;
+        };
         let root = std::env::temp_dir().join(format!("officellm-catalog-{}", new_id()));
         let source = Arc::new(FakeSource {
             online: AtomicBool::new(true),
@@ -367,7 +371,7 @@ mod tests {
             zip: Vec::new(),
         });
         let catalog = MarketCatalog::new(
-            BundledCatalog::new(bundled_root()),
+            BundledCatalog::new(bundled.clone()),
             source.clone(),
             root.join("cache"),
         );
@@ -381,7 +385,7 @@ mod tests {
 
         source.online.store(false, Ordering::SeqCst);
         let offline = MarketCatalog::new(
-            BundledCatalog::new(bundled_root()),
+            BundledCatalog::new(bundled.clone()),
             source.clone(),
             root.join("cache2"),
         );

@@ -210,6 +210,25 @@ fn install_skills_for(src: &Path, dest: &Path, lang: &str) -> AppResult<()> {
 }
 
 #[cfg(test)]
+pub fn test_resources() -> Option<PathBuf> {
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let content = base.join("content").join("resources");
+    if !content.join("templates").is_dir() || !content.join("skills").is_dir() {
+        return None;
+    }
+    let root =
+        std::env::temp_dir().join(format!("officellm-resources-{}", crate::shared::new_id()));
+    copy_dir(&content.join("templates"), &root.join("templates")).ok()?;
+    copy_dir(&content.join("skills"), &root.join("skills")).ok()?;
+    fs::copy(
+        base.join("resources").join("doc-types.json"),
+        root.join("doc-types.json"),
+    )
+    .ok()?;
+    Some(root)
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
