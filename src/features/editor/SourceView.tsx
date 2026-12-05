@@ -78,6 +78,32 @@ export default function SourceView({ path, m, build, target, showSwitcher, share
     fresh: () => view.current?.state.doc.toString() === lastSaved.current,
   });
 
+  const placeKey = `officellm.src.place.${path}`;
+  const places = (): Record<string, { head: number; top: number }> => {
+    try { return JSON.parse(localStorage.getItem(placeKey) || '{}'); } catch { return {}; }
+  };
+  const remember = () => {
+    const v = view.current;
+    const f = fileRef.current;
+    if (!v || !f) return;
+    const top = v.state.doc.lineAt(v.lineBlockAtHeight(v.scrollDOM.scrollTop).from).number;
+    const all = places();
+    all[f] = { head: v.state.selection.main.head, top };
+    localStorage.setItem(placeKey, JSON.stringify(all));
+  };
+  const rememberRef = useRef(remember);
+  rememberRef.current = remember;
+  const recall = (f: string) => {
+    const v = view.current;
+    const p = places()[f];
+    if (!v || !p) return false;
+    const doc = v.state.doc;
+    const head = Math.min(p.head, doc.length);
+    const top = doc.line(Math.max(1, Math.min(p.top, doc.lines))).from;
+    v.dispatch({ selection: { anchor: head }, effects: EditorView.scrollIntoView(top, { y: 'start' }) });
+    return true;
+  };
+
   const editable = useMemo(() => files.filter((f) => isEditable(f.file)), [files]);
 
   const refreshFiles = () => filesApi.sources(path)
@@ -133,9 +159,19 @@ export default function SourceView({ path, m, build, target, showSwitcher, share
       state: EditorState.create({ doc: '' }),
     });
     view.current = v;
+    let keep = 0;
+    const onScroll = () => { window.clearTimeout(keep); keep = window.setTimeout(() => rememberRef.current(), 200); };
+    v.scrollDOM.addEventListener('scroll', onScroll, { passive: true });
     const reopen = fileRef.current;
     if (reopen) { fileRef.current = null; void openRef.current(reopen); }
-    return () => { void saveRef.current(); v.destroy(); view.current = null; };
+    return () => {
+      window.clearTimeout(keep);
+      rememberRef.current();
+      v.scrollDOM.removeEventListener('scroll', onScroll);
+      void saveRef.current();
+      v.destroy();
+      view.current = null;
+    };
   }, []);
 
   const makeState = (doc: string, f: string | null) => EditorState.create({
@@ -158,6 +194,7 @@ export default function SourceView({ path, m, build, target, showSwitcher, share
             timer.current = window.setTimeout(() => void saveRef.current(), SAVE_DELAY);
           }
         }
+        if (u.selectionSet && !u.docChanged && u.transactions.some((t) => t.isUserEvent('select'))) rememberRef.current();
         if (u.selectionSet || u.docChanged) {
           const h = u.state.selection.main.head;
           const l = u.state.doc.lineAt(h);
@@ -177,7 +214,7 @@ export default function SourceView({ path, m, build, target, showSwitcher, share
 
   const open = async (f: string, line?: number) => {
     if (fileRef.current === f) { if (line) goTo(line); return; }
-    if (fileRef.current) await saveRef.current();
+    if (fileRef.current) { remember(); await saveRef.current(); }
     try {
       const doc = await filesApi.readSource(path, f);
       fileRef.current = f;
@@ -190,7 +227,7 @@ export default function SourceView({ path, m, build, target, showSwitcher, share
       setText(doc);
       view.current?.setState(makeState(doc, f));
       if (line) requestAnimationFrame(() => goTo(line));
-      else view.current?.focus();
+      else { requestAnimationFrame(() => recall(f)); view.current?.focus(); }
     } catch (err) { setError(errText(err)); }
   };
 

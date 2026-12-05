@@ -12,6 +12,13 @@ import { LoadMore } from '../../shared/ui/LoadMore';
 type Row = { col: number; before: (string | null)[]; after: (string | null)[] };
 
 const LANE = 14;
+const SHOW_KEY = 'officellm.collab.show';
+const MIN_SHOWN = 8;
+
+type Show = 'edit' | 'sync' | 'all';
+const SHOWS: Show[] = ['edit', 'sync', 'all'];
+const edited = (e: TimelineEntry) => e.files.length > 0 || e.more > 0;
+const keep = (show: Show) => (e: TimelineEntry) => show === 'all' || (show === 'edit') === edited(e);
 
 export function lanes(entries: TimelineEntry[]): Row[] {
   const ids = new Set(entries.map((e) => e.id));
@@ -76,6 +83,15 @@ export default function CollabPanel({ path, build, syncedAt, onOpen, onClose }: 
   const faces = useFaces(path, true);
   const { items: entries, more, busy, error, loadMore } = usePaged((o, l) => syncApi.timeline(path, o, l), path, syncedAt, 15, 'timeline');
   const [pages, setPages] = useState<string[]>([]);
+  const [show, setShowRaw] = useState<Show>(() => {
+    const v = localStorage.getItem(SHOW_KEY);
+    return v === 'sync' || v === 'all' ? v : 'edit';
+  });
+  const setShow = (v: Show) => { setShowRaw(v); localStorage.setItem(SHOW_KEY, v); };
+  const shown = useMemo(() => (entries ?? []).filter(keep(show)), [entries, show]);
+  useEffect(() => {
+    if (entries && more && !busy && shown.length < MIN_SHOWN) loadMore();
+  }, [entries, more, busy, shown.length]);
 
   useEffect(() => {
     let live = true;
@@ -83,7 +99,7 @@ export default function CollabPanel({ path, build, syncedAt, onOpen, onClose }: 
     return () => { live = false; };
   }, [path, build?.finishedAt]);
 
-  const rows = useMemo(() => lanes(entries ?? []), [entries]);
+  const rows = useMemo(() => lanes(shown), [shown]);
   const pageFor = (f: TimelineFile) => {
     const line = f.preview.find((l) => l.kind === 'add');
     return pages.length && line ? pageOf(pages, line.text) : null;
@@ -96,14 +112,22 @@ export default function CollabPanel({ path, build, syncedAt, onOpen, onClose }: 
         <button className="icon-btn sm bar-end" title={t.collab.hide} onClick={onClose}><IClose /></button>
       </header>
       <p className="collab-intro">{t.collab.intro}</p>
+      <div className="collab-show">
+        <span className="collab-show-label">{t.collab.show}</span>
+        <div className="seg" role="radiogroup" aria-label={t.collab.show}>
+          {SHOWS.map((s) => (
+            <button key={s} role="radio" aria-checked={show === s} className={show === s ? 'on' : ''} onClick={() => setShow(s)} title={t.collab.showTip[s]}>{t.collab.shows[s]}</button>
+          ))}
+        </div>
+      </div>
       {error && <div className="banner err">{error}</div>}
       {entries === null ? (
         <div className="muted hist-loading">{t.common.loading}</div>
-      ) : entries.length === 0 ? (
-        <div className="empty-state"><IUsers size={24} /><div>{t.collab.empty}</div></div>
+      ) : shown.length === 0 ? (
+        <div className="empty-state"><IUsers size={24} /><div>{entries.length === 0 || show === 'all' ? t.collab.empty : t.collab.emptyShown}</div></div>
       ) : (
         <ol className="tl">
-          {entries.map((e, i) => {
+          {shown.map((e, i) => {
             const face = e.author ? faces[e.author.id] : undefined;
             const name = e.author?.name || t.collab.someone;
             const color = tint(e.author?.id || name);
@@ -120,6 +144,7 @@ export default function CollabPanel({ path, build, syncedAt, onOpen, onClose }: 
                     {e.current && <span className="hist-badge now">{t.collab.current}</span>}
                   </div>
                   {e.message && <div className="tl-msg">{e.message}</div>}
+                  {!edited(e) && <div className="tl-sync">{t.collab.syncOnly}</div>}
                   {e.files.map((f) => <FileChange key={f.path} f={f} page={pageFor(f)} onOpen={onOpen} />)}
                   {e.more > 0 && <div className="tl-more">{t.collab.more(e.more)}</div>}
                 </div>

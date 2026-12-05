@@ -6,6 +6,7 @@ import { filesApi } from '../../shared/api/client';
 import { toBase64 } from '../../shared/format';
 import { getT } from '../../shared/i18n';
 import { locate } from './locate';
+import { Minimap } from './minimap.js';
 
 globalThis.pdfjsLib = pdfjsLib;
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
@@ -42,12 +43,17 @@ export class PdfPane {
   }
 
   async init() {
-    const { EventBus, PDFLinkService, PDFViewer } = await viewerMod;
+    const { EventBus, PDFLinkService, PDFViewer, PDFFindController } = await viewerMod;
     this.bus = new EventBus();
     this.link = new PDFLinkService({ eventBus: this.bus });
-    this.viewer = new PDFViewer({ container: this.container, viewer: this.container.firstElementChild, eventBus: this.bus, linkService: this.link, textLayerMode: 1, maxCanvasPixels: MAX_CANVAS_PIXELS });
+    this.finder = new PDFFindController({ linkService: this.link, eventBus: this.bus });
+    this.viewer = new PDFViewer({ container: this.container, viewer: this.container.firstElementChild, eventBus: this.bus, linkService: this.link, findController: this.finder, textLayerMode: 1, maxCanvasPixels: MAX_CANVAS_PIXELS });
+    const counted = (e) => this.opts.onFind?.({ current: e.matchesCount?.current ?? 0, total: e.matchesCount?.total ?? 0, state: e.state ?? null });
+    this.bus.on('updatefindmatchescount', counted);
+    this.bus.on('updatefindcontrolstate', counted);
     this.link.setViewer(this.viewer);
     this.fx = new ChangeFx(this.viewer, this.bus);
+    this.map = new Minimap(this.host, this.container, this.viewer, this.bus);
     const key = `officellm.scale.${this.project}`;
     this.bus.on('pagesinit', () => { this.viewer.currentScaleValue = localStorage.getItem(key) || 'page-width'; });
     this.bus.on('scalechanging', (e) => {
@@ -60,21 +66,70 @@ export class PdfPane {
     this.bindRegion();
     this.container.addEventListener('scroll', () => {
       this.addSel.hidden = true;
-      if (this.asleep || !this.doc) return;
-      localStorage.setItem(`officellm.scroll.${this.project}`, String(this.container.scrollTop));
+      if (this.asleep || !this.doc || !this.settled) return;
+      clearTimeout(this.keepTimer);
+      this.keepTimer = setTimeout(() => this.keepPlace(), 120);
     }, { passive: true });
+    window.addEventListener('pagehide', () => this.keepPlace());
   }
 
-  destroy() { this.doc?.destroy(); this.host.innerHTML = ''; }
+  async find(query, { again = false, previous = false } = {}) {
+    await this.ready;
+    if (!this.doc) return;
+    this.bus.dispatch('find', {
+      source: this, type: again ? 'again' : '', query, caseSensitive: false, entireWord: false,
+      highlightAll: true, findPrevious: previous, matchDiacritics: false,
+    });
+  }
+
+  async clearFind() {
+    await this.ready;
+    this.bus.dispatch('findbarclose', { source: this });
+  }
+
+  placeKey() { return `officellm.scroll.${this.project}`; }
+
+  keepPlace() {
+    if (this.asleep || !this.doc || !this.settled) return;
+    const c = this.container;
+    const n = this.viewer.pagesCount || 0;
+    for (let i = 0; i < n; i++) {
+      const div = this.viewer.getPageView(i)?.div;
+      if (!div) continue;
+      if (div.offsetTop + div.offsetHeight > c.scrollTop) {
+        const frac = Math.max(0, Math.min(1, (c.scrollTop - div.offsetTop) / (div.offsetHeight || 1)));
+        localStorage.setItem(this.placeKey(), JSON.stringify({ page: i + 1, frac, left: c.scrollLeft }));
+        return;
+      }
+    }
+  }
+
+  restorePlace() {
+    const c = this.container;
+    const raw = localStorage.getItem(this.placeKey());
+    if (!raw) return;
+    let place;
+    try { place = JSON.parse(raw); } catch { return; }
+    if (typeof place === 'number') { c.scrollTop = place; return; }
+    const div = place && this.viewer.getPageView(Math.min(place.page, this.viewer.pagesCount) - 1)?.div;
+    if (!div) return;
+    c.scrollTop = div.offsetTop + (place.frac || 0) * div.offsetHeight;
+    c.scrollLeft = place.left || 0;
+  }
+
+  destroy() {
+    this.keepPlace(); this.map?.destroy(); this.doc?.destroy(); this.host.innerHTML = ''; this.host.classList.remove('with-map'); }
 
   async sleep() {
     await this.ready;
     if (this.asleep || this.loading || !this.doc) return;
+    this.keepPlace();
     this.asleep = true;
     this.wanted = this.version;
     const doc = this.doc;
     this.viewer.setDocument(null);
     this.link.setDocument(null, null);
+    this.map.setDocument(null);
     this.doc = null;
     this.tokens = null;
     this.version = -1;
@@ -154,12 +209,16 @@ export class PdfPane {
     this.pageLabels = await doc.getPageLabels().catch(() => null);
     this.outline = await this.buildOutline(doc).catch(() => []);
     const loaded = this.once('pagesloaded');
+    if (!first) this.keepPlace();
+    this.settled = false;
     this.viewer.setDocument(doc);
     this.link.setDocument(doc, null);
     old?.destroy();
     await loaded;
-    c.scrollTop = first ? Number(localStorage.getItem(`officellm.scroll.${this.project}`) || 0) : scrollTop;
-    c.scrollLeft = first ? 0 : scrollLeft;
+    if (first) this.restorePlace();
+    else { c.scrollTop = scrollTop; c.scrollLeft = scrollLeft; }
+    this.settled = true;
+    this.map.setDocument(doc);
     this.pageInfo();
     if (first) { this.tokens = await tokensP; return; }
     const rendered = this.once('pagerendered', (e) => e.pageNumber === this.viewer.currentPageNumber);
@@ -170,7 +229,7 @@ export class PdfPane {
       const ins = insertedIndices(oldTokens, tokens);
       if (ins && ins.length) {
         const runs = buildRuns(tokens, ins);
-        if (runs.length) { this.fx.show(runs); this.scrollTo(runs[0]); }
+        if (runs.length) { this.fx.show(runs); this.map.edited(runs); }
       }
     }
     if (fromAi) { clearTimeout(this.glowTimer); this.glowTimer = setTimeout(() => { if (!this.aiEditPending) this.setGlow(false); }, 2600); }

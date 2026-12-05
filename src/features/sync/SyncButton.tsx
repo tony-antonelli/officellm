@@ -35,7 +35,7 @@ function Faces({ people }: { people: Peer[] }) {
 
 export default function ShareMenu({ path, name, status, setStatus, onOpenFile, people, onFork }: {
   path: string; name: string; status: SyncStatus | null; setStatus: (s: SyncStatus) => void;
-  onOpenFile: (file: string) => void; people: Peer[]; onFork?: (path: string) => void;
+  onOpenFile: (file: string) => void; people: Peer[]; onFork?: () => void;
 }) {
   const t = useT();
   const { account } = useAccount();
@@ -126,7 +126,7 @@ const sameSet = (a: Set<string>, b: Set<string>) => a.size === b.size && [...a].
 
 function SharePanel({ path, name, status, setStatus, onClose, onOpenFile, transfer, onFork }: {
   path: string; name: string; status: SyncStatus | null; setStatus: (s: SyncStatus) => void; transfer: Transfer | null;
-  onClose: () => void; onOpenFile: (file: string) => void; onFork?: (path: string) => void;
+  onClose: () => void; onOpenFile: (file: string) => void; onFork?: () => void;
 }) {
   const t = useT();
   const { account } = useAccount();
@@ -181,11 +181,7 @@ function SharePanel({ path, name, status, setStatus, onClose, onOpenFile, transf
       setMembers(null);
     });
   };
-  const fork = () => run(async () => {
-    const copy = await syncApi.fork(path);
-    onClose();
-    onFork?.(copy);
-  });
+  const fork = () => { onClose(); onFork?.(); };
   const createInvite = () => run(async () => { setInvite(await syncApi.invite(path, inviteRole)); setCopied(false); });
   const copy = async () => {
     if (!invite) return;
@@ -237,7 +233,7 @@ function SharePanel({ path, name, status, setStatus, onClose, onOpenFile, transf
           {phase === 'read_only' ? (
             <div className="share-blocked" role="alert">
               <p>{status?.message}</p>
-              {onFork && <button className="btn sm danger-solid" disabled={busy} title={t.sync.forkTip} onClick={fork}>{busy ? t.sync.forking : t.sync.fork}</button>}
+              {onFork && <button className="btn sm danger-solid" title={t.sync.forkTip} onClick={fork}>{t.sync.fork}</button>}
             </div>
           ) : (
             <>
@@ -245,7 +241,7 @@ function SharePanel({ path, name, status, setStatus, onClose, onOpenFile, transf
               {status?.role && status.role !== 'owner' && status.role !== 'editor' && (
                 <div className="share-note">
                   {t.sync.readOnly}
-                  {onFork && <div className="share-foot"><button className="btn sm" disabled={busy} title={t.sync.forkTip} onClick={fork}>{busy ? t.sync.forking : t.sync.fork}</button></div>}
+                  {onFork && <div className="share-foot"><button className="btn sm" title={t.sync.forkTip} onClick={fork}>{t.sync.fork}</button></div>}
                 </div>
               )}
             </>

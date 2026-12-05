@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { ask } from '@tauri-apps/plugin-dialog';
 import { createPortal } from 'react-dom';
 import { agentsApi, filesApi, syncApi } from '../../shared/api/client';
 import { loadAgents, useAgents, WRITER } from '../../shared/agents';
@@ -238,6 +239,10 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
   const showCenter = view.kind !== 'chat' || !floating;
   const showPanel = panel.open && (chatDocked || view.kind === 'source');
   const covering = collab && shared;
+  const fork = async () => {
+    if (!(await ask(t.sync.forkConfirm(m.name), { title: t.sync.fork, kind: 'warning' }))) return;
+    try { const copy = await syncApi.fork(path); onOpenProject?.(copy); } catch (e) { setError(String(e)); }
+  };
   const chatTitle = conv ? conv.title : t.panel.newConversation;
   const chatView = (
     <ChatView
@@ -270,6 +275,7 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
           onOpen={openChat} onNew={newConversation}
           onUpdate={updateConversation} onDelete={deleteConversation}
           onCollapse={panel.toggle} onResizeStart={panel.startResize} pkg={pkg}
+          onFork={onOpenProject && fork}
           cover={covering && <CollabPanel path={path} build={build} syncedAt={sync?.lastSync ?? 0} onOpen={(f, l) => openSource(f, l)} onClose={() => setCollab(false)} />}
         />
       )}
@@ -327,7 +333,7 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
         {shared && (
           <button className={`icon-btn collab-toggle ${collab ? 'on' : ''}`} title={t.collab.toggle} aria-pressed={collab} onClick={() => setCollab((x) => !x)}><IUsers /></button>
         )}
-        <ShareMenu path={path} name={m.name} status={sync} setStatus={setSync} people={people} onOpenFile={(f) => openSource(f)} onFork={onOpenProject} />
+        <ShareMenu path={path} name={m.name} status={sync} setStatus={setSync} people={people} onOpenFile={(f) => openSource(f)} onFork={onOpenProject && fork} />
       </>, slot)}
     </AppFrame>
   );
