@@ -12,9 +12,10 @@ use crate::domain::history::{as_text, compare, file_diff, ChangedFile, FileDiff,
 use crate::domain::project::{EntryKind, Manifest, Resource, Truth};
 use crate::domain::sync::{
     has_markers, merge_meta, merge_with, plan_path, summarize_incoming, CloudProject, CloudVersion,
-    CloudVersionInfo, ExternalItem, ExternalSource, FetchProgress, FetchStage, Invite, Members,
-    Overlap, Page, PathPlan, Peer, Presence, Role, SharePreview, SyncMeta, SyncPhase, SyncState,
-    SyncStatus, Transfer, TransferKind, LOCAL_ONLY, RESOURCE_LIMIT, SHARED_DIR, SHARE_LIMIT,
+    CloudVersionInfo, Comment, ExternalItem, ExternalSource, FetchProgress, FetchStage, Invite,
+    InviteInfo, Members, Overlap, Page, PathPlan, Peer, Presence, Role, SharePreview, SyncMeta,
+    SyncPhase, SyncState, SyncStatus, Transfer, TransferKind, LOCAL_ONLY, RESOURCE_LIMIT, SHARED_DIR,
+    SHARE_LIMIT,
 };
 use crate::error::{AppError, AppResult};
 use crate::ports::{
@@ -96,8 +97,8 @@ fn app(e: Fail) -> AppError {
 
 fn read_only_note() -> String {
     tr!(
-        "Bạn chỉ có quyền xem nên những gì bạn sửa trên máy này không được đồng bộ. Hãy Fork để có bản riêng và tiếp tục sửa.",
-        "You can only view this project, so changes on this machine are not synced. Fork it to keep your own copy and keep editing."
+        "Bạn chỉ có quyền xem nên những gì bạn sửa trên máy này không được đồng bộ. Bạn vẫn bình luận được; hãy Fork để có bản riêng mà sửa.",
+        "You can only view this project, so changes on this machine are not synced. You can still comment; fork it to keep your own copy and edit."
     )
 }
 
@@ -135,7 +136,7 @@ pub struct SyncService {
     locks: Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>,
     watcher: Arc<dyn FileWatcher>,
     watchers: Mutex<HashMap<PathBuf, Sender<bool>>>,
-    focus: Mutex<HashMap<PathBuf, Option<String>>>,
+    focus: Mutex<HashMap<PathBuf, (Option<String>, u64)>>,
     people: Mutex<HashMap<PathBuf, Vec<Peer>>>,
     last: Mutex<HashMap<PathBuf, SyncStatus>>,
     known: Mutex<HashMap<String, CloudVersion>>,
@@ -864,15 +865,15 @@ impl SyncService {
             };
             backoff = BACKOFF_MIN;
             self.pull(dir);
-            let mut sent: Option<Option<String>> = None;
+            let mut sent: Option<(Option<String>, u64)> = None;
             let mut pinged = std::time::Instant::now();
             let removed = loop {
                 if !self.watching(dir) {
                     break false;
                 }
-                let want = self.focus.lock().unwrap().get(dir).cloned().unwrap_or(None);
+                let want = self.focus.lock().unwrap().get(dir).cloned().unwrap_or((None, 0));
                 if sent.as_ref() != Some(&want) {
-                    let msg = serde_json::json!({ "type": "focus", "file": want }).to_string();
+                    let msg = serde_json::json!({ "type": "focus", "file": want.0, "line": want.1 }).to_string();
                     if conn.send(&msg).is_err() {
                         break false;
                     }
@@ -924,8 +925,11 @@ impl SyncService {
         }
     }
 
-    pub fn focus(&self, dir: &Path, file: Option<String>) {
-        self.focus.lock().unwrap().insert(dir.to_path_buf(), file);
+    pub fn focus(&self, dir: &Path, file: Option<String>, line: u64) {
+        self.focus
+            .lock()
+            .unwrap()
+            .insert(dir.to_path_buf(), (file, line));
     }
 
     pub fn people(&self, dir: &Path) -> Vec<Peer> {
@@ -1853,5 +1857,53 @@ impl SyncService {
         let (token, id) = (self.token()?, self.cloud_id(dir)?);
         self.cloud.remove_member(&token, &id, user)?;
         Ok(self.cloud.members(&token, &id)?)
+    }
+
+    pub fn invites(&self, dir: &Path) -> AppResult<Vec<InviteInfo>> {
+        let (token, id) = (self.token()?, self.cloud_id(dir)?);
+        Ok(self.cloud.invites(&token, &id)?)
+    }
+
+    pub fn revoke_invite(&self, dir: &Path, invite: &str) -> AppResult<Vec<InviteInfo>> {
+        let (token, id) = (self.token()?, self.cloud_id(dir)?);
+        self.cloud.revoke_invite(&token, &id, invite)?;
+        Ok(self.cloud.invites(&token, &id)?)
+    }
+
+    /// Marks a shared project as read; the home list uses it for the "new" dot.
+    pub fn seen(&self, id: &str) -> AppResult<()> {
+        Ok(self.cloud.seen(&self.token()?, id)?)
+    }
+
+    pub fn comments(&self, dir: &Path, path: Option<&str>) -> AppResult<Vec<Comment>> {
+        let (token, id) = (self.token()?, self.cloud_id(dir)?);
+        Ok(self.cloud.comments(&token, &id, path)?)
+    }
+
+    pub fn add_comment(
+        &self,
+        dir: &Path,
+        path: &str,
+        line: u64,
+        body: &str,
+    ) -> AppResult<Comment> {
+        let (token, id) = (self.token()?, self.cloud_id(dir)?);
+        Ok(self.cloud.add_comment(&token, &id, path, line, body)?)
+    }
+
+    pub fn edit_comment(
+        &self,
+        dir: &Path,
+        cid: &str,
+        body: Option<&str>,
+        resolved: Option<bool>,
+    ) -> AppResult<Comment> {
+        let (token, id) = (self.token()?, self.cloud_id(dir)?);
+        Ok(self.cloud.edit_comment(&token, &id, cid, body, resolved)?)
+    }
+
+    pub fn delete_comment(&self, dir: &Path, cid: &str) -> AppResult<()> {
+        let (token, id) = (self.token()?, self.cloud_id(dir)?);
+        Ok(self.cloud.delete_comment(&token, &id, cid)?)
     }
 }

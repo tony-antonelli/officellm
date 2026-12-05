@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import type {
-  Account, AccountState, Agent, AgentDraft, DocType, AgentSession, AuthProvider, BuildState, BlameRange, ChangedFile, CloudProject, CloudVersionInfo, Page, TimelineEntry, Conversation, FileDiff, FileRef, FileStat, InstalledPlugin, InstalledSkill, Invite, MarketPlugin, PluginContributions, PluginOutcome, PluginScope, Llm, LogEntry, Manifest, MarketSkill, Members, Peer, ProjectCommand, Recent, RuntimeChoices, SetupItem, SharePreview, SkillScope, SourceFile, SyncRole, SyncStatus, Template, TurnOptions, PackageOpened, UiInfo, UiOutcome, VersionSummary,
+  Account, AccountState, Agent, AgentDraft, DocType, AgentSession, AuthProvider, BuildState, BlameRange, ChangedFile, CloudProject, CloudVersionInfo, Comment, Page, TimelineEntry, Conversation, FileDiff, FileRef, FileStat, InstalledPlugin, InstalledSkill, Invite, InviteInfo, MarketPlugin, PluginContributions, PluginOutcome, PluginScope, Llm, LogEntry, Manifest, MarketSkill, Members, Peer, ProjectCommand, Recent, RuntimeChoices, SetupItem, SharePreview, SkillScope, SourceFile, SyncRole, SyncStatus, Template, TurnOptions, PackageOpened, UiInfo, UiOutcome, VersionSummary,
 } from '../types';
 
 export const projectsApi = {
@@ -72,7 +72,7 @@ export const syncApi = {
   now: (path: string) => invoke<SyncStatus>('sync_now', { path }),
   watch: (path: string) => invoke<void>('sync_watch', { path }),
   poke: (path: string) => invoke<void>('sync_poke', { path }),
-  focus: (path: string, file: string | null) => invoke<void>('sync_focus', { path, file }),
+  focus: (path: string, file: string | null, line: number) => invoke<void>('sync_focus', { path, file, line }),
   people: (path: string) => invoke<Peer[]>('sync_people', { path }),
   cloud: () => invoke<CloudProject[]>('sync_cloud_list'),
   clone: (id: string, parent: string, key: string) => invoke<string>('sync_clone', { id, parent, key }),
@@ -87,6 +87,14 @@ export const syncApi = {
   invite: (path: string, role: SyncRole) => invoke<Invite>('sync_invite', { path, role }),
   setRole: (path: string, user: string, role: SyncRole) => invoke<Members>('sync_set_role', { path, user, role }),
   removeMember: (path: string, user: string) => invoke<Members>('sync_remove_member', { path, user }),
+  invites: (path: string) => invoke<InviteInfo[]>('sync_invites', { path }),
+  revokeInvite: (path: string, invite: string) => invoke<InviteInfo[]>('sync_revoke_invite', { path, invite }),
+  seen: (id: string) => invoke<void>('sync_seen', { id }),
+  comments: (path: string, file?: string | null) => invoke<Comment[]>('sync_comments', { path, file: file ?? null }),
+  commentAdd: (path: string, file: string, line: number, body: string) => invoke<Comment>('sync_comment_add', { path, file, line, body }),
+  commentEdit: (path: string, comment: string, body?: string, resolved?: boolean) =>
+    invoke<Comment>('sync_comment_edit', { path, comment, body: body ?? null, resolved: resolved ?? null }),
+  commentDelete: (path: string, comment: string) => invoke<void>('sync_comment_delete', { path, comment }),
 };
 
 export const agentsApi = {

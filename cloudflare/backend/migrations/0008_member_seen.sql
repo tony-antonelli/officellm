@@ -1,0 +1,1 @@
+ALTER TABLE project_members ADD COLUMN seen_at INTEGER NOT NULL DEFAULT 0;

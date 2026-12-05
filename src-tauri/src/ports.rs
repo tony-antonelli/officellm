@@ -15,8 +15,8 @@ use crate::domain::plugin::{MarketPlugin, PluginManifest, PluginSource, RunOutco
 use crate::domain::project::{EntryKind, Manifest};
 use crate::domain::skill::{InstalledSkill, MarketSkill, SkillScope, SkillSource};
 use crate::domain::sync::{
-    Author, CloudProject, CloudVersion, Invite, Members, Peer, Presence, Role, SyncMeta, SyncState,
-    SyncStatus,
+    Author, CloudProject, CloudVersion, Comment, Invite, InviteInfo, Members, Peer, Presence, Role,
+    SyncMeta, SyncState, SyncStatus,
 };
 use crate::error::AppResult;
 
@@ -408,6 +408,27 @@ pub trait ProjectCloud: Send + Sync {
     fn set_role(&self, token: &str, id: &str, user: &str, role: Role) -> CloudResult<()>;
     fn remove_member(&self, token: &str, id: &str, user: &str) -> CloudResult<()>;
     fn invite(&self, token: &str, id: &str, role: Role) -> CloudResult<Invite>;
+    fn invites(&self, _token: &str, _id: &str) -> CloudResult<Vec<InviteInfo>> {
+        Err(CloudFail::Other("invite list unavailable".into()))
+    }
+    fn revoke_invite(&self, _token: &str, _id: &str, _invite: &str) -> CloudResult<()> {
+        Err(CloudFail::Other("invite revoke unavailable".into()))
+    }
+    fn seen(&self, _token: &str, _id: &str) -> CloudResult<()> {
+        Err(CloudFail::Other("seen marker unavailable".into()))
+    }
+    fn comments(&self, _token: &str, _id: &str, _path: Option<&str>) -> CloudResult<Vec<Comment>> {
+        Err(CloudFail::Other("comments unavailable".into()))
+    }
+    fn add_comment(&self, _token: &str, _id: &str, _path: &str, _line: u64, _body: &str) -> CloudResult<Comment> {
+        Err(CloudFail::Other("comments unavailable".into()))
+    }
+    fn edit_comment(&self, _token: &str, _id: &str, _cid: &str, _body: Option<&str>, _resolved: Option<bool>) -> CloudResult<Comment> {
+        Err(CloudFail::Other("comments unavailable".into()))
+    }
+    fn delete_comment(&self, _token: &str, _id: &str, _cid: &str) -> CloudResult<()> {
+        Err(CloudFail::Other("comments unavailable".into()))
+    }
     fn accept(&self, token: &str, invite: &str) -> CloudResult<CloudProject>;
     fn live(&self, _token: &str, _id: &str, _device: &str) -> CloudResult<Box<dyn LiveConn>> {
         Err(CloudFail::Other("live channel unavailable".into()))

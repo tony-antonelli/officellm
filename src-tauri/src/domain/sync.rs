@@ -226,6 +226,8 @@ pub struct Peer {
     #[serde(default)]
     pub file: Option<String>,
     #[serde(default)]
+    pub line: u64,
+    #[serde(default)]
     pub since: u64,
 }
 
@@ -257,9 +259,37 @@ pub struct Members {
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Invite {
+    #[serde(default)]
+    pub id: String,
     pub token: String,
     pub role: Role,
     pub expires_at: u64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct InviteInfo {
+    pub id: String,
+    pub role: Role,
+    pub uses: u64,
+    #[serde(default)]
+    pub created_by: String,
+    pub created_at: u64,
+    pub expires_at: u64,
+    pub expired: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Comment {
+    pub id: String,
+    pub author: Author,
+    pub path: String,
+    pub line: u64,
+    pub body: String,
+    pub resolved: bool,
+    pub created_at: u64,
+    pub updated_at: u64,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]

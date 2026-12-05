@@ -5,8 +5,8 @@ import { useAccount } from '../../shared/account';
 import { fmtSize, timeAgo } from '../../shared/format';
 import { useT } from '../../shared/i18n';
 import { tint } from '../../shared/people';
-import type { Invite, Members, Peer, SharePreview, SyncRole, SyncStatus, Transfer } from '../../shared/types';
-import { ICheck, ICloud, ICopy, IDoc, IFolder, IRefresh } from '../../shared/ui/Icons';
+import type { Invite, InviteInfo, Members, Peer, SharePreview, SyncRole, SyncStatus, Transfer } from '../../shared/types';
+import { ICheck, ICloud, ICopy, IDoc, IFolder, IRefresh, ITrash } from '../../shared/ui/Icons';
 import { useOpenSettings } from '../../shared/ui/SettingsContext';
 import { TransferLine, useTransfer } from './Transfer';
 
@@ -24,7 +24,7 @@ function Faces({ people }: { people: Peer[] }) {
   return (
     <div className="faces">
       {shown.map((p) => (
-        <span key={p.id} className="face" style={{ borderColor: tint(p.id) }} title={t.sync.viewing(p.name, p.file)}>
+        <span key={p.id} className="face" style={{ borderColor: tint(p.id) }} title={t.sync.viewing(p.name, p.file, p.line)}>
           {p.avatarUrl ? <img src={p.avatarUrl} alt="" /> : <span style={{ background: tint(p.id) }}>{(p.name[0] || '?').toUpperCase()}</span>}
         </span>
       ))}
@@ -136,6 +136,7 @@ function SharePanel({ path, name, status, setStatus, onClose, onOpenFile, transf
   const [members, setMembers] = useState<Members | null>(null);
   const [inviteRole, setInviteRole] = useState<SyncRole>('editor');
   const [invite, setInvite] = useState<Invite | null>(null);
+  const [codes, setCodes] = useState<InviteInfo[]>([]);
   const [copied, setCopied] = useState(false);
   const [preview, setPreview] = useState<SharePreview | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -151,6 +152,7 @@ function SharePanel({ path, name, status, setStatus, onClose, onOpenFile, transf
   useEffect(() => {
     if (!account) return;
     if (linked) syncApi.members(path).then(setMembers).catch((e) => setError(String(e)));
+    if (linked) syncApi.invites(path).then(setCodes).catch(() => {});
     loadPreview();
   }, [linked, !!account]);
 
@@ -182,7 +184,19 @@ function SharePanel({ path, name, status, setStatus, onClose, onOpenFile, transf
     });
   };
   const fork = () => { onClose(); onFork?.(); };
-  const createInvite = () => run(async () => { setInvite(await syncApi.invite(path, inviteRole)); setCopied(false); });
+  const createInvite = () => run(async () => {
+    const made = await syncApi.invite(path, inviteRole);
+    setInvite(made);
+    setCopied(false);
+    setCodes(await syncApi.invites(path));
+  });
+  const revoke = async (id: string) => {
+    if (!(await ask(t.sync.revokeConfirm, { kind: 'warning' }))) return;
+    await run(async () => {
+      setCodes(await syncApi.revokeInvite(path, id));
+      if (invite?.id === id) setInvite(null);
+    });
+  };
   const copy = async () => {
     if (!invite) return;
     await navigator.clipboard.writeText(invite.token);
@@ -238,7 +252,7 @@ function SharePanel({ path, name, status, setStatus, onClose, onOpenFile, transf
           ) : (
             <>
               {status?.message && <p className={`share-note ${phase === 'error' ? 'err' : ''}`}>{status.message}</p>}
-              {status?.role && status.role !== 'owner' && status.role !== 'editor' && (
+              {status?.role === 'viewer' && (
                 <div className="share-note">
                   {t.sync.readOnly}
                   {onFork && <div className="share-foot"><button className="btn sm" title={t.sync.forkTip} onClick={fork}>{t.sync.fork}</button></div>}
@@ -274,6 +288,7 @@ function SharePanel({ path, name, status, setStatus, onClose, onOpenFile, transf
             <div className="share-invite">
               <select value={inviteRole} onChange={(e) => { setInviteRole(e.target.value as SyncRole); setInvite(null); }}>
                 <option value="editor">{t.sync.roles.editor}</option>
+                <option value="commenter">{t.sync.roles.commenter}</option>
                 <option value="viewer">{t.sync.roles.viewer}</option>
               </select>
               <button className="btn sm" disabled={busy} onClick={createInvite}>{t.sync.createInvite}</button>
@@ -284,6 +299,22 @@ function SharePanel({ path, name, status, setStatus, onClose, onOpenFile, transf
               <code className="ellipsis">{invite.token}</code>
               <button className="icon-btn sm" title={copied ? t.sync.copied : t.sync.copy} onClick={copy}>{copied ? <ICheck size={13} /> : <ICopy size={13} />}</button>
             </div>
+          )}
+
+          {owner && codes.length > 0 && (
+            <>
+              <div className="share-label">{t.sync.invites}</div>
+              <div className="share-list">
+                {codes.map((c) => (
+                  <div key={c.id} className={`share-item ${c.expired ? 'gone' : ''}`}>
+                    <span className="share-tag">{t.sync.roles[c.role]}</span>
+                    <span className="ellipsis share-name">{t.sync.inviteUses(c.uses)}</span>
+                    <span className="muted share-size">{c.expired ? t.sync.inviteExpired : timeAgo(c.createdAt)}</span>
+                    <button className="icon-btn sm danger" title={t.sync.revoke} disabled={busy} onClick={() => revoke(c.id)}><ITrash size={13} /></button>
+                  </div>
+                ))}
+              </div>
+            </>
           )}
 
           {members && (
@@ -299,10 +330,11 @@ function SharePanel({ path, name, status, setStatus, onClose, onOpenFile, transf
                     </span>
                     {owner && u.role !== 'owner' ? (
                       <select
-                        value={u.role === 'commenter' ? 'viewer' : u.role} disabled={busy}
+                        value={u.role} disabled={busy}
                         onChange={(e) => (e.target.value === 'remove' ? remove(u.id, u.name) : setRole(u.id, e.target.value as SyncRole))}
                       >
                         <option value="editor">{t.sync.roles.editor}</option>
+                        <option value="commenter">{t.sync.roles.commenter}</option>
                         <option value="viewer">{t.sync.roles.viewer}</option>
                         <option value="remove">{t.sync.remove}</option>
                       </select>
