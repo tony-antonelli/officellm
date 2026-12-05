@@ -320,14 +320,39 @@
 })();
 
 (() => {
-  const win = /Win/i.test(navigator.userAgentData?.platform || navigator.platform || '') || /Windows/i.test(navigator.userAgent);
-  if (!win) return;
-  const WIN = 'https://download.officellm.vn/OfficeLLM_0.1.1_x64-setup.exe';
-  document.querySelectorAll('[data-dl]').forEach((a) => { a.href = WIN; });
+  const MANIFEST = 'https://download.officellm.vn/version.json';
   const en = document.documentElement.lang === 'en';
-  document.querySelectorAll('[data-alt]').forEach((x) => { x.href = 'https://download.officellm.vn/OfficeLLM_0.1.1_aarch64.dmg'; x.textContent = en ? 'Download for macOS (Apple Silicon)' : 'Tải bản macOS (Apple Silicon)'; });
-  document.querySelectorAll('[data-alt-q]').forEach((x) => { x.textContent = en ? 'On a Mac?' : 'Dùng Mac?'; });
-  const hero = document.getElementById('heroDl');
-  if (!hero) return;
-  hero.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M3 5.1 10.4 4v7.2H3zm8.3-1.2L21 2.5v8.7h-9.7zM3 12.8h7.4V20L3 18.9zm8.3 0H21v8.7l-9.7-1.4z"/></svg>' + (en ? 'Download free for Windows' : 'Tải miễn phí cho Windows');
+  const isWin = /Win/i.test(navigator.userAgentData?.platform || navigator.platform || '') || /Windows/i.test(navigator.userAgent);
+  const L = (vi, enText) => (en ? enText : vi);
+  const guide = (os) => `/download?os=${os}${en ? '&lang=en' : ''}`;
+  if (isWin) {
+    document.querySelectorAll('[data-dl]').forEach((a) => { a.href = guide('win'); });
+    document.querySelectorAll('[data-alt]').forEach((x) => { x.href = guide('mac'); x.textContent = L('Tải bản macOS (Apple Silicon)', 'Download for macOS (Apple Silicon)'); });
+    document.querySelectorAll('[data-alt-q]').forEach((x) => { x.textContent = L('Dùng Mac?', 'On a Mac?'); });
+    document.querySelectorAll('[data-cmd]').forEach((b) => { b.dataset.copy = 'irm https://officellm.vn/install.ps1 | iex'; });
+    document.querySelectorAll('[data-cmd-text]').forEach((c) => { c.textContent = 'irm https://officellm.vn/install.ps1 | iex'; });
+    document.querySelectorAll('[data-cmd-p]').forEach((c) => { c.textContent = '>'; });
+    document.querySelectorAll('[data-cmd-cap]').forEach((c) => { c.textContent = L('hoặc cài bằng PowerShell', 'or install from PowerShell'); });
+    const hero = document.getElementById('heroDl');
+    if (hero) hero.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M3 5.1 10.4 4v7.2H3zm8.3-1.2L21 2.5v8.7h-9.7zM3 12.8h7.4V20L3 18.9zm8.3 0H21v8.7l-9.7-1.4z"/></svg>' + L('Tải miễn phí cho Windows', 'Download free for Windows');
+  }
+  document.querySelectorAll('[data-copy]').forEach((b) => {
+    b.addEventListener('click', async () => {
+      const label = b.querySelector('[data-copy-label]');
+      try {
+        await navigator.clipboard.writeText(b.dataset.copy);
+        if (label) label.textContent = L('Đã chép', 'Copied');
+      } catch {
+        const range = document.createRange();
+        range.selectNodeContents(b.querySelector('code'));
+        getSelection().removeAllRanges();
+        getSelection().addRange(range);
+      }
+      setTimeout(() => { if (label) label.textContent = L('Sao chép', 'Copy'); }, 1800);
+    });
+  });
+  fetch(MANIFEST, { cache: 'no-cache' })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((m) => { if (m?.latest) document.querySelectorAll('[data-ver]').forEach((b) => { b.textContent = `v${m.latest}`; }); })
+    .catch(() => {});
 })();

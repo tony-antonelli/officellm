@@ -18,6 +18,7 @@ const TICK: Duration = Duration::from_millis(500);
 const HEARTBEAT_MS: u64 = 30_000;
 const STALE_MS: u64 = 120_000;
 pub const MARKER: &str = ".officellm/package.json";
+const PROJECT_META: &str = "project";
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -141,6 +142,21 @@ fn conflict_path(source: &Path) -> PathBuf {
         .unwrap_or_else(|| dir.join(format!("{base}-{}.{EXTENSION}", new_id())))
 }
 
+fn manifest_id(dir: &Path) -> Option<String> {
+    fs::read(dir.join("officellm.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+        .and_then(|v| v.get("id").and_then(|s| s.as_str()).map(str::to_string))
+        .filter(|id| !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
+}
+
+fn package_id(source: &Path) -> Option<String> {
+    Package::open(source)
+        .ok()?
+        .meta(PROJECT_META)
+        .filter(|id| !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
+}
+
 pub fn read_marker(work: &Path) -> Option<Marker> {
     fs::read(work.join(MARKER))
         .ok()
@@ -181,7 +197,27 @@ impl PackageHub {
                 .map(|e| e.path())
                 .find(|k| owner(k).is_some_and(|s| s == shown))
         });
-        known.unwrap_or_else(|| {
+        if let Some(k) = known {
+            return k;
+        }
+        if let Some(id) = package_id(source) {
+            let free = |k: &Path| {
+                owner(k).is_none_or(|s| s == shown || !Path::new(&s).is_file())
+            };
+            if let Some(k) = (1..50)
+                .map(|n| {
+                    self.root.join(if n == 1 {
+                        id.clone()
+                    } else {
+                        format!("{id}-{n}")
+                    })
+                })
+                .find(|k| free(k))
+            {
+                return k;
+            }
+        }
+        {
             let h = Sha256::digest(shown.as_bytes());
             let id: String = h.iter().take(8).map(|b| format!("{b:02x}")).collect();
             (1..)
@@ -194,7 +230,7 @@ impl PackageHub {
                 })
                 .find(|k| owner(k).is_none_or(|s| s == shown))
                 .unwrap_or_else(|| self.root.join(new_id()))
-        })
+        }
     }
 
     fn event(&self, o: &Open, state: &str, message: String) {
@@ -341,6 +377,11 @@ impl PackageHub {
             (live, work)
         };
         live.set_meta("dirty", "0")?;
+        if live.meta(PROJECT_META).is_none() {
+            if let Some(id) = manifest_id(&work) {
+                live.set_meta(PROJECT_META, &id)?;
+            }
+        }
         write_json(
             &work.join(MARKER),
             &Marker {
@@ -558,6 +599,9 @@ impl PackageHub {
             let p = Package::create(&tmp)?;
             p.set_meta("name", name)?;
             p.set_meta("created", &now_ms().to_string())?;
+            if let Some(id) = manifest_id(work) {
+                p.set_meta(PROJECT_META, &id)?;
+            }
             if let Some(png) = png {
                 p.set_preview("thumbnail.png", png)?;
             }
@@ -566,6 +610,21 @@ impl PackageHub {
         })();
         let _ = fs::remove_file(&tmp);
         result
+    }
+
+    pub fn pack(self: &Arc<Self>, dir: &Path, dest: &Path, name: &str) -> AppResult<PathBuf> {
+        self.export(dir, dest, name, None)?;
+        match self.open(dest, true)? {
+            Opened::Ready { path, .. } => Ok(PathBuf::from(path)),
+            Opened::Locked { .. } => Err(AppError::msg(tr!(
+                "Tệp đang được mở ở nơi khác.",
+                "The file is open somewhere else."
+            ))),
+        }
+    }
+
+    pub fn is_work(&self, dir: &Path) -> bool {
+        dir.starts_with(&self.root)
     }
 
     pub fn queue(&self, source: PathBuf) {
@@ -579,6 +638,14 @@ impl PackageHub {
             .lock()
             .map(|mut p| std::mem::take(&mut *p))
             .unwrap_or_default()
+    }
+}
+
+pub struct HubPacker(pub Arc<PackageHub>);
+
+impl crate::ports::DocumentPacker for HubPacker {
+    fn pack(&self, dir: &Path, dest: &Path, name: &str) -> AppResult<PathBuf> {
+        self.0.pack(dir, dest, name)
     }
 }
 
@@ -747,5 +814,48 @@ mod tests {
         );
         h4.close_all();
         fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn a_moved_file_keeps_its_working_copy_and_cloud_link() {
+        let base = temp();
+        let src = base.join("folder");
+        fs::create_dir_all(src.join(".officellm")).unwrap();
+        fs::write(src.join("officellm.json"), r#"{"id":"p-123","name":"A"}"#).unwrap();
+        fs::write(src.join("main.tex"), "x").unwrap();
+        fs::write(src.join(".officellm/sync.json"), r#"{"cloudId":"c1"}"#).unwrap();
+        let (h, _) = hub(&base);
+        let dest = base.join("A.oflm");
+        let work = h.pack(&src, &dest, "A").unwrap();
+        assert!(work.ends_with("p-123/A"));
+        assert_eq!(
+            fs::read_to_string(work.join(".officellm/sync.json")).unwrap(),
+            r#"{"cloudId":"c1"}"#
+        );
+        h.close_all();
+        let moved_dir = base.join("moved");
+        fs::create_dir_all(&moved_dir).unwrap();
+        let moved = moved_dir.join("A renamed.oflm");
+        fs::rename(&dest, &moved).unwrap();
+        let (h2, _) = hub(&base);
+        let again = ready(h2.open(&moved, false).unwrap());
+        assert_eq!(again, work);
+        assert!(again.join(".officellm/sync.json").is_file());
+    }
+
+    #[test]
+    fn a_copy_next_to_the_original_gets_its_own_working_copy() {
+        let base = temp();
+        let src = base.join("folder");
+        fs::create_dir_all(&src).unwrap();
+        fs::write(src.join("officellm.json"), r#"{"id":"p-9","name":"B"}"#).unwrap();
+        let (h, _) = hub(&base);
+        let dest = base.join("B.oflm");
+        let work = h.pack(&src, &dest, "B").unwrap();
+        let copy = base.join("B copy.oflm");
+        fs::copy(&dest, &copy).unwrap();
+        let other = ready(h.open(&copy, false).unwrap());
+        assert_ne!(other, work);
+        assert!(other.starts_with(base.join("packages")));
     }
 }

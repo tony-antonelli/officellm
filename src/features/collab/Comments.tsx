@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ask } from '@tauri-apps/plugin-dialog';
 import { syncApi } from '../../shared/api/client';
 import { useAccount } from '../../shared/account';
@@ -6,7 +6,7 @@ import { timeAgo } from '../../shared/format';
 import { useT } from '../../shared/i18n';
 import { tint, useFaces } from '../../shared/people';
 import type { Comment, SyncRole } from '../../shared/types';
-import { ICheck, IEdit, IRestore, ITrash } from '../../shared/ui/Icons';
+import { ICheck, IDots, IEdit, IReply, IRestore, ITrash } from '../../shared/ui/Icons';
 import { Body, MentionBox, Reactions, handToAgents, plainBody, useMentionOptions } from './Thread';
 
 const PAGE = /^(?:Page|Trang) (\S+) · /;
@@ -26,6 +26,16 @@ export function CommentRow({ c, path, reply, mine, canDelete, faces, busy, onOpe
   const dict = useT();
   const t = dict.sync;
   const [editing, setEditing] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!menu) return;
+    const close = (e: MouseEvent) => { if (!menuRef.current?.contains(e.target as Node)) setMenu(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenu(false); };
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', esc); };
+  }, [menu]);
   const face = faces[c.author.id];
   const color = tint(c.author.id);
   const { page, quote } = splitPage(c.quote);
@@ -38,6 +48,17 @@ export function CommentRow({ c, path, reply, mine, canDelete, faces, busy, onOpe
         <b className="ellipsis">{c.author.name}</b>
         <span className="tl-time" title={new Date(c.createdAt).toLocaleString(dict.locale)}>{timeAgo(c.createdAt)}</span>
         {c.resolved && !reply && <span className="hist-badge now">{t.commentResolved}</span>}
+        {(mine || canDelete) && !editing && (
+          <div className="cm-more" ref={menuRef}>
+            <button className="icon-btn sm" disabled={busy} title={dict.panel.options} aria-label={dict.panel.options} aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu((v) => !v)}><IDots /></button>
+            {menu && (
+              <div className="menu" role="menu">
+                {mine && <button role="menuitem" onClick={() => { setMenu(false); setEditing(true); }}><IEdit size={13} /> {t.commentEdit}</button>}
+                {canDelete && <button role="menuitem" className="danger" onClick={() => { setMenu(false); onDelete(); }}><ITrash size={13} /> {t.commentDelete}</button>}
+              </div>
+            )}
+          </div>
+        )}
       </div>
       {editing ? (
         <MentionBox
@@ -57,14 +78,12 @@ export function CommentRow({ c, path, reply, mine, canDelete, faces, busy, onOpe
           )}
           <div className="cm-acts">
             <Reactions c={c} busy={busy} onReact={onReact} />
-            {onReply && <button className="cm-act" disabled={busy} onClick={onReply}>{t.commentReply}</button>}
+            {onReply && <button className="cm-icon" disabled={busy} onClick={onReply} title={t.commentReply} aria-label={t.commentReply}><IReply size={14} /></button>}
             {!reply && (
-              <button className="cm-act ok" disabled={busy} onClick={() => onChange({ resolved: !c.resolved })}>
-                {c.resolved ? <IRestore size={12} /> : <ICheck size={12} />} {c.resolved ? t.commentReopen : t.commentResolve}
+              <button className="cm-icon ok" disabled={busy} onClick={() => onChange({ resolved: !c.resolved })} title={c.resolved ? t.commentReopen : t.commentResolve} aria-label={c.resolved ? t.commentReopen : t.commentResolve}>
+                {c.resolved ? <IRestore size={14} /> : <ICheck size={14} />}
               </button>
             )}
-            {mine && <button className="cm-act" disabled={busy} onClick={() => setEditing(true)} title={t.commentEdit}><IEdit size={12} /><span className="cm-act-text">{t.commentEdit}</span></button>}
-            {canDelete && <button className="cm-act danger" disabled={busy} onClick={onDelete} title={t.commentDelete}><ITrash size={12} /><span className="cm-act-text">{t.commentDelete}</span></button>}
           </div>
         </>
       )}

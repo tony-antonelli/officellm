@@ -11,7 +11,7 @@ use crate::domain::project::{
     Change, Conversation, Manifest, Resource, ResourceKind, Truth, ASSISTANT_KIND,
 };
 use crate::error::{AppError, AppResult};
-use crate::ports::{ProjectStore, RecentStore, TemplateCatalog};
+use crate::ports::{DocumentPacker, ProjectStore, RecentStore, TemplateCatalog};
 use crate::shared::{new_id, now_ms, safe_name};
 
 #[derive(Deserialize, Debug)]
@@ -77,6 +77,7 @@ pub struct NewProject {
 }
 
 pub struct ProjectService {
+    packer: std::sync::OnceLock<Arc<dyn DocumentPacker>>,
     store: Arc<dyn ProjectStore>,
     recent: Arc<dyn RecentStore>,
     templates: Arc<dyn TemplateCatalog>,
@@ -91,6 +92,7 @@ impl ProjectService {
         compilers: Compilers,
     ) -> Self {
         Self {
+            packer: std::sync::OnceLock::new(),
             store,
             recent,
             templates,
@@ -159,7 +161,38 @@ impl ProjectService {
         });
     }
 
+    pub fn use_packer(&self, packer: Arc<dyn DocumentPacker>) {
+        let _ = self.packer.set(packer);
+    }
+
+    pub fn packer(&self) -> Option<Arc<dyn DocumentPacker>> {
+        self.packer.get().cloned()
+    }
+
     pub fn create(&self, req: NewProject) -> AppResult<(PathBuf, Manifest)> {
+        let Some(packer) = self.packer() else {
+            return self.create_in(req);
+        };
+        let staging = std::env::temp_dir().join(format!("officellm-new-{}", new_id()));
+        let dest = document_path(&req.parent, &req.name);
+        let name = req.name.trim().to_string();
+        let result = self
+            .create_in(NewProject {
+                parent: staging.clone(),
+                ..req
+            })
+            .and_then(|(dir, m)| {
+                self.recent.remove(&dir.to_string_lossy());
+                let work = packer.pack(&dir, &dest, &name)?;
+                self.refresh_guide(&work, &m)?;
+                self.touch_recent(&work, &m);
+                Ok((work, m))
+            });
+        let _ = std::fs::remove_dir_all(&staging);
+        result
+    }
+
+    fn create_in(&self, req: NewProject) -> AppResult<(PathBuf, Manifest)> {
         let name = req.name.trim().to_string();
         if name.is_empty() {
             return Err(tr!("Hãy đặt tên cho dự án.", "The project has no name.").into());
@@ -534,13 +567,28 @@ fn shared_copy(dir: &Path, m: &Manifest, id: &str) -> Option<PathBuf> {
     } else {
         dir.join(p)
     };
-    let base = dir.join(crate::domain::sync::SHARED_DIR);
+    let base = crate::application::sync::shared_dir(dir);
     let rel = abs.strip_prefix(&base).ok()?;
     let safe = rel.components().count() > 0
         && rel
             .components()
             .all(|c| matches!(c, std::path::Component::Normal(_)));
     safe.then_some(abs)
+}
+
+pub fn document_path(parent: &Path, name: &str) -> PathBuf {
+    let base = safe_name(name.trim());
+    let base = if base.is_empty() { "OfficeLLM".to_string() } else { base };
+    (1..)
+        .map(|n| {
+            if n == 1 {
+                parent.join(format!("{base}.oflm"))
+            } else {
+                parent.join(format!("{base} ({n}).oflm"))
+            }
+        })
+        .find(|p| !p.exists() && !p.with_extension("").exists())
+        .unwrap_or_else(|| parent.join(format!("{base}-{}.oflm", new_id())))
 }
 
 #[cfg(test)]
@@ -561,12 +609,12 @@ mod shared_copy_tests {
             0,
         );
         for (id, path) in [
-            ("in", dir.join("tri-thuc/Kho").to_string_lossy().to_string()),
-            ("root", dir.join("tri-thuc").to_string_lossy().to_string()),
+            ("in", dir.join("sources/Kho").to_string_lossy().to_string()),
+            ("root", dir.join("sources").to_string_lossy().to_string()),
             ("out", "/Users/someone/Kho".to_string()),
             (
                 "up",
-                dir.join("tri-thuc/../main.tex")
+                dir.join("sources/../main.tex")
                     .to_string_lossy()
                     .to_string(),
             ),
@@ -578,10 +626,26 @@ mod shared_copy_tests {
                 ..Default::default()
             });
         }
-        assert_eq!(shared_copy(&dir, &m, "in"), Some(dir.join("tri-thuc/Kho")));
+        assert_eq!(shared_copy(&dir, &m, "in"), Some(dir.join("sources/Kho")));
         assert_eq!(shared_copy(&dir, &m, "root"), None);
         assert_eq!(shared_copy(&dir, &m, "out"), None);
         assert_eq!(shared_copy(&dir, &m, "up"), None);
         assert_eq!(shared_copy(&dir, &m, "missing"), None);
+    }
+}
+
+#[cfg(test)]
+mod document_path_tests {
+    use super::*;
+
+    #[test]
+    fn picks_a_free_name_next_to_existing_files_and_folders() {
+        let dir = std::env::temp_dir().join(format!("docpath-{}", new_id()));
+        std::fs::create_dir_all(dir.join("Đồ án")).unwrap();
+        std::fs::write(dir.join("Báo cáo.oflm"), "").unwrap();
+        assert_eq!(document_path(&dir, "Báo cáo"), dir.join("Báo cáo (2).oflm"));
+        assert_eq!(document_path(&dir, "Đồ án"), dir.join("Đồ án (2).oflm"));
+        assert_eq!(document_path(&dir, "  Mới "), dir.join("Mới.oflm"));
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

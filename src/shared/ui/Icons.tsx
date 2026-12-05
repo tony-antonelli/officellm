@@ -26,6 +26,7 @@ export const IPin = (p: P) => <svg {...base(p)}><path d="m9.5 2.5 4 4-2 1-2.5 2.
 export const ITrash = (p: P) => <svg {...base(p)}><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5" /></svg>;
 export const IReveal = (p: P) => <svg {...base(p)}><path d="M6.5 3.5H3.5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-3M9.5 2.5h4v4M13.5 2.5 7.5 8.5" /></svg>;
 export const ISpark = (p: P) => <svg {...base(p)}><path d="M8 1.5c.4 3.2 1.3 4.1 4.5 4.5-3.2.4-4.1 1.3-4.5 4.5-.4-3.2-1.3-4.1-4.5-4.5 3.2-.4 4.1-1.3 4.5-4.5Z" fill="currentColor" stroke="none" /><path d="M12.5 10.5c.2 1.4.6 1.8 2 2-1.4.2-1.8.6-2 2-.2-1.4-.6-1.8-2-2 1.4-.2 1.8-.6 2-2Z" fill="currentColor" stroke="none" /></svg>;
+export const IReply = (p: P) => <svg {...base(p)}><path d="M6.5 3.5 2.5 7.5l4 4" /><path d="M2.5 7.5h6.5a4.5 4.5 0 0 1 4.5 4.5v1" /></svg>;
 export const ICheck = (p: P) => <svg {...base(p)}><path d="m3.5 8.5 3 3 6-7" /></svg>;
 export const IClose = (p: P) => <svg {...base(p)}><path d="m4 4 8 8M12 4l-8 8" /></svg>;
 export const IEdit = (p: P) => <svg {...base(p)}><path d="M10.5 2.8 13.2 5.5 6 12.7l-3.2.5.5-3.2Z" /></svg>;

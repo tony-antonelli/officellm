@@ -1,16 +1,16 @@
 {
   "name": "officellm",
   "private": true,
-  "version": "0.1.2",
+  "version": "0.1.3",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
     "tauri": "tauri",
     "tectonic:fetch": "node scripts/fetch-tectonic.mjs --all",
-    "app:dev": "tauri dev",
+    "app:dev": "tauri dev --config src-tauri/tauri.dev.conf.json",
     "app:build": "node scripts/fetch-tectonic.mjs --all && TAURI_SIGNING_PRIVATE_KEY=${TAURI_SIGNING_PRIVATE_KEY:-$HOME/.tauri/officellm-updater.key} TAURI_SIGNING_PRIVATE_KEY_PASSWORD=${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-} tauri build --config src-tauri/tauri.bundle.conf.json",
-    "app:dev:stg": "OFFICELLM_API=${OFFICELLM_API_STAGING:?set OFFICELLM_API_STAGING} tauri dev",
+    "app:dev:stg": "OFFICELLM_API=${OFFICELLM_API_STAGING:?set OFFICELLM_API_STAGING} tauri dev --config src-tauri/tauri.dev.conf.json",
     "app:build:stg": "node scripts/fetch-tectonic.mjs --all && OFFICELLM_API=${OFFICELLM_API_STAGING:?set OFFICELLM_API_STAGING} TAURI_SIGNING_PRIVATE_KEY=${TAURI_SIGNING_PRIVATE_KEY:-$HOME/.tauri/officellm-updater.key} TAURI_SIGNING_PRIVATE_KEY_PASSWORD=${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-} tauri build --config src-tauri/tauri.bundle.conf.json",
     "app:build:prod": "node scripts/fetch-tectonic.mjs --all && OFFICELLM_API=${OFFICELLM_API_PRODUCTION:-https://api.officellm.vn} TAURI_SIGNING_PRIVATE_KEY=${TAURI_SIGNING_PRIVATE_KEY:-$HOME/.tauri/officellm-updater.key} TAURI_SIGNING_PRIVATE_KEY_PASSWORD=${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-} tauri build --config src-tauri/tauri.bundle.conf.json",
     "ui:publish": "node scripts/ui-bundle.mjs publish",
@@ -23,7 +23,8 @@
     "app:release:stg": "OFFICELLM_API=${OFFICELLM_API_STAGING:?set OFFICELLM_API_STAGING} node scripts/app-release.mjs",
     "app:release:prod": "OFFICELLM_API=${OFFICELLM_API_PRODUCTION:-https://api.officellm.vn} node scripts/app-release.mjs",
     "app:ship:stg": "node scripts/app-ship.mjs --env stg",
-    "app:ship:prod": "node scripts/app-ship.mjs --env prod"
+    "app:ship:prod": "node scripts/app-ship.mjs --env prod",
+    "downloads": "node scripts/downloads.mjs"
   },
   "dependencies": {
     "@amplitude/unified": "^1.3.2",
@@ -34,6 +35,7 @@
     "@codemirror/search": "^6.7.3",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.2",
+    "@fontsource-variable/newsreader": "^5.3.0",
     "@lezer/highlight": "^1.2.5",
     "@tauri-apps/api": "^2.5.0",
     "@tauri-apps/plugin-dialog": "^2.2.2",

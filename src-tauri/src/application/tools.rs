@@ -141,7 +141,9 @@ impl AppTools {
         let parent = str_arg(args, "parent")
             .map(PathBuf::from)
             .unwrap_or_else(|| self.projects_dir.clone());
-        if parent.join(safe_name(&name)).exists() {
+        if parent.join(safe_name(&name)).exists()
+            || parent.join(format!("{}.oflm", safe_name(&name))).exists()
+        {
             return Err(AppError::msg(format!(
                 "{} already exists; pick another name.",
                 parent.join(safe_name(&name)).display()

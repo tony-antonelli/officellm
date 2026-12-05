@@ -11,7 +11,7 @@ import { DOC_KINDS } from '../home/docKinds';
 import AddDialog, { type Pending } from './AddDialog';
 import PathsDialog from './PathsDialog';
 import { EditorBadge, useEditors } from '../collab/Editors';
-import { SHARED_DIR, TransferLine, relTo, touches, useIncoming, useTransfer, waitingFor } from '../sync/Transfer';
+import { inShared, TransferLine, relTo, touches, useIncoming, useTransfer, waitingFor } from '../sync/Transfer';
 
 export default function TruthView({ path, m, setM, pending, setPending }: { path: string; m: Manifest; setM: (m: Manifest) => void; pending: Pending | null; setPending: (p: Pending | null) => void }) {
   const tr = useT();
@@ -28,7 +28,7 @@ export default function TruthView({ path, m, setM, pending, setPending }: { path
   const anyRow = !!transfer && m.truth.some((t) => touches(transfer, path, t.id, t.path));
   const onRow = (t: Truth) => touches(transfer, path, t.id, t.path)
     || (!anyRow && transfer?.kind === 'upload' && copied.current === t.id);
-  const incoming = !!transfer && transfer.kind === 'download' && transfer.path.startsWith(`${SHARED_DIR}/`)
+  const incoming = !!transfer && transfer.kind === 'download' && inShared(transfer.path)
     && !m.truth.some((t) => { const rel = relTo(path, t.path); return !!rel && transfer.path.startsWith(`${rel}/`); });
   useEffect(() => { projectsApi.listRecent().then(setRecent).catch(() => {}); }, [m.truth.length, linking]);
   const known = (p: string) => recent.find((r) => r.path === p);

@@ -48,8 +48,6 @@ fn read_target(stream: &mut TcpStream) -> Option<String> {
     (parts.next()? == "GET").then(|| parts.next().map(str::to_string))?
 }
 
-const APP_LINK: &str = "officellm://signed-in";
-
 fn page(ok: bool, app_link: bool) -> String {
     let (title, body) = if ok {
         (
@@ -69,8 +67,9 @@ fn page(ok: bool, app_link: bool) -> String {
         )
     };
     let open = if app_link {
+        let link = format!("{}://signed-in", crate::SCHEME);
         format!(
-            "<p><a href=\"{APP_LINK}\" style=\"display:inline-block;margin-top:8px;padding:9px 18px;border-radius:8px;background:#1a62d6;color:#fff;text-decoration:none;font-weight:550\">{}</a></p><script>location.href=\"{APP_LINK}\"</script>",
+            "<p><a href=\"{link}\" style=\"display:inline-block;margin-top:8px;padding:9px 18px;border-radius:8px;background:#1a62d6;color:#fff;text-decoration:none;font-weight:550\">{}</a></p><script>location.href=\"{link}\"</script>",
             tr!("Mở OfficeLLM", "Open OfficeLLM")
         )
     } else {
@@ -161,8 +160,8 @@ mod tests {
 
     #[test]
     fn page_links_back_to_the_app_only_when_asked() {
-        assert!(page(true, true).contains(APP_LINK));
-        assert!(!page(true, false).contains(APP_LINK));
+        assert!(page(true, true).contains("officellm-dev://signed-in"));
+        assert!(!page(true, false).contains("officellm-dev://signed-in"));
     }
 
     #[test]

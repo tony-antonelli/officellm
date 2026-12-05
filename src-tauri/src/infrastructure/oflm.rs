@@ -31,13 +31,11 @@ const SKIP_NAMES: [&str; 5] = [
     ".DS_Store",
     "Thumbs.db",
 ];
-const SKIP_PREFIXES: [&str; 7] = [
+const SKIP_PREFIXES: [&str; 5] = [
     "build/",
     ".officellm/truth-text/",
-    ".officellm/history/",
     ".officellm/search.db",
     ".officellm/usage.jsonl",
-    ".officellm/sync.json",
     ".officellm/package.json",
 ];
 
@@ -507,7 +505,8 @@ mod tests {
         assert!(skipped("Đồ án.pdf"));
         assert!(skipped("tools/__pycache__/x.pyc"));
         assert!(!skipped("tri-thuc/bai-bao.pdf"));
-        assert!(skipped(".officellm/history/blobs/ab"));
+        assert!(!skipped(".officellm/history/blobs/ab"));
+        assert!(!skipped(".officellm/sync.json"));
         assert!(!skipped(".officellm/conversations/c.jsonl"));
     }
 
@@ -523,7 +522,7 @@ mod tests {
         assert_eq!(
             scan,
             Scan {
-                changed: 5,
+                changed: 6,
                 removed: 0
             }
         );
@@ -539,15 +538,18 @@ mod tests {
             Some(&b"png"[..])
         );
         let files = opened.files().unwrap();
-        assert_eq!(files.len(), 5);
+        assert_eq!(files.len(), 6);
         assert!(files
             .iter()
-            .all(|f| !f.0.starts_with(".officellm/history/")));
+            .any(|f| f.0 == ".officellm/history/blobs/ab"));
         let hashes: std::collections::HashSet<_> = files.iter().map(|f| &f.1).collect();
-        assert_eq!(hashes.len(), 4);
+        assert_eq!(hashes.len(), 5);
         let dst = base.join("dst");
-        assert_eq!(opened.materialize(&dst).unwrap(), 5);
-        assert!(!dst.join(".officellm/history").exists());
+        assert_eq!(opened.materialize(&dst).unwrap(), 6);
+        assert_eq!(
+            fs::read_to_string(dst.join(".officellm/history/blobs/ab")).unwrap(),
+            "v1"
+        );
         assert_eq!(
             fs::read_to_string(dst.join("chuong/c1.tex")).unwrap(),
             "Chương 1\n".repeat(300)

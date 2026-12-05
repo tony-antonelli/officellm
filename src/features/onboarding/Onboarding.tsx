@@ -1,7 +1,15 @@
+import '@fontsource-variable/newsreader/opsz.css';
+import '@fontsource-variable/newsreader/opsz-italic.css';
 import { useEffect, useState, type ReactNode } from 'react';
 import ConnectRuntime, { CONNECTABLE } from '../runtimes/ConnectRuntime';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import appMark from '../../assets/app-mark.svg';
+import reportVi from '../../assets/onboarding/report-vi.jpg';
+import reportEn from '../../assets/onboarding/report-en.jpg';
+import coverVi from '../../assets/onboarding/slide-cover-vi.jpg';
+import coverEn from '../../assets/onboarding/slide-cover-en.jpg';
+import chartVi from '../../assets/onboarding/slide-chart-vi.jpg';
+import chartEn from '../../assets/onboarding/slide-chart-en.jpg';
 import { finishOnboarding, useAccount } from '../../shared/account';
 import { LlmIcon } from '../../shared/ui/LlmIcon';
 import { useT, type Dict } from '../../shared/i18n';
@@ -11,7 +19,7 @@ import type { Llm } from '../../shared/types';
 import { setupApi } from '../../shared/api/client';
 import type { SetupItem } from '../../shared/types';
 import {
-  IArrowLeft, IArrowRight, ICheck, ICopy, IDoc, IDots, IDownload, IFiles, IGlobe, IInfo, IPen, IRefresh, ISkill, ISlides,
+  IArrowLeft, IArrowRight, ICheck, ICopy, IDoc, IDots, IDownload, IFiles, IGlobe, IInfo, IPen, IRefresh, ISlides,
   ISpark, ITerminal, ITruth,
 } from '../../shared/ui/Icons';
 import { AccountCard, SignInButtons } from '../account/AccountPanel';
@@ -49,6 +57,11 @@ function llmLine(l: Llm, t: Dict) {
   const v = l.version.match(/\d+\.\d+(\.\d+)?/)?.[0];
   return v ? `v${v}` : t.llm.installed;
 }
+
+const SHOWCASE: Record<Lang, { report: string; cover: string; chart: string }> = {
+  vi: { report: reportVi, cover: coverVi, chart: chartVi },
+  en: { report: reportEn, cover: coverEn, chart: chartEn },
+};
 
 const Wordmark = () => (
   <span className="ob-wordmark"><img src={appMark} alt="" width={20} height={20} />OfficeLLM</span>
@@ -105,11 +118,12 @@ function Welcome({ onStart }: { onStart: () => void }) {
       </section>
       <aside className="ob-welcome-side" aria-hidden="true">
         <div className="ob-dots" />
-        <div className="ob-stack">
-          <Glimpse icon={<ITruth size={15} />} tone="green" title={o.cardTruthTitle} sub={o.cardTruthSub} tilt="a" />
-          <Glimpse icon={<ISpark size={15} />} tone="ink" title={o.cardAgentTitle} sub={o.cardAgentSub} tilt="b" live />
-          <Glimpse icon={<ISkill size={15} />} tone="sun" title={o.cardSkillTitle} sub={o.cardSkillSub} tilt="c" />
-          <Glimpse icon={<IDoc size={15} />} tone="blue" title={o.cardPdfTitle} sub={o.cardPdfSub} tilt="d" done />
+        <div className="ob-show">
+          <img className="ob-sheet ob-sheet-cover" src={SHOWCASE[lang].cover} alt="" draggable={false} />
+          <img className="ob-sheet ob-sheet-page" src={SHOWCASE[lang].report} alt="" draggable={false} />
+          <img className="ob-sheet ob-sheet-chart" src={SHOWCASE[lang].chart} alt="" draggable={false} />
+          <Glimpse icon={<ISpark size={15} />} tone="ink" title={o.cardAgentTitle} sub={o.cardAgentSub} tilt="agent" live />
+          <Glimpse icon={<IDoc size={15} />} tone="blue" title={o.cardPdfTitle} sub={o.cardPdfSub} tilt="pdf" done />
         </div>
       </aside>
     </div>

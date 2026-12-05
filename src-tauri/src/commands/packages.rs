@@ -67,6 +67,35 @@ pub async fn package_source(hub: Hub<'_>, path: String) -> AppResult<Option<Stri
 }
 
 #[tauri::command]
+pub async fn package_adopt(
+    s: State<'_, super::AppState>,
+    hub: Hub<'_>,
+    path: String,
+) -> AppResult<String> {
+    let s = s.inner().clone();
+    let hub = hub.inner().clone();
+    super::off_ui(move || {
+        let dir = PathBuf::from(&path);
+        if hub.is_work(&dir) || !dir.join("officellm.json").is_file() {
+            return Ok(path);
+        }
+        let m = s.projects.manifest(&dir)?;
+        if m.kind() == crate::domain::project::ASSISTANT_KIND {
+            return Ok(path);
+        }
+        let parent = dir.parent().unwrap_or(Path::new(".")).to_path_buf();
+        let dest = crate::application::projects::document_path(&parent, &m.name);
+        let work = hub.pack(&dir, &dest, &m.name)?;
+        let _ = s.sessions.retarget(&dir, &work);
+        s.projects.remove_recent(&path);
+        let _ = s.projects.open(&work);
+        crate::infrastructure::app_ui::trash_path(&dir);
+        Ok(work.to_string_lossy().to_string())
+    })
+    .await
+}
+
+#[tauri::command]
 pub fn package_pending(hub: Hub<'_>) -> Vec<String> {
     hub.take_pending()
         .into_iter()

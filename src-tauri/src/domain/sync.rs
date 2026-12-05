@@ -8,7 +8,8 @@ use super::project::{EntryKind, Resource, Truth};
 pub const SHARE_LIMIT: u64 = 200 * 1024 * 1024;
 pub const RESOURCE_LIMIT: u64 = 100 * 1024 * 1024;
 pub const LOCAL_ONLY: [&str; 1] = ["AGENTS.md"];
-pub const SHARED_DIR: &str = "tri-thuc";
+pub const SHARED_DIR: &str = "sources";
+pub const LEGACY_SHARED_DIR: &str = "tri-thuc";
 
 pub const MARK_LOCAL: &str = "<<<<<<< bản trên máy này";
 pub const MARK_SPLIT: &str = "=======";
@@ -76,7 +77,9 @@ pub const INCOMING_MAX: usize = 200;
 pub fn incoming_group(path: &str) -> String {
     let mut parts = path.splitn(3, '/');
     match (parts.next(), parts.next(), parts.next()) {
-        (Some(SHARED_DIR), Some(name), Some(_)) => format!("{SHARED_DIR}/{name}"),
+        (Some(root), Some(name), Some(_)) if root == SHARED_DIR || root == LEGACY_SHARED_DIR => {
+            format!("{root}/{name}")
+        }
         _ => path.to_string(),
     }
 }

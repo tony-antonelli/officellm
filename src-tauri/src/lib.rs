@@ -194,12 +194,18 @@ pub(crate) fn focus_main(app: &tauri::AppHandle) {
 
 static EARLY_OPENS: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
 
+pub(crate) const SCHEME: &str = if cfg!(debug_assertions) {
+    "officellm-dev"
+} else {
+    "officellm"
+};
+
 pub(crate) static APP_LINKS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
 fn queue_links(app: &tauri::AppHandle, urls: Vec<String>) {
     let links: Vec<String> = urls
         .into_iter()
-        .filter(|u| u.starts_with("officellm://comment"))
+        .filter(|u| u.starts_with(&format!("{SCHEME}://comment")))
         .collect();
     if links.is_empty() {
         return;
@@ -288,6 +294,11 @@ pub fn run() {
                     let _ = tauri::Emitter::emit(&emitter, "package", e);
                 }),
             );
+            if let Some(state) = app.try_state::<commands::AppState>() {
+                state.projects.use_packer(Arc::new(
+                    infrastructure::packages::HubPacker(hub.clone()),
+                ));
+            }
             app.manage(hub);
             let early = EARLY_OPENS
                 .lock()
@@ -431,6 +442,7 @@ pub fn run() {
             commands::updates::app_update_install,
             commands::packages::package_open,
             commands::packages::package_export,
+            commands::packages::package_adopt,
             commands::packages::package_preview,
             commands::packages::package_source,
             commands::packages::package_pending,

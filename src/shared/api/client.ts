@@ -165,4 +165,5 @@ export const packagesApi = {
   preview: (path: string, thumbnail: string) => invoke<void>('package_preview', { path, thumbnail }),
   source: (path: string) => invoke<string | null>('package_source', { path }),
   pending: () => invoke<string[]>('package_pending'),
+  adopt: (path: string) => invoke<string>('package_adopt', { path }),
 };

@@ -14,7 +14,7 @@ import ShareMenu from '../sync/SyncButton';
 import { usePackage } from '../packages/usePackage';
 import type { Comment, Conversation, FileRef, Llm, Resource, TurnOptions } from '../../shared/types';
 import { AppFrame, type RailBadge } from '../../shared/ui/Frame';
-import { IChat, IChevron, ICode, IExpand, IFloat, IHistory, IImage, IPlus, ISidebar, IPlug, ISkill, ITruth, IUsers } from '../../shared/ui/Icons';
+import { IChat, IChevron, ICode, IExpand, IFloat, IHistory, IImage, IPlus, ISidebar, IPlug, ISkill, ITruth } from '../../shared/ui/Icons';
 import { useOpenSettings } from '../../shared/ui/SettingsContext';
 import { useTabActive, useTabActiveRef } from '../../shared/ui/TabContext';
 import SkillsManager from '../skills/SkillsManager';
@@ -375,6 +375,7 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
           path={path} m={m} llms={llms} chatBadge={chatBadge}
           onHome={onHome} panelOpen={panel.open} current={view.kind} onMode={switchMode}
           onLibrary={(kind) => setView({ kind })}
+          collab={shared ? { open: collab, onToggle: () => setCollab((open) => { if (!open) setCommentNonce((n) => n + 1); return !open; }) } : undefined}
         />
       )}
     >
@@ -449,9 +450,6 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
       {dropHint && <div className="drop-hint">{dropHint}</div>}
       <UnsharedNotice m={m} onOpen={() => setView({ kind: 'truth' })} />
       {tabOn && slot && createPortal(<>
-        {shared && (
-          <button className={`icon-btn collab-toggle ${collab ? 'on' : ''}`} title={t.sync.comments} aria-pressed={collab} aria-label={t.sync.comments} onClick={() => { setCollab((open) => { if (!open) setCommentNonce((n) => n + 1); return !open; }); }}><IUsers /></button>
-        )}
         <ShareMenu path={path} name={m.name} status={sync} setStatus={setSync} people={people} onOpenFile={(f) => openSource(f)} onFork={onOpenProject && fork} />
       </>, slot)}
     </AppFrame>

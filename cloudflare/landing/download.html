@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tải OfficeLLM · Hướng dẫn cài đặt</title>
+<meta name="description" content="Tải OfficeLLM cho macOS và Windows, kèm hướng dẫn mở ứng dụng lần đầu.">
+<meta name="robots" content="noindex, follow">
+<link rel="canonical" href="https://officellm.vn/download">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" href="/assets/icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400;14..32,500;14..32,600&family=JetBrains+Mono:wght@400;500&display=swap&subset=vietnamese">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body class="dlp-body">
+<header class="nav">
+  <div class="nav-in">
+    <a class="brand" href="/" data-home><img src="/assets/icon.png" alt="" width="26" height="26"><span>OfficeLLM</span></a>
+    <div class="nav-end">
+      <div class="lang-sw" role="group" aria-label="Ngôn ngữ"><a href="?lang=vi" data-lang="vi" hreflang="vi" lang="vi">VI</a><a href="?lang=en" data-lang="en" hreflang="en" lang="en">EN</a></div>
+    </div>
+  </div>
+</header>
+
+<main class="dlp">
+  <section class="dlp-head">
+    <h1>
+      <span data-vi>Đang tải OfficeLLM <b data-ver>v0.1.3</b> cho <span data-os-name>macOS</span></span>
+      <span data-en>Downloading OfficeLLM <b data-ver>v0.1.3</b> for <span data-os-name>macOS</span></span>
+    </h1>
+    <p class="dlp-sub">
+      <span data-vi>Nếu chưa thấy file tải về, <a data-direct href="https://download.officellm.vn/OfficeLLM_0.1.3_aarch64.dmg">bấm vào đây</a>. Làm theo các bước dưới để mở ứng dụng lần đầu.</span>
+      <span data-en>If the download has not started, <a data-direct href="https://download.officellm.vn/OfficeLLM_0.1.3_aarch64.dmg">click here</a>. Then follow the steps below to open the app for the first time.</span>
+    </p>
+    <div class="dlp-tabs" role="tablist">
+      <button type="button" role="tab" data-tab="mac" aria-selected="true">macOS</button>
+      <button type="button" role="tab" data-tab="win" aria-selected="false">Windows</button>
+    </div>
+  </section>
+
+  <section class="dlp-panel" data-panel="mac">
+    <ol class="dlp-steps">
+      <li>
+        <h3><span data-vi>Kéo OfficeLLM vào Applications</span><span data-en>Drag OfficeLLM into Applications</span></h3>
+        <p><span data-vi>Mở file <code>.dmg</code> vừa tải, kéo biểu tượng <b>OfficeLLM</b> vào thư mục <b>Applications</b>.</span><span data-en>Open the <code>.dmg</code> you just downloaded and drag <b>OfficeLLM</b> into the <b>Applications</b> folder.</span></p>
+      </li>
+      <li>
+        <h3><span data-vi>Mở app lần đầu, bấm Xong</span><span data-en>Open the app once, click Done</span></h3>
+        <p><span data-vi>Mở OfficeLLM trong Applications. macOS sẽ báo không xác minh được nhà phát triển: bấm <b>Xong</b> (Done), đừng chọn chuyển vào Thùng rác.</span><span data-en>Open OfficeLLM from Applications. macOS says it cannot verify the developer: click <b>Done</b>, not Move to Trash.</span></p>
+      </li>
+      <li>
+        <h3><span data-vi>Cho phép trong Cài đặt</span><span data-en>Allow it in System Settings</span></h3>
+        <p><span data-vi>Mở <b>Cài đặt hệ thống → Quyền riêng tư &amp; Bảo mật</b> (System Settings → Privacy &amp; Security), kéo xuống mục <b>Bảo mật</b>, bấm <b>Vẫn mở</b> (Open Anyway) cạnh dòng “OfficeLLM đã bị chặn”, rồi nhập mật khẩu máy.</span><span data-en>Open <b>System Settings → Privacy &amp; Security</b>, scroll to <b>Security</b>, click <b>Open Anyway</b> next to “OfficeLLM was blocked”, then enter your password.</span></p>
+        <div class="dlp-shot" aria-hidden="true">
+          <div class="dlp-shot-row"><span class="dlp-shot-ico"></span><span><span data-vi>“OfficeLLM” đã bị chặn để bảo vệ máy Mac của bạn.</span><span data-en>“OfficeLLM” was blocked to protect your Mac.</span></span><span class="dlp-shot-btn"><span data-vi>Vẫn mở</span><span data-en>Open Anyway</span></span></div>
+        </div>
+      </li>
+      <li>
+        <h3><span data-vi>Mở lại OfficeLLM</span><span data-en>Open OfficeLLM again</span></h3>
+        <p><span data-vi>Mở lại app và bấm <b>Mở</b> (Open Anyway) trong hộp thoại. Từ lần sau app mở bình thường.</span><span data-en>Open the app again and click <b>Open Anyway</b> in the dialog. From then on it opens normally.</span></p>
+      </li>
+    </ol>
+    <p class="dlp-note"><span data-vi>Nếu macOS báo “OfficeLLM bị hỏng và không thể mở”, mở Terminal và chạy:</span><span data-en>If macOS says “OfficeLLM is damaged and can’t be opened”, open Terminal and run:</span></p>
+    <button class="cmd" type="button" data-copy="xattr -dr com.apple.quarantine /Applications/OfficeLLM.app"><span class="cmd-p">$</span><code>xattr -dr com.apple.quarantine /Applications/OfficeLLM.app</code><span class="cmd-c" data-copy-label></span></button>
+  </section>
+
+  <section class="dlp-panel" data-panel="win" hidden>
+    <ol class="dlp-steps">
+      <li>
+        <h3><span data-vi>Giữ lại file trong trình duyệt</span><span data-en>Keep the file in your browser</span></h3>
+        <p><span data-vi>Nếu trình duyệt cảnh báo: trên Chrome bấm <b>Giữ lại</b> (Keep); trên Edge bấm <b>…</b> → <b>Giữ lại</b> → <b>Hiện thêm</b> → <b>Vẫn giữ lại</b>.</span><span data-en>If your browser warns you: in Chrome click <b>Keep</b>; in Edge click <b>…</b> → <b>Keep</b> → <b>Show more</b> → <b>Keep anyway</b>.</span></p>
+      </li>
+      <li>
+        <h3><span data-vi>Chạy bộ cài, bấm Vẫn chạy</span><span data-en>Run the installer, click Run anyway</span></h3>
+        <p><span data-vi>Mở file <code>-setup.exe</code>. Khi Windows hiện “Windows đã bảo vệ PC của bạn”, bấm <b>Thông tin thêm</b> (More info) rồi <b>Vẫn chạy</b> (Run anyway).</span><span data-en>Open the <code>-setup.exe</code> file. When Windows shows “Windows protected your PC”, click <b>More info</b>, then <b>Run anyway</b>.</span></p>
+        <div class="dlp-shot dlp-shot-win" aria-hidden="true">
+          <div class="dlp-shot-title"><span data-vi>Windows đã bảo vệ PC của bạn</span><span data-en>Windows protected your PC</span></div>
+          <div class="dlp-shot-link"><span data-vi>Thông tin thêm</span><span data-en>More info</span></div>
+          <div class="dlp-shot-foot"><span class="dlp-shot-btn"><span data-vi>Vẫn chạy</span><span data-en>Run anyway</span></span></div>
+        </div>
+      </li>
+      <li>
+        <h3><span data-vi>Hoàn tất cài đặt</span><span data-en>Finish the setup</span></h3>
+        <p><span data-vi>Làm theo trình cài đặt. OfficeLLM sẽ có trong menu Start.</span><span data-en>Follow the installer. OfficeLLM then appears in the Start menu.</span></p>
+      </li>
+    </ol>
+  </section>
+
+  <section class="dlp-fast">
+    <h2><span data-vi>Cài nhanh bằng Terminal, không bị chặn</span><span data-en>Install from the terminal, no warnings</span></h2>
+    <p data-fast-hint="mac"><span data-vi>Mở <b>Terminal</b> và dán lệnh này. Lệnh tải bản mới nhất, kiểm tra mã SHA-256 rồi cài vào Applications.</span><span data-en>Open <b>Terminal</b> and paste this. It downloads the latest version, checks its SHA-256 and installs it into Applications.</span></p>
+    <p data-fast-hint="win" hidden><span data-vi>Mở <b>PowerShell</b> và dán lệnh này. Lệnh tải bản mới nhất, kiểm tra mã SHA-256 rồi chạy bộ cài.</span><span data-en>Open <b>PowerShell</b> and paste this. It downloads the latest version, checks its SHA-256 and runs the installer.</span></p>
+    <button class="cmd" type="button" data-copy="curl -fsSL https://officellm.vn/install.sh | sh" data-cmd-os="mac"><span class="cmd-p">$</span><code>curl -fsSL https://officellm.vn/install.sh | sh</code><span class="cmd-c" data-copy-label></span></button>
+    <button class="cmd" type="button" data-copy="irm https://officellm.vn/install.ps1 | iex" data-cmd-os="win" hidden><span class="cmd-p">&gt;</span><code>irm https://officellm.vn/install.ps1 | iex</code><span class="cmd-c" data-copy-label></span></button>
+  </section>
+
+  <section class="dlp-why">
+    <h2><span data-vi>Vì sao có cảnh báo?</span><span data-en>Why the warning?</span></h2>
+    <p><span data-vi>Bản hiện tại chưa được Apple và Microsoft ký xác nhận, nên macOS và Windows cảnh báo như với mọi ứng dụng chưa ký. File chỉ được phát hành tại <code>download.officellm.vn</code>.</span><span data-en>This build is not yet signed by Apple or Microsoft, so macOS and Windows warn about it as they do for any unsigned app. Files are published only at <code>download.officellm.vn</code>.</span></p>
+    <p class="dlp-sum"><span data-vi>SHA-256 của file:</span><span data-en>File SHA-256:</span> <code data-sha>—</code></p>
+    <p class="dlp-other"><span data-vi>Tải trực tiếp:</span><span data-en>Direct downloads:</span> <a data-file="macos-aarch64" href="https://download.officellm.vn/OfficeLLM_0.1.3_aarch64.dmg">macOS (Apple Silicon)</a> · <a data-file="windows-x86_64" href="https://download.officellm.vn/OfficeLLM_0.1.3_x64-setup.exe">Windows (x64)</a></p>
+  </section>
+</main>
+
+<script src="/download.js" defer></script>
+</body>
+</html>

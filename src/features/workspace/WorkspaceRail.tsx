@@ -5,7 +5,7 @@ import { useT } from '../../shared/i18n';
 import HelpMenu from '../../shared/ui/HelpMenu';
 import { RailGroup, RailPopover, RailSpace, SettingsButton, type RailBadge } from '../../shared/ui/Frame';
 import { IHome, IReveal } from '../../shared/ui/Icons';
-import { RBook, RChat, REdit, RImage, RPuzzle, RSparkles } from '../../shared/ui/RailIcons';
+import { RBook, RChat, REdit, RImage, RPuzzle, RSparkles, RUsers } from '../../shared/ui/RailIcons';
 import LlmStatus from '../../shared/ui/LlmStatus';
 import type { Mode } from './ProjectPanel';
 
@@ -21,6 +21,7 @@ export default function WorkspaceRail(props: {
   onHome: () => void;
   onMode: (mode: Mode) => void;
   onLibrary: (kind: Library) => void;
+  collab?: { open: boolean; onToggle: () => void };
 }) {
   const { m, current } = props;
   const t = useT();
@@ -58,6 +59,12 @@ export default function WorkspaceRail(props: {
           label={t.rail.source} tip={t.rail.modeTip(t.rail.source, props.panelOpen && current === 'source')}
           icon={<REdit />} active={current === 'source'} onClick={() => props.onMode('source')}
         />
+        {props.collab && (
+          <RailSpace
+            label={t.rail.collab} tip={t.collab.title}
+            icon={<RUsers />} active={props.collab.open} onClick={props.collab.onToggle}
+          />
+        )}
         <span className="rail-sep" aria-hidden="true" />
         {library.map(([kind, label, tip, icon, n]) => (
           <RailSpace

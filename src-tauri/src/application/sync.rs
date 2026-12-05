@@ -15,7 +15,7 @@ use crate::domain::sync::{
     CloudProject, CloudVersion, CloudVersionInfo, Comment, EventPage, EventQuery, ExternalItem,
     ExternalSource, FetchProgress, FetchStage, Invite, InviteInfo, Members, Overlap, Page,
     PathPlan, Peer, Presence, Role, SharePreview, SyncMeta, SyncPhase, SyncState, SyncStatus,
-    Transfer, TransferKind, LOCAL_ONLY, RESOURCE_LIMIT, SHARED_DIR, SHARE_LIMIT, SYNC_FORMAT,
+    Transfer, TransferKind, LEGACY_SHARED_DIR, LOCAL_ONLY, RESOURCE_LIMIT, SHARED_DIR, SHARE_LIMIT, SYNC_FORMAT,
 };
 use crate::error::{AppError, AppResult};
 use crate::ports::{
@@ -125,6 +125,15 @@ fn copy_tree(from: &Path, to: &Path, skip: &[PathBuf]) -> std::io::Result<()> {
 
 pub type TokenFn = Arc<dyn Fn() -> Option<String> + Send + Sync>;
 pub type BusyFn = Arc<dyn Fn(&Path) -> bool + Send + Sync>;
+
+pub fn shared_dir(dir: &Path) -> PathBuf {
+    let legacy = dir.join(LEGACY_SHARED_DIR);
+    if legacy.is_dir() && !dir.join(SHARED_DIR).exists() {
+        legacy
+    } else {
+        dir.join(SHARED_DIR)
+    }
+}
 
 pub struct SyncService {
     store: Arc<dyn ProjectStore>,
@@ -497,7 +506,7 @@ impl SyncService {
     }
 
     fn copies(dir: &Path, m: &Manifest) -> Vec<(String, ExternalSource, String, PathBuf)> {
-        let base = dir.join(SHARED_DIR);
+        let base = shared_dir(dir);
         let truth = m.truth.iter().filter(|t| !t.origin.is_empty()).map(|t| {
             (
                 t.id.clone(),
@@ -590,11 +599,11 @@ impl SyncService {
     }
 
     fn copy_in(&self, dir: &Path, src: &Path, id: &str) -> AppResult<PathBuf> {
-        let base = dir.join(SHARED_DIR);
+        let base = shared_dir(dir);
         let name = src
             .file_name()
             .map(|n| n.to_string_lossy().to_string())
-            .unwrap_or_else(|| "tai-nguyen".into());
+            .unwrap_or_else(|| "resource".into());
         let (stem, ext) = match name.rsplit_once('.') {
             Some((s, e)) if src.is_file() && !s.is_empty() => (s.to_string(), format!(".{e}")),
             _ => (name.clone(), String::new()),
@@ -1961,5 +1970,24 @@ impl SyncService {
 
     pub fn notify_prefs(&self, email: Option<bool>) -> AppResult<serde_json::Value> {
         Ok(self.cloud.notify_prefs(&self.token()?, email)?)
+    }
+}
+
+#[cfg(test)]
+mod shared_dir_tests {
+    use super::*;
+
+    #[test]
+    fn old_projects_keep_their_vietnamese_folder() {
+        let dir = std::env::temp_dir().join(format!("shared-{}", crate::shared::new_id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(shared_dir(&dir), dir.join("sources"));
+        std::fs::create_dir_all(dir.join("tri-thuc")).unwrap();
+        assert_eq!(shared_dir(&dir), dir.join("tri-thuc"));
+        std::fs::create_dir_all(dir.join("sources")).unwrap();
+        assert_eq!(shared_dir(&dir), dir.join("sources"));
+        assert_eq!(crate::domain::sync::incoming_group("tri-thuc/Kho/a.pdf"), "tri-thuc/Kho");
+        assert_eq!(crate::domain::sync::incoming_group("sources/Kho/a.pdf"), "sources/Kho");
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

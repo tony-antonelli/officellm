@@ -58,6 +58,10 @@ pub fn move_to_trash(path: &Path, trash: &Path) -> AppResult<PathBuf> {
     Ok(dest)
 }
 
+pub(crate) fn trash_path(path: &Path) -> bool {
+    trash_dir().is_some_and(|t| move_to_trash(path, &t).is_ok())
+}
+
 impl AppUi for TauriUi {
     fn confirm(&self, message: &str) -> bool {
         self.app

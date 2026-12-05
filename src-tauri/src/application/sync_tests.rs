@@ -667,8 +667,8 @@ fn share_copies_picked_external_truth_and_keeps_paths_portable() {
         a.share(&da, &["t-code".into()]).unwrap().phase,
         SyncPhase::Idle
     );
-    assert_eq!(read(&da, "tri-thuc/ma-nguon/src/app.rs"), "fn main() {}");
-    assert!(!da.join("tri-thuc/ma-nguon/du-lieu.bin").exists());
+    assert_eq!(read(&da, "sources/ma-nguon/src/app.rs"), "fn main() {}");
+    assert!(!da.join("sources/ma-nguon/du-lieu.bin").exists());
     let m = store.load(&da).unwrap();
     assert!(m
         .truth
@@ -683,12 +683,12 @@ fn share_copies_picked_external_truth_and_keeps_paths_portable() {
     assert!(!shared.inactive);
     assert_eq!(
         Path::new(&shared.path),
-        db.join("tri-thuc/ma-nguon").as_path()
+        db.join("sources/ma-nguon").as_path()
     );
     let left = mb.truth.iter().find(|t| t.id == "t-note").unwrap();
     assert!(left.inactive && left.path.is_empty());
     assert_eq!(left.label, "ghi-chu.md");
-    assert_eq!(read(&db, "tri-thuc/ma-nguon/src/app.rs"), "fn main() {}");
+    assert_eq!(read(&db, "sources/ma-nguon/src/app.rs"), "fn main() {}");
 
     let mine = outside.join("ghi-chu-binh.md");
     std::fs::write(&mine, "cua binh").unwrap();
@@ -772,11 +772,11 @@ fn shared_knowledge_can_change_after_sharing() {
     let m = store.load(&da).unwrap();
     let c = m.truth.iter().find(|t| t.id == "t-code").unwrap();
     assert!(c.path == code.to_string_lossy() && c.origin.is_empty());
-    assert!(!da.join("tri-thuc/ma-nguon").exists());
+    assert!(!da.join("sources/ma-nguon").exists());
     assert!(code.join("app.rs").is_file());
     let n = m.truth.iter().find(|t| t.id == "t-note").unwrap();
     assert_eq!(n.origin, note.to_string_lossy());
-    assert_eq!(read(&da, "tri-thuc/ghi-chu.md"), "rieng");
+    assert_eq!(read(&da, "sources/ghi-chu.md"), "rieng");
 
     b.sync(&db);
     let mb = store.load(&db).unwrap();
@@ -784,7 +784,7 @@ fn shared_knowledge_can_change_after_sharing() {
     assert!(bc.inactive && bc.label == "ma-nguon");
     let bn = mb.truth.iter().find(|t| t.id == "t-note").unwrap();
     assert!(!bn.inactive && bn.origin.is_empty());
-    assert_eq!(read(&db, "tri-thuc/ghi-chu.md"), "rieng");
+    assert_eq!(read(&db, "sources/ghi-chu.md"), "rieng");
 
     a.sync(&da);
     let m = store.load(&da).unwrap();
@@ -1280,7 +1280,7 @@ fn adding_knowledge_to_a_shared_project_reports_what_moves() {
         .map(|t| t.path.as_str())
         .collect();
     assert!(
-        uploads.iter().any(|p| p.starts_with("tri-thuc/Tai lieu/")),
+        uploads.iter().any(|p| p.starts_with("sources/Tai lieu/")),
         "{uploads:?}"
     );
     assert_eq!(sent.last().unwrap().kind, TransferKind::Idle);
@@ -1297,12 +1297,12 @@ fn adding_knowledge_to_a_shared_project_reports_what_moves() {
     assert!(
         downloads
             .iter()
-            .filter(|(p, _, _)| p.starts_with("tri-thuc/Tai lieu/"))
+            .filter(|(p, _, _)| p.starts_with("sources/Tai lieu/"))
             .count()
             >= 3
     );
     assert_eq!(got.last().unwrap().kind, TransferKind::Idle);
-    assert_eq!(read(&db, "tri-thuc/Tai lieu/b.md"), "hai");
+    assert_eq!(read(&db, "sources/Tai lieu/b.md"), "hai");
 }
 
 fn folder_of(n: usize) -> PathBuf {
@@ -1328,9 +1328,9 @@ fn heavy_knowledge_is_announced_before_its_files_arrive() {
         s.versions[s.head.as_ref().unwrap()].clone()
     };
     assert_eq!(announced.meta.incoming.len(), 1);
-    assert_eq!(announced.meta.incoming[0].path, "tri-thuc/Kho");
+    assert_eq!(announced.meta.incoming[0].path, "sources/Kho");
     assert_eq!(announced.meta.incoming[0].files, 14);
-    assert!(announced.files.keys().all(|p| !p.starts_with("tri-thuc/")));
+    assert!(announced.files.keys().all(|p| !p.starts_with("sources/")));
     assert!(announced.meta.truth.iter().any(|t| t.id == "t-kho"));
 
     let waiting = b.sync(&db);
@@ -1338,7 +1338,7 @@ fn heavy_knowledge_is_announced_before_its_files_arrive() {
     assert_eq!(waiting.incoming[0].files, 14);
     let mb = FsProjectStore::default().load(&db).unwrap();
     assert!(mb.truth.iter().any(|t| t.id == "t-kho"));
-    assert!(!db.join("tri-thuc/Kho/0.md").exists());
+    assert!(!db.join("sources/Kho/0.md").exists());
 
     cloud.uploads_down.store(false, Ordering::SeqCst);
     cloud.slow.store(true, Ordering::SeqCst);
@@ -1346,7 +1346,7 @@ fn heavy_knowledge_is_announced_before_its_files_arrive() {
     assert!(cloud.peak.load(Ordering::SeqCst) > 1);
     let done = b.sync(&db);
     assert!(done.incoming.is_empty());
-    assert_eq!(read(&db, "tri-thuc/Kho/13.md"), "tep 13");
+    assert_eq!(read(&db, "sources/Kho/13.md"), "tep 13");
     let s = cloud.s.lock().unwrap();
     assert!(s.versions[s.head.as_ref().unwrap()]
         .meta
@@ -1374,13 +1374,13 @@ fn knowledge_an_editor_adds_is_shared_automatically() {
     let folder = folder_of(3);
     attach(&db, "t-binh", &folder);
     assert_eq!(b.sync(&db).phase, SyncPhase::Idle);
-    assert_eq!(read(&db, "tri-thuc/Kho/2.md"), "tep 2");
+    assert_eq!(read(&db, "sources/Kho/2.md"), "tep 2");
     let mb = FsProjectStore::default().load(&db).unwrap();
     let t = mb.truth.iter().find(|t| t.id == "t-binh").unwrap();
-    assert_eq!(Path::new(&t.path), db.join("tri-thuc/Kho").as_path());
+    assert_eq!(Path::new(&t.path), db.join("sources/Kho").as_path());
     assert_eq!(t.origin, folder.to_string_lossy());
     a.sync(&da);
-    assert_eq!(read(&da, "tri-thuc/Kho/0.md"), "tep 0");
+    assert_eq!(read(&da, "sources/Kho/0.md"), "tep 0");
     let ma = FsProjectStore::default().load(&da).unwrap();
     assert!(ma.truth.iter().any(|t| t.id == "t-binh" && !t.inactive));
 }
@@ -1391,12 +1391,12 @@ fn knowledge_left_out_on_purpose_stays_out() {
     attach(&da, "t-kho", &folder_of(2));
     a.update_shared(&da, &[]).unwrap();
     a.sync(&da);
-    assert!(!da.join("tri-thuc").exists());
+    assert!(!da.join("sources").exists());
     let s = cloud.s.lock().unwrap();
     assert!(s.versions[s.head.as_ref().unwrap()]
         .files
         .keys()
-        .all(|p| !p.starts_with("tri-thuc/")));
+        .all(|p| !p.starts_with("sources/")));
 }
 
 #[test]
@@ -1433,7 +1433,7 @@ fn an_editor_cut_to_viewer_sees_edits_blocked_and_can_fork() {
     let mine = b.fork(&db).unwrap();
     assert_ne!(mine, db);
     assert_eq!(read(&mine, "main.tex"), "ban cua binh\n");
-    assert_eq!(read(&mine, "tri-thuc/ghi-chu.md"), "ngoai");
+    assert_eq!(read(&mine, "sources/ghi-chu.md"), "ngoai");
     assert!(!mine.join(".officellm/sync.json").exists());
     assert!(!mine.join(".officellm/history").exists());
     let store = FsProjectStore::default();
@@ -1443,7 +1443,7 @@ fn an_editor_cut_to_viewer_sees_edits_blocked_and_can_fork() {
     let t = new.truth.iter().find(|t| t.id == "t-own").unwrap();
     assert_eq!(
         Path::new(&t.path),
-        mine.join("tri-thuc/ghi-chu.md").as_path()
+        mine.join("sources/ghi-chu.md").as_path()
     );
     assert_eq!(b.status(&mine).phase, SyncPhase::Off);
     assert_eq!(read(&db, "main.tex"), "ban cua binh\n");
@@ -1539,7 +1539,7 @@ fn everything_is_there(cloud: &FakeCloud) {
         ".claude/plugins/uml/plugin.json",
         ".claude/plugins/uml/scripts/run.mjs",
         "hinh/so-do.png",
-        "tri-thuc/Kho/2.md",
+        "sources/Kho/2.md",
     ] {
         assert!(
             v.files.contains_key(p),
@@ -1568,7 +1568,7 @@ fn a_new_member_never_uploads_an_empty_project_over_the_team() {
         read(&db, ".claude/plugins/uml/scripts/run.mjs"),
         "console.log(1)"
     );
-    assert_eq!(read(&db, "tri-thuc/Kho/1.md"), "tep 1");
+    assert_eq!(read(&db, "sources/Kho/1.md"), "tep 1");
 
     assert_eq!(a.sync(&da).phase, SyncPhase::Idle);
     everything_is_there(&cloud);
@@ -1637,7 +1637,7 @@ fn removed_knowledge_leaves_the_cloud_and_every_member() {
     let (cloud, a, da) = rich_project();
     let b = device(&cloud, "binh");
     let db = b.accept("inv_x", &temp(), "k").unwrap();
-    assert_eq!(read(&db, "tri-thuc/Kho/1.md"), "tep 1");
+    assert_eq!(read(&db, "sources/Kho/1.md"), "tep 1");
 
     let store = FsProjectStore::default();
     let mut m = store.load(&da).unwrap();
@@ -1648,14 +1648,14 @@ fn removed_knowledge_leaves_the_cloud_and_every_member() {
     assert_eq!(a.sync(&da).phase, SyncPhase::Idle);
     let head = head_of(&cloud);
     assert!(
-        head.files.keys().all(|p| !p.starts_with("tri-thuc/Kho/")),
+        head.files.keys().all(|p| !p.starts_with("sources/Kho/")),
         "{:?}",
         head.files.keys()
     );
     assert!(head.meta.truth.iter().all(|t| t.id != "t-x"));
 
     assert_eq!(b.sync(&db).phase, SyncPhase::Idle);
-    assert!(!db.join("tri-thuc/Kho").exists());
+    assert!(!db.join("sources/Kho").exists());
     let mb = store.load(&db).unwrap();
     assert!(mb.truth.iter().all(|t| t.id != "t-x"));
     assert_eq!(read(&db, "main.tex"), DOC);

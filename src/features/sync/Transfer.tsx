@@ -7,7 +7,8 @@ import type { Incoming, Transfer } from '../../shared/types';
 
 const slash = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '');
 
-export const SHARED_DIR = 'tri-thuc';
+export const SHARED_DIRS = ['sources', 'tri-thuc'];
+export const inShared = (p: string) => SHARED_DIRS.some((d) => p.startsWith(`${d}/`));
 
 export function relTo(root: string, p: string) {
   const r = slash(root);

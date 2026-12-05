@@ -89,6 +89,10 @@ pub trait HistoryStore: Send + Sync {
     fn remove_file(&self, dir: &Path, rel: &str) -> AppResult<()>;
 }
 
+pub trait DocumentPacker: Send + Sync {
+    fn pack(&self, dir: &Path, dest: &Path, name: &str) -> AppResult<PathBuf>;
+}
+
 pub trait RecentStore: Send + Sync {
     fn list(&self) -> Vec<Recent>;
     fn touch(&self, entry: Recent);

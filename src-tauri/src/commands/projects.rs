@@ -242,9 +242,9 @@ pub async fn import_word(path: String, docx: String) -> AppResult<WordImport> {
     super::off_ui(move || {
         let dir = PathBuf::from(&path);
         let src = PathBuf::from(&docx);
-        let mut info = docx_latex::convert(&src, &dir, "hinh/word", "chapter")?;
+        let mut info = docx_latex::convert(&src, &dir, "figures/word", "chapter")?;
         let name = src.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let file = "tu-word/noi-dung.tex".to_string();
+        let file = "imported/word.tex".to_string();
         let out = dir.join(&file);
         if let Some(parent) = out.parent() {
             std::fs::create_dir_all(parent)?;

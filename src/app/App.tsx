@@ -36,6 +36,18 @@ const Workspace = lazy(() => import('../features/workspace/Workspace'));
 
 const PageLoading = () => <div className="page-loading" aria-busy="true"><span className="spinner" /></div>;
 
+function Adopt({ path, onMoved, children }: { path: string; onMoved: (next: string) => void; children: React.ReactNode }) {
+  const [ready, setReady] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    packagesApi.adopt(path)
+      .then((next) => { if (!alive) return; if (next !== path) onMoved(next); else setReady(path); })
+      .catch(() => { if (alive) setReady(path); });
+    return () => { alive = false; };
+  }, [path]);
+  return ready === path ? <>{children}</> : <PageLoading />;
+}
+
 const baseName = (p: string) => p.replace(/\/+$/, '').split('/').pop() || p;
 
 function Ready() {
@@ -260,10 +272,12 @@ export default function App() {
                 ? (
                   <Suspense fallback={<PageLoading />}>
                     {on && <Ready />}
-                    <Workspace
-                      key={t.project} path={t.project} llms={llms} onHome={tabs.goHome} onMeta={(m) => reportMeta(t.id, m)}
-                      onView={(v) => reportView(t.id, v)} restore={back} onOpenProject={(p) => tabs.openProject(t.id, p)}
-                    />
+                    <Adopt path={t.project} onMoved={(p) => tabs.openProject(t.id, p)}>
+                      <Workspace
+                        key={t.project} path={t.project} llms={llms} onHome={tabs.goHome} onMeta={(m) => reportMeta(t.id, m)}
+                        onView={(v) => reportView(t.id, v)} restore={back} onOpenProject={(p) => tabs.openProject(t.id, p)}
+                      />
+                    </Adopt>
                   </Suspense>
                 )
                 : <>{on && <Ready />}<Home llms={llms} onOpen={(p) => tabs.openProject(t.id, p)} intent={on ? intent : null} onIntentDone={clearIntent} /></>}

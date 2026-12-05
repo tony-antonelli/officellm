@@ -206,6 +206,15 @@ impl SessionService {
         self.store.list(&project_key(dir))
     }
 
+    pub fn retarget(&self, from: &Path, to: &Path) -> AppResult<usize> {
+        let moved = self.store.list(&project_key(from))?;
+        for mut s in moved.iter().cloned() {
+            s.project = project_key(to);
+            self.store.save(&s)?;
+        }
+        Ok(moved.len())
+    }
+
     pub fn forget(&self, dir: &Path, conv: &str) -> AppResult<()> {
         match self.store.find(&project_key(dir), conv)? {
             Some(s) => self.store.delete(&s.id),

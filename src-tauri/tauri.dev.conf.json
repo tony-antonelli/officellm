@@ -1,0 +1,32 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "OfficeLLM (Dev)",
+  "identifier": "app.officellm.desktop.dev",
+  "app": {
+    "windows": [
+      {
+        "title": "OfficeLLM (Dev)",
+        "devtools": false,
+        "width": 1440,
+        "height": 900,
+        "minWidth": 980,
+        "minHeight": 640,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": {
+          "x": 16,
+          "y": 20
+        }
+      }
+    ]
+  },
+  "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": [
+          "officellm-dev"
+        ]
+      }
+    }
+  }
+}
