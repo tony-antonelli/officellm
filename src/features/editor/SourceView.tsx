@@ -13,6 +13,7 @@ import { useFaces } from '../../shared/people';
 import type { BlameRange, BuildState, Manifest, SourceFile } from '../../shared/types';
 import { ICheck, ICode, IInfo, IRefresh } from '../../shared/ui/Icons';
 import { blameTooltip, type BlameSource } from './blame';
+import { commentMarks, markComments, scrollToLine } from './commentMarks';
 import { buildIndex, type Heading, type ProjectIndex } from './latex';
 import { languageFor, outlineFor } from './languages';
 
@@ -31,6 +32,7 @@ const theme = EditorView.theme({
   '.cm-gutters': { backgroundColor: 'var(--card)', border: 'none', color: 'var(--faint)', paddingLeft: '6px' },
   '.cm-activeLineGutter': { backgroundColor: 'transparent', color: 'var(--text-2)' },
   '.cm-activeLine': { backgroundColor: 'rgba(24,24,27,.03)' },
+  '.cm-line.cm-commented': { backgroundColor: 'var(--accent-soft)', boxShadow: 'inset 2px 0 0 var(--accent)' },
   '.cm-selectionBackground, &.cm-focused .cm-selectionBackground, ::selection': { backgroundColor: 'color-mix(in srgb, var(--accent) 24%, transparent) !important' },
   '.cm-line': { padding: '0 16px 0 8px' },
   '.cm-tooltip': { border: '1px solid var(--line)', backgroundColor: 'var(--card)', borderRadius: '10px', boxShadow: '0 8px 24px rgba(0,0,0,.14)', overflow: 'hidden' },
@@ -75,6 +77,7 @@ export default function SourceView({ path, m, build, target, showSwitcher, share
   const faces = useFaces(path, shared);
   const facesRef = useRef(faces);
   facesRef.current = faces;
+  const commentLines = useRef<number[]>([]);
   const blameSrc = useRef<BlameSource>({
     ranges: () => blameRanges.current,
     faces: () => facesRef.current,
@@ -144,9 +147,8 @@ export default function SourceView({ path, m, build, target, showSwitcher, share
   const goTo = (line: number) => {
     const v = view.current;
     if (!v) return;
-    const l = v.state.doc.line(Math.max(1, Math.min(line, v.state.doc.lines)));
-    v.dispatch({ selection: EditorSelection.range(l.from, l.to), effects: EditorView.scrollIntoView(l.from, { y: 'center' }) });
-    v.focus();
+    markComments(v, commentLines.current);
+    scrollToLine(v, line);
   };
 
   const replaceDoc = (next: string) => {
@@ -186,7 +188,7 @@ export default function SourceView({ path, m, build, target, showSwitcher, share
     extensions: [
       lineNumbers(), highlightActiveLineGutter(), highlightActiveLine(), drawSelection(), history(),
       indentOnInput(), bracketMatching(), closeBrackets(), highlightSelectionMatches(), search({ top: true }),
-      ...languageFor(f, () => index.current), EditorView.lineWrapping, theme, blameTooltip(blameSrc.current),
+      ...languageFor(f, () => index.current), EditorView.lineWrapping, theme, blameTooltip(blameSrc.current), commentMarks,
       lock.current.of(EditorState.readOnly.of(lockedRef.current)),
       keymap.of([
         { key: 'Mod-s', preventDefault: true, run: () => { void saveRef.current(); return true; } },
@@ -211,6 +213,22 @@ export default function SourceView({ path, m, build, target, showSwitcher, share
       }),
     ],
   });
+
+  // Lines that carry a comment in the cloud, so the editor shows where the discussion is.
+  useEffect(() => {
+    const v = view.current;
+    if (!v) return;
+    if (!shared || !file) { commentLines.current = []; markComments(v, []); return; }
+    let live = true;
+    syncApi.comments(path, file)
+      .then((list) => {
+        if (!live || fileRef.current !== file) return;
+        commentLines.current = list.map((c) => c.line);
+        markComments(v, commentLines.current);
+      })
+      .catch(() => markComments(v, []));
+    return () => { live = false; };
+  }, [path, file, shared, syncedAt, status]);
 
   useEffect(() => {
     blameRanges.current = [];
