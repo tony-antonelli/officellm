@@ -96,9 +96,9 @@ tảng (ví dụ khi plugin dự án đến từ máy khác qua sync, vì `bin/`
 { "id": "preview", "title": "Xem trước", "entry": "ui/index.html" }
 ```
 
-Panel là trang HTML trong plugin, mở ở khung bên phải trong `iframe` sandbox (`allow-scripts allow-forms`, không có
-`allow-same-origin`), nên không gọi được API của app. Đường dẫn tương đối trong trang (`style.css`, `panel.js`) trỏ
-tới thư mục của `entry`. Trang nói chuyện với app qua `postMessage`; mọi tin nhắn có `officellm: 1`:
+Panel là trang HTML trong plugin, mở ở khung bên phải trong `iframe` sandbox (`allow-scripts allow-same-origin
+allow-forms`), tải từ thư mục plugin qua giao thức tệp của app, không qua cửa sổ chính, nên không gọi được lệnh của app.
+Đường dẫn tương đối trong trang (`style.css`, `panel.js`) trỏ tới thư mục của `entry`. Trang nói chuyện với app qua `postMessage`; mọi tin nhắn có `officellm: 1`:
 
 | Hướng | Tin nhắn | Ý nghĩa |
 |---|---|---|
