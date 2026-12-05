@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { track } from '@amplitude/unified';
 
 export type Tab = { id: string; project: string | null };
 
@@ -41,15 +42,18 @@ export function useTabs() {
     return { tabs: rest, active };
   }), []);
 
-  const openProject = useCallback((from: string, project: string) => setState((s) => {
-    const existing = s.tabs.find((t) => t.project === project);
-    if (existing) {
-      const source = s.tabs.find((t) => t.id === from);
-      const tabs = source && !source.project && s.tabs.length > 1 ? s.tabs.filter((t) => t.id !== from) : s.tabs;
-      return { tabs, active: existing.id };
-    }
-    return { tabs: s.tabs.map((t) => (t.id === from ? { ...t, project } : t)), active: from };
-  }), []);
+  const openProject = useCallback((from: string, project: string) => {
+    track('Project Opened');
+    setState((s) => {
+      const existing = s.tabs.find((t) => t.project === project);
+      if (existing) {
+        const source = s.tabs.find((t) => t.id === from);
+        const tabs = source && !source.project && s.tabs.length > 1 ? s.tabs.filter((t) => t.id !== from) : s.tabs;
+        return { tabs, active: existing.id };
+      }
+      return { tabs: s.tabs.map((t) => (t.id === from ? { ...t, project } : t)), active: from };
+    });
+  }, []);
 
   const goHome = useCallback(() => setState((s) => {
     const home = s.tabs.find((t) => !t.project);
