@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 
 use super::registry::Compilers;
 use crate::domain::history::{
-    as_text, compare, line_diff, summarize, ChangedFile, FileDiff, FileMap, Origin, Version,
+    as_text, Author, compare, line_diff, summarize, ChangedFile, FileDiff, FileMap, Origin, Version,
     VersionSummary,
 };
 use crate::error::AppResult;
@@ -13,7 +13,10 @@ use crate::shared::{new_id, now_ms};
 const AUTO_GAP_MS: u64 = 10 * 60 * 1000;
 const CONTEXT: usize = 3;
 
+pub type AuthorFn = Arc<dyn Fn(&Path) -> Option<Author> + Send + Sync>;
+
 pub struct HistoryService {
+    author: Mutex<Option<AuthorFn>>,
     store: Arc<dyn ProjectStore>,
     history: Arc<dyn HistoryStore>,
     compilers: Compilers,
@@ -24,6 +27,7 @@ pub struct Checkpoint<'a> {
     pub origin: Origin,
     pub label: &'a str,
     pub conv: Option<&'a str>,
+    pub author: Option<&'a Author>,
 }
 
 impl HistoryService {
@@ -33,11 +37,23 @@ impl HistoryService {
         compilers: Compilers,
     ) -> Self {
         Self {
+            author: Mutex::new(None),
             store,
             history,
             compilers,
             lock: Mutex::new(()),
         }
+    }
+
+    pub fn set_author(&self, f: AuthorFn) {
+        *self.author.lock().unwrap() = Some(f);
+    }
+
+    fn author_of(&self, dir: &Path, given: Option<&Author>) -> Option<Author> {
+        given.cloned().or_else(|| {
+            let f = self.author.lock().unwrap().clone();
+            f.and_then(|f| f(dir))
+        })
     }
 
     fn pdf_path(&self, dir: &Path) -> Option<PathBuf> {
@@ -85,6 +101,7 @@ impl HistoryService {
             conv: cp.conv.map(str::to_string),
             files: cap.files,
             pdf: cap.pdf,
+            author: self.author_of(dir, cp.author),
         };
         self.history.save(dir, &v)?;
         Ok(Some(v))
@@ -117,6 +134,7 @@ impl HistoryService {
                     origin: Origin::Auto,
                     label: &label,
                     conv: None,
+                    author: None,
                 },
             )?;
         } else if let Some(l) = last {
@@ -185,23 +203,12 @@ impl HistoryService {
                 self.content(dir, &v.files, path)?,
             )
         };
-        let old = old.unwrap_or_default();
-        let new = new.unwrap_or_default();
-        let (Some(a), Some(b)) = (as_text(&old), as_text(&new)) else {
-            return Ok(FileDiff {
-                path: path.to_string(),
-                binary: true,
-                ..Default::default()
-            });
-        };
-        let (lines, added, removed) = line_diff(a, b, CONTEXT);
-        Ok(FileDiff {
-            path: path.to_string(),
-            binary: false,
-            lines,
-            added,
-            removed,
-        })
+        Ok(file_diff(
+            path,
+            &old.unwrap_or_default(),
+            &new.unwrap_or_default(),
+            CONTEXT,
+        ))
     }
 
     fn label_of(v: &Version) -> String {
@@ -221,6 +228,7 @@ impl HistoryService {
                 origin: Origin::BeforeRestore,
                 label: &tr!("Trước khi quay về bản cũ", "Before restore"),
                 conv: None,
+                author: None,
             },
         )?;
         let now = self.current(dir)?;
@@ -248,6 +256,7 @@ impl HistoryService {
                 origin: Origin::BeforeRestore,
                 label: &tr!("Trước khi quay về bản cũ", "Before restore"),
                 conv: None,
+                author: None,
             },
         )?;
         match target.files.get(path) {
@@ -277,6 +286,7 @@ impl HistoryService {
                     origin: Origin::Restore,
                     label: &label,
                     conv: None,
+                    author: None,
                 },
             )?
             .ok_or(tr!(

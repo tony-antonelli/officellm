@@ -127,6 +127,14 @@ fn compose(app: &tauri::AppHandle) -> AppState {
         history.clone(),
         local_time_label,
     ));
+    let me_src = accounts.clone();
+    let linked_src = store.clone();
+    history.set_author(Arc::new(move |dir: &std::path::Path| {
+        linked_src.read_sync_state(dir)?;
+        me_src
+            .me()
+            .map(|a| domain::sync::Author { id: a.id, name: a.name })
+    }));
     let token_src = accounts.clone();
     let busy_src = chats.clone();
     let sync = application::sync::SyncService::new(

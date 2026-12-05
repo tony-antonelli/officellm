@@ -352,6 +352,12 @@ pub trait ProjectCloud: Send + Sync {
         meta: &SyncMeta,
         files: &FileMap,
     ) -> CloudResult<CloudVersion>;
+    fn versions(&self, _token: &str, _id: &str, _limit: usize) -> CloudResult<Vec<CloudVersion>> {
+        Err(CloudFail::Other("version list unavailable".into()))
+    }
+    fn version(&self, _token: &str, _id: &str, _vid: &str) -> CloudResult<CloudVersion> {
+        Err(CloudFail::Other("version unavailable".into()))
+    }
     fn members(&self, token: &str, id: &str) -> CloudResult<Members>;
     fn set_role(&self, token: &str, id: &str, user: &str, role: Role) -> CloudResult<()>;
     fn remove_member(&self, token: &str, id: &str, user: &str) -> CloudResult<()>;

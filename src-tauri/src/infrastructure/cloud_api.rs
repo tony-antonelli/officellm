@@ -293,6 +293,11 @@ struct ProjectList {
 }
 
 #[derive(Deserialize)]
+struct VersionsReply {
+    versions: Vec<CloudVersion>,
+}
+
+#[derive(Deserialize)]
 struct HeadReply {
     project: CloudProject,
     head: Option<CloudVersion>,
@@ -362,6 +367,16 @@ impl ProjectCloud for HttpCloud {
     fn head(&self, token: &str, id: &str) -> CloudResult<(CloudProject, Option<CloudVersion>)> {
         let r: HeadReply = self.get_json(token, &format!("/v1/projects/{id}/head"))?;
         Ok((r.project, r.head))
+    }
+
+    fn versions(&self, token: &str, id: &str, limit: usize) -> CloudResult<Vec<CloudVersion>> {
+        let r: VersionsReply =
+            self.get_json(token, &format!("/v1/projects/{id}/versions?limit={limit}"))?;
+        Ok(r.versions)
+    }
+
+    fn version(&self, token: &str, id: &str, vid: &str) -> CloudResult<CloudVersion> {
+        self.get_json(token, &format!("/v1/projects/{id}/versions/{vid}"))
     }
 
     fn missing(&self, token: &str, id: &str, hashes: &[String]) -> CloudResult<Vec<String>> {
