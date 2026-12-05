@@ -11,7 +11,7 @@ import { useOpenSettings } from '../../shared/ui/SettingsContext';
 import { TransferLine, useTransfer } from './Transfer';
 
 const TONE: Record<SyncStatus['phase'], string> = {
-  off: '', signed_out: 'muted', idle: 'ok', syncing: 'run', offline: 'muted', conflict: 'wait', error: 'err',
+  off: '', signed_out: 'muted', idle: 'ok', syncing: 'run', offline: 'muted', conflict: 'wait', read_only: 'err', error: 'err',
 };
 
 
@@ -33,9 +33,9 @@ function Faces({ people }: { people: Peer[] }) {
   );
 }
 
-export default function ShareMenu({ path, name, status, setStatus, onOpenFile, people }: {
+export default function ShareMenu({ path, name, status, setStatus, onOpenFile, people, onFork }: {
   path: string; name: string; status: SyncStatus | null; setStatus: (s: SyncStatus) => void;
-  onOpenFile: (file: string) => void; people: Peer[];
+  onOpenFile: (file: string) => void; people: Peer[]; onFork?: (path: string) => void;
 }) {
   const t = useT();
   const { account } = useAccount();
@@ -58,7 +58,7 @@ export default function ShareMenu({ path, name, status, setStatus, onOpenFile, p
     <div className="share" ref={box}>
       <Faces people={people.filter((p) => p.id !== account?.id)} />
       <button
-        className={`share-btn ${open ? 'on' : ''}`}
+        className={`share-btn ${open ? 'on' : ''} ${phase === 'read_only' ? 'blocked' : ''}`}
         title={transfer ? `${t.sync.transferKind[transfer.kind as 'copy' | 'upload' | 'download']} · ${t.sync.transferCount(Math.min(transfer.done + 1, transfer.total), transfer.total)}` : t.sync.tip(t.sync.phase[phase])}
         aria-expanded={open} onClick={() => setOpen((v) => !v)}
       >
@@ -68,7 +68,7 @@ export default function ShareMenu({ path, name, status, setStatus, onOpenFile, p
       {open && (
         <SharePanel
           path={path} name={name} status={status} setStatus={setStatus} transfer={transfer}
-          onClose={() => setOpen(false)} onOpenFile={onOpenFile}
+          onClose={() => setOpen(false)} onOpenFile={onOpenFile} onFork={onFork}
         />
       )}
     </div>
@@ -124,9 +124,9 @@ const overLimits = (p: SharePreview, picked: Set<string>) => shareTotal(p, picke
 
 const sameSet = (a: Set<string>, b: Set<string>) => a.size === b.size && [...a].every((x) => b.has(x));
 
-function SharePanel({ path, name, status, setStatus, onClose, onOpenFile, transfer }: {
+function SharePanel({ path, name, status, setStatus, onClose, onOpenFile, transfer, onFork }: {
   path: string; name: string; status: SyncStatus | null; setStatus: (s: SyncStatus) => void; transfer: Transfer | null;
-  onClose: () => void; onOpenFile: (file: string) => void;
+  onClose: () => void; onOpenFile: (file: string) => void; onFork?: (path: string) => void;
 }) {
   const t = useT();
   const { account } = useAccount();
@@ -181,6 +181,11 @@ function SharePanel({ path, name, status, setStatus, onClose, onOpenFile, transf
       setMembers(null);
     });
   };
+  const fork = () => run(async () => {
+    const copy = await syncApi.fork(path);
+    onClose();
+    onFork?.(copy);
+  });
   const createInvite = () => run(async () => { setInvite(await syncApi.invite(path, inviteRole)); setCopied(false); });
   const copy = async () => {
     if (!invite) return;
@@ -229,8 +234,22 @@ function SharePanel({ path, name, status, setStatus, onClose, onOpenFile, transf
         </div>
       ) : (
         <div className="share-body">
-          {status?.message && <p className={`share-note ${phase === 'error' ? 'err' : ''}`}>{status.message}</p>}
-          {status?.role && status.role !== 'owner' && status.role !== 'editor' && <p className="share-note">{t.sync.readOnly}</p>}
+          {phase === 'read_only' ? (
+            <div className="share-blocked" role="alert">
+              <p>{status?.message}</p>
+              {onFork && <button className="btn sm danger-solid" disabled={busy} title={t.sync.forkTip} onClick={fork}>{busy ? t.sync.forking : t.sync.fork}</button>}
+            </div>
+          ) : (
+            <>
+              {status?.message && <p className={`share-note ${phase === 'error' ? 'err' : ''}`}>{status.message}</p>}
+              {status?.role && status.role !== 'owner' && status.role !== 'editor' && (
+                <div className="share-note">
+                  {t.sync.readOnly}
+                  {onFork && <div className="share-foot"><button className="btn sm" disabled={busy} title={t.sync.forkTip} onClick={fork}>{busy ? t.sync.forking : t.sync.fork}</button></div>}
+                </div>
+              )}
+            </>
+          )}
 
           {status && status.conflicts.length > 0 && (
             <>

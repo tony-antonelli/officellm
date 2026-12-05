@@ -69,7 +69,7 @@ export type ChatEvent =
 export type LogEntry = { kind: string; [key: string]: any };
 
 export type Origin = 'manual' | 'before_ai' | 'after_ai' | 'auto' | 'before_restore' | 'restore' | 'before_sync' | 'sync';
-export type SyncPhase = 'off' | 'signed_out' | 'idle' | 'syncing' | 'offline' | 'conflict' | 'error';
+export type SyncPhase = 'off' | 'signed_out' | 'idle' | 'syncing' | 'offline' | 'conflict' | 'read_only' | 'error';
 export type SyncRole = 'owner' | 'editor' | 'commenter' | 'viewer';
 export type SyncStatus = {
   project: string; phase: SyncPhase; cloudId: string | null; role: SyncRole | null;

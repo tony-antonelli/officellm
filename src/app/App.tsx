@@ -207,7 +207,7 @@ export default function App() {
                     {on && <Ready />}
                     <Workspace
                       key={t.project} path={t.project} llms={llms} onHome={tabs.goHome} onMeta={(m) => reportMeta(t.id, m)}
-                      onView={(v) => reportView(t.id, v)} restore={back}
+                      onView={(v) => reportView(t.id, v)} restore={back} onOpenProject={(p) => tabs.openProject(t.id, p)}
                     />
                   </Suspense>
                 )
