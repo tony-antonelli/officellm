@@ -1,5 +1,16 @@
 {
   "source": "../../../resources/plugins",
   "author": "OfficeLLM",
-  "plugins": {}
+  "plugins": {
+    "uml": {
+      "title": "Sơ đồ UML (Visual Paradigm)",
+      "summary": "Vẽ sơ đồ UML bằng PlantUML theo kiểu Visual Paradigm, chèn vào LaTeX dạng TikZ",
+      "tags": [
+        "uml",
+        "plantuml",
+        "latex",
+        "so-do"
+      ]
+    }
+  }
 }

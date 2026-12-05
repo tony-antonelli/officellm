@@ -229,6 +229,14 @@ impl HistoryStore for FsHistoryStore {
         if p.is_file() {
             fs::remove_file(&p)?;
         }
+        let root = dir.to_path_buf();
+        let mut up = p.parent().map(Path::to_path_buf);
+        while let Some(d) = up {
+            if d == root || !d.starts_with(&root) || fs::remove_dir(&d).is_err() {
+                break;
+            }
+            up = d.parent().map(Path::to_path_buf);
+        }
         Ok(())
     }
 }

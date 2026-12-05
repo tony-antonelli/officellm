@@ -36,6 +36,10 @@ Cloudflare Worker (Hono) cho đăng nhập và dữ liệu đám mây của Offi
 - `POST /v1/projects/<id>/versions` `{parent, message, meta, files}`: chỉ nhận khi `parent` bằng `head` hiện tại,
   nếu không trả 409 `{error: "conflict", head}` để app gộp rồi đẩy lại; mọi blob phải đã có
 - `GET /v1/projects/<id>/members`, `PATCH|DELETE /v1/projects/<id>/members/<uid>` (thành viên tự rời được)
+- `GET /v1/projects/<id>/events?before=&limit=&kind=&actor=`: nhật ký thao tác của dự án, mới nhất trước, phân trang
+  theo `id`. Máy chủ tự ghi khi nhận phiên bản mới (so với phiên bản cha: thêm, sửa, xóa Kiến thức, Tài nguyên, kỹ
+  năng, plugin, đổi tên, sửa tệp) và khi mời, tham gia, đổi quyền, rời hay bị mời ra. Bảng `project_events` chỉ
+  ghi thêm (trigger chặn `UPDATE`); bản ghi chỉ mất khi xóa cả dự án.
 - `POST /v1/projects/<id>/invites` `{role}` → `{token, role, expiresAt}` (mã `inv_…`, dùng nhiều lần trong 7 ngày);
   `POST /v1/invites/accept` `{token}`
 - Quyền: `owner`, `editor` ghi được; `commenter`, `viewer` chỉ đọc. Người ngoài dự án nhận 404.

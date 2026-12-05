@@ -12,9 +12,10 @@ use crate::domain::history::{as_text, compare, file_diff, ChangedFile, FileDiff,
 use crate::domain::project::{EntryKind, Manifest, Resource, Truth};
 use crate::domain::sync::{
     has_markers, merge_meta, merge_with, plan_path, summarize_incoming, CloudProject, CloudVersion,
-    CloudVersionInfo, ExternalItem, ExternalSource, FetchProgress, FetchStage, Invite, Members,
-    Overlap, Page, PathPlan, Peer, Presence, Role, SharePreview, SyncMeta, SyncPhase, SyncState,
-    SyncStatus, Transfer, TransferKind, LOCAL_ONLY, RESOURCE_LIMIT, SHARED_DIR, SHARE_LIMIT,
+    CloudVersionInfo, EventPage, EventQuery, ExternalItem, ExternalSource, FetchProgress,
+    FetchStage, Invite, Members, Overlap, Page, PathPlan, Peer, Presence, Role, SharePreview,
+    SyncMeta, SyncPhase, SyncState, SyncStatus, Transfer, TransferKind, LOCAL_ONLY, RESOURCE_LIMIT,
+    SHARED_DIR, SHARE_LIMIT,
 };
 use crate::error::{AppError, AppResult};
 use crate::ports::{
@@ -1287,6 +1288,11 @@ impl SyncService {
                     self.moving(dir, TransferKind::Download, None, p, done, total, bytes)
                 },
             )?;
+            let doomed = paths
+                .iter()
+                .filter(|p| matches!(plan_of(p), PathPlan::Delete))
+                .count();
+            let mut gone = 0;
             for path in paths {
                 let (b, l, r) = (
                     st.base_files.get(path),
@@ -1295,7 +1301,11 @@ impl SyncService {
                 );
                 match plan_of(path) {
                     PathPlan::Keep => {}
-                    PathPlan::Delete => self.files.remove_file(dir, path)?,
+                    PathPlan::Delete => {
+                        self.files.remove_file(dir, path)?;
+                        gone += 1;
+                        self.moving(dir, TransferKind::Remove, None, path, gone, doomed, 0);
+                    }
                     PathPlan::Take(h) => {
                         let bytes = self.ensure_blob(token, dir, &st.cloud_id, &h)?;
                         self.files.write_file(dir, path, &bytes)?;
@@ -1831,6 +1841,10 @@ impl SyncService {
                     "This project is not synced to the cloud."
                 ))
             })
+    }
+
+    pub fn events(&self, dir: &Path, q: &EventQuery) -> AppResult<EventPage> {
+        Ok(self.cloud.events(&self.token()?, &self.cloud_id(dir)?, q)?)
     }
 
     pub fn members(&self, dir: &Path) -> AppResult<Members> {

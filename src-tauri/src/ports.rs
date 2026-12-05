@@ -15,8 +15,8 @@ use crate::domain::plugin::{MarketPlugin, PluginManifest, PluginSource, RunOutco
 use crate::domain::project::{EntryKind, Manifest};
 use crate::domain::skill::{InstalledSkill, MarketSkill, SkillScope, SkillSource};
 use crate::domain::sync::{
-    Author, CloudProject, CloudVersion, Invite, Members, Peer, Presence, Role, SyncMeta, SyncState,
-    SyncStatus,
+    Author, CloudProject, CloudVersion, EventPage, EventQuery, Invite, Members, Peer, Presence,
+    Role, SyncMeta, SyncState, SyncStatus,
 };
 use crate::error::AppResult;
 
@@ -405,6 +405,9 @@ pub trait ProjectCloud: Send + Sync {
         Err(CloudFail::Other("version unavailable".into()))
     }
     fn members(&self, token: &str, id: &str) -> CloudResult<Members>;
+    fn events(&self, _token: &str, _id: &str, _q: &EventQuery) -> CloudResult<EventPage> {
+        Err(CloudFail::Other("audit log unavailable".into()))
+    }
     fn set_role(&self, token: &str, id: &str, user: &str, role: Role) -> CloudResult<()>;
     fn remove_member(&self, token: &str, id: &str, user: &str) -> CloudResult<()>;
     fn invite(&self, token: &str, id: &str, role: Role) -> CloudResult<Invite>;

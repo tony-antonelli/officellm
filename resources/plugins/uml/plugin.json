@@ -1,0 +1,114 @@
+{
+  "name": "uml",
+  "title": "Sơ đồ UML (Visual Paradigm)",
+  "version": "1.1.0",
+  "description": "Vẽ sơ đồ UML bằng PlantUML theo kiểu Visual Paradigm, dịch thành TikZ để chèn vào tài liệu LaTeX với chữ tiếng Việt và hình vector.",
+  "author": "OfficeLLM",
+  "api": 1,
+  "contributes": {
+    "skills": [
+      "skills/uml-vp"
+    ],
+    "commands": [
+      {
+        "id": "render",
+        "title": "Vẽ lại mọi sơ đồ",
+        "description": "Dịch mọi tệp .puml trong hinh/uml thành .tex (TikZ)",
+        "when": "project",
+        "run": {
+          "kind": "exec",
+          "program": "${bin:java}",
+          "args": [
+            "-Djava.awt.headless=true",
+            "-Dplantuml.include.path=${plugin}/styles",
+            "-jar",
+            "${bin:plantuml}",
+            "-charset",
+            "UTF-8",
+            "-Playout=smetana",
+            "-failfast2",
+            "-tlatex:nopreamble",
+            "${project}/hinh/uml"
+          ],
+          "cwd": "${project}",
+          "timeoutSecs": 300
+        }
+      },
+      {
+        "id": "setup",
+        "title": "Thiết lập cho dự án",
+        "description": "Nhờ AI thêm macro \\SoDoUML và thư mục hinh/uml",
+        "when": "project",
+        "run": {
+          "kind": "prompt",
+          "text": "Set up UML diagrams for this project using the uml plugin skill: create hinh/uml/, copy the plugin's tex/so-do-uml.tex into the project and \\input it in the preamble if \\SoDoUML is not defined yet, then add one small example diagram, render it and insert it with \\SoDoUML."
+        }
+      },
+      {
+        "id": "new",
+        "title": "Vẽ sơ đồ mới…",
+        "description": "Nhờ AI vẽ một sơ đồ UML theo nội dung dự án",
+        "when": "project",
+        "run": {
+          "kind": "prompt",
+          "text": "Draw a UML diagram for this document using the uml plugin skill (Visual Paradigm style). Ask me which diagram I need if it is not clear from the context."
+        }
+      },
+      {
+        "id": "version",
+        "title": "Kiểm tra Java đi kèm",
+        "when": "always",
+        "run": {
+          "kind": "exec",
+          "program": "${bin:java}",
+          "args": [
+            "-version"
+          ],
+          "timeoutSecs": 60
+        }
+      }
+    ],
+    "menus": [
+      {
+        "id": "uml",
+        "title": "UML",
+        "items": [
+          {
+            "command": "new"
+          },
+          {
+            "command": "render"
+          },
+          {
+            "separator": true
+          },
+          {
+            "command": "setup"
+          },
+          {
+            "command": "version"
+          }
+        ]
+      }
+    ],
+    "panels": [],
+    "binaries": [
+      {
+        "id": "java",
+        "platforms": {
+          "darwin-aarch64": "bin/jre/bin/java",
+          "darwin-x86_64": "bin/jre/bin/java",
+          "linux-x86_64": "bin/jre/bin/java",
+          "windows-x86_64": "bin/jre/bin/java.exe"
+        }
+      },
+      {
+        "id": "plantuml",
+        "platforms": {
+          "any": "bin/plantuml.jar"
+        }
+      }
+    ],
+    "requires": []
+  }
+}

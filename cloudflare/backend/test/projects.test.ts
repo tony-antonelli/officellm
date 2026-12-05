@@ -132,6 +132,49 @@ describe('projects', () => {
     expect((await a.json(`/v1/projects/${p.id}/versions`, 'POST', { parent: null, files: { 'a.tex': h } })).status).toBe(201);
   });
 
+  it('keeps an append-only audit log of what each member changed', async () => {
+    const owner = await user('giang');
+    const guest = await user('hoa');
+    const p = (await (await owner.json('/v1/projects', 'POST', { name: 'Nhật ký' })).json()) as { id: string };
+    const main = await upload(owner, p.id, 'main');
+    const k1 = await upload(owner, p.id, 'k1');
+    const k2 = await upload(owner, p.id, 'k2');
+    const sk = await upload(owner, p.id, 'skill');
+    const truth = [{ id: 't1', path: 'tri-thuc/Kho', label: 'Kho' }];
+    const v1 = (await (await owner.json(`/v1/projects/${p.id}/versions`, 'POST', {
+      parent: null, meta: { name: 'Nhật ký', truth },
+      files: { 'main.tex': main, 'tri-thuc/Kho/1.md': k1, 'tri-thuc/Kho/2.md': k2, '.claude/skills/a/SKILL.md': sk },
+    })).json()) as { id: string };
+    const inv = (await (await owner.json(`/v1/projects/${p.id}/invites`, 'POST', { role: 'editor' })).json()) as { token: string };
+    expect((await guest.json('/v1/invites/accept', 'POST', { token: inv.token })).status).toBe(200);
+    const v2 = await guest.json(`/v1/projects/${p.id}/versions`, 'POST', {
+      parent: v1.id, meta: { name: 'Nhật ký', truth: [] }, files: { 'main.tex': main },
+    });
+    expect(v2.status).toBe(201);
+    const v2id = ((await v2.json()) as { id: string }).id;
+
+    const page = (await (await guest.call(`/v1/projects/${p.id}/events?limit=50`)).json()) as {
+      events: { id: number; kind: string; title: string; actor: { name: string } | null; version: string | null; detail: Record<string, unknown> }[]; more: boolean;
+    };
+    const kinds = page.events.map((e) => e.kind);
+    expect(kinds).toEqual(['skill.remove', 'truth.remove', 'member.join', 'invite.create', 'project.share']);
+    const removed = page.events[1];
+    expect(removed.actor?.name).toBe('hoa');
+    expect(removed.title).toBe('Kho');
+    expect(removed.version).toBe(v2id);
+    expect(removed.detail).toEqual({ path: 'tri-thuc/Kho', files: 2 });
+
+    const only = (await (await owner.call(`/v1/projects/${p.id}/events?kind=truth`)).json()) as { events: { kind: string }[] };
+    expect(only.events.map((e) => e.kind)).toEqual(['truth.remove']);
+    const older = (await (await owner.call(`/v1/projects/${p.id}/events?limit=2&before=${page.events[2].id}`)).json()) as { events: { kind: string }[]; more: boolean };
+    expect(older.events.map((e) => e.kind)).toEqual(['invite.create', 'project.share']);
+    expect(older.more).toBe(false);
+
+    await expect(env.DB.prepare('UPDATE project_events SET kind = ? WHERE project_id = ?').bind('x', p.id).run()).rejects.toThrow();
+    const stranger = await user('ivan');
+    expect((await stranger.call(`/v1/projects/${p.id}/events`)).status).toBe(404);
+  });
+
   it('keeps recent versions plus one per day', () => {
     const day = 86_400_000;
     const now = 100 * day;

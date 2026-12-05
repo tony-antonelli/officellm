@@ -109,6 +109,7 @@ pub enum SyncPhase {
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum TransferKind {
+    Remove,
     Copy,
     Upload,
     Download,
@@ -245,6 +246,38 @@ pub struct Member {
     pub avatar_url: Option<String>,
     pub role: Role,
     pub added_at: u64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectEvent {
+    pub id: i64,
+    pub at: u64,
+    pub actor: Option<Author>,
+    pub kind: String,
+    #[serde(default)]
+    pub target: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub version: Option<String>,
+    #[serde(default)]
+    pub detail: serde_json::Value,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct EventPage {
+    pub events: Vec<ProjectEvent>,
+    pub more: bool,
+}
+
+#[derive(Default, Clone, Debug)]
+pub struct EventQuery {
+    pub before: Option<i64>,
+    pub limit: usize,
+    pub kind: Option<String>,
+    pub actor: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]

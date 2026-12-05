@@ -1,0 +1,12 @@
+\IfFontExistsTF{Arial}
+  {\newfontfamily\UMLfont{Arial}}
+  {\newfontfamily\UMLfont{TeX Gyre Heros}}
+\newsavebox\UMLbox
+\newcommand{\SoDoUML}[1]{%
+  \IfFileExists{hinh/uml/#1.tex}{%
+    \sbox\UMLbox{\UMLfont\fontsize{10.5pt}{12pt}\selectfont\input{hinh/uml/#1.tex}}%
+    \ifdim\wd\UMLbox>\linewidth\sbox\UMLbox{\resizebox{\linewidth}{!}{\usebox\UMLbox}}\fi
+    \ifdim\ht\UMLbox>0.8\textheight\sbox\UMLbox{\resizebox{!}{0.8\textheight}{\usebox\UMLbox}}\fi
+    \usebox\UMLbox
+  }{\fbox{\ttfamily hinh/uml/#1.tex is missing: run UML > Render diagrams}}%
+}

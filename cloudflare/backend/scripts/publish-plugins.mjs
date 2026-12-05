@@ -36,7 +36,8 @@ const digest = (dir, files) => {
 const pack = (dirs, id) => {
   const work = mkdtempSync(join(tmpdir(), 'officellm-plugin-'));
   const stage = join(work, id);
-  for (const d of dirs) cpSync(d, stage, { recursive: true, filter: (p) => !SKIP.has(p.split(/[\\/]/).pop()) });
+  const [root] = dirs;
+  for (const d of dirs) cpSync(d, stage, { recursive: true, filter: (p) => !SKIP.has(p.split(/[\\/]/).pop()) && p !== join(root, PLATFORMS) });
   const files = walk(stage).map((f) => relative(stage, f)).sort();
   const archive = join(work, `${id}.zip`);
   execFileSync('zip', ['-q', '-X', archive, ...files], { cwd: stage });

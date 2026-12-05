@@ -1,6 +1,7 @@
 import { marked } from 'marked';
 import { getT } from '../../shared/i18n';
 import { TextStream } from './stream.js';
+import { mathExtension } from './math.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -15,6 +16,7 @@ marked.use({
     },
   },
 });
+marked.use(mathExtension);
 export const md = (s) => marked.parse(String(s || ''));
 
 let projectRoot = '';

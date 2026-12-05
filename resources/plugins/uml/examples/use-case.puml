@@ -1,0 +1,17 @@
+@startuml
+!include vp-style.puml
+left to right direction
+actor "Sinh viên" as SV
+actor "Giảng viên" as GV
+rectangle "Hệ thống quản lý đồ án" {
+  usecase "Đăng ký đề tài" as UC1
+  usecase "Nộp báo cáo" as UC2
+  usecase "Duyệt đề tài" as UC3
+  usecase "Chấm điểm" as UC4
+}
+SV --> UC1
+SV --> UC2
+GV --> UC3
+GV --> UC4
+UC2 ..> UC1 : <<include>>
+@enduml

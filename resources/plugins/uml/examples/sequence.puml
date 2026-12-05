@@ -1,0 +1,22 @@
+@startuml
+!include vp-style.puml
+actor "Người dùng" as U
+participant "Ứng dụng" as App
+participant "Máy chủ" as API
+database "Cơ sở dữ liệu" as DB
+U -> App : Đăng nhập
+activate App
+App -> API : POST /login
+activate API
+API -> DB : Tìm tài khoản
+DB --> API : Tài khoản
+alt Mật khẩu đúng
+  API --> App : Mã phiên
+  App --> U : Trang chủ
+else Sai mật khẩu
+  API --> App : Lỗi 401
+  App --> U : Báo lỗi
+end
+deactivate API
+deactivate App
+@enduml

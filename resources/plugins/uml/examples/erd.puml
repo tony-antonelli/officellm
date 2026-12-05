@@ -1,0 +1,16 @@
+@startuml
+!include vp-erd.puml
+entity "SinhVien" as SV {
+  <b>ma_sv</b>
+  --
+  ho_ten
+  lop
+}
+entity "DeTai" as DT {
+  <b>ma_de_tai</b>
+  --
+  ten
+  <i>ma_sv</i>
+}
+SV ||--o{ DT
+@enduml

@@ -364,6 +364,7 @@ pub fn run() {
             commands::sync::sync_clone,
             commands::sync::sync_fork,
             commands::sync::sync_accept,
+            commands::sync::sync_events,
             commands::sync::sync_members,
             commands::sync::sync_versions,
             commands::sync::sync_version_files,
