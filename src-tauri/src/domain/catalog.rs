@@ -259,19 +259,19 @@ impl TextCopy {
                             .map(|n| n.saturating_sub(1).max(p))
                             .unwrap_or(self.pages.max(p));
                         if end > p {
-                            format!(" — tr. {p}–{end}")
+                            format!(" — p. {p}–{end}")
                         } else {
-                            format!(" — tr. {p}")
+                            format!(" — p. {p}")
                         }
                     }
-                    (None, Some(l)) => format!(" — dòng {l}"),
+                    (None, Some(l)) => format!(" — line {l}"),
                     _ => String::new(),
                 };
                 format!("{}- {}{at}", "  ".repeat(e.level - top), e.title)
             })
             .collect();
         if shown.len() > budget {
-            out.push(format!("- … còn {} mục", shown.len() - budget));
+            out.push(format!("- … {} more entries", shown.len() - budget));
         }
         out
     }
@@ -353,20 +353,20 @@ mod tests {
         assert_eq!(
             c.outline_lines(10),
             [
-                "- Chương 1 — tr. 3–9",
-                "  - 1.1 — tr. 4–5",
-                "  - 1.2 — tr. 6–9",
-                "- Chương 2 — tr. 10–30",
-                "  - 2.1 — tr. 10–30",
+                "- Chương 1 — p. 3–9",
+                "  - 1.1 — p. 4–5",
+                "  - 1.2 — p. 6–9",
+                "- Chương 2 — p. 10–30",
+                "  - 2.1 — p. 10–30",
             ]
         );
         assert_eq!(
             c.outline_lines(3),
-            ["- Chương 1 — tr. 3–9", "- Chương 2 — tr. 10–30"]
+            ["- Chương 1 — p. 3–9", "- Chương 2 — p. 10–30"]
         );
         assert_eq!(
             c.outline_lines(1),
-            ["- Chương 1 — tr. 3–9", "- … còn 1 mục"]
+            ["- Chương 1 — p. 3–9", "- … 1 more entries"]
         );
     }
 }

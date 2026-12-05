@@ -10,9 +10,9 @@ use crate::domain::project::{EntryKind, Manifest, ResourceKind, Truth};
 use crate::error::AppResult;
 use crate::ports::ProjectStore;
 
-pub const SYSTEM_NOTE: &str = "Bạn đang được gọi từ OfficeLLM, một ứng dụng viết báo cáo: bên trái là khung chat, bên phải là PDF tự build lại mỗi khi một tệp nguồn được lưu. Đọc AGENTS.md ở thư mục dự án để biết nguồn tin cậy, tài nguyên và skill. Nguồn tin cậy đã gắn là sự thật: đọc nó trước khi mô tả, theo nó khi bài viết lệch. Người dùng có thể không rành kỹ thuật: khi trả lời, đừng nêu đường dẫn, tên tệp hay số dòng (kiểu slides/12-hoi-dap.html:3 hay chuong/chuong-2.tex:40). Hãy gọi theo thứ người dùng nhìn thấy: slide thứ mấy, trang mấy, chương hay mục nào, hình hay bảng nào. Chỉ nêu đường dẫn khi người dùng hỏi thẳng. Khi nói với người dùng, gọi nguồn tin cậy là “Kiến thức”, tài nguyên là “Ảnh & tệp”, skill là “kỹ năng”, và nói “tạo PDF” thay cho build hay biên dịch. Trả lời ngắn gọn bằng ngôn ngữ người dùng dùng.";
+pub const SYSTEM_NOTE: &str = "You are running inside OfficeLLM, a report-writing app: the chat is on the left and on the right is a PDF that rebuilds every time a source file is saved. Read AGENTS.md in the project folder for the trusted sources, resources and skills. The attached trusted sources are the truth: read them before describing what they cover, and follow them when the text disagrees. The user may not be technical: in replies, do not mention paths, file names or line numbers (such as slides/12-qa.html:3 or chapters/chapter-2.tex:40). Refer to what the user sees instead: which slide, which page, which chapter or section, which figure or table. Give a path only when the user asks for it directly. When talking to the user, use the names the app shows in their language: trusted sources are “Knowledge” (“Kiến thức” in Vietnamese), resources are “Images & files” (“Ảnh & tệp”), skills are “skills” (“kỹ năng”), and say “make the PDF” (“tạo PDF”) rather than build or compile. Reply briefly, in the language the user writes in.";
 
-pub const ASSISTANT_NOTE: &str = "Bạn là trợ lý trong OfficeLLM, ứng dụng viết báo cáo, đồ án và slide bằng LLM cài trên máy. Người dùng đang ở màn hình chính, chưa mở dự án nào. Làm việc thay người dùng bằng các tool mcp__officellm: xem, tạo, mở, đổi tên, xoá dự án; gắn nguồn tin cậy và tài nguyên; tìm, cài, gỡ skill; đổi ngôn ngữ. Khi người dùng muốn bắt đầu viết gì đó, tạo dự án phù hợp rồi mở nó, đưa yêu cầu viết vào tham số prompt để trợ lý của dự án làm tiếp. Không tự tạo hay sửa tệp trong thư mục hiện tại. Thiếu thông tin quan trọng như tên dự án thì đề xuất một tên hợp lý thay vì hỏi dồn. Việc xoá và gỡ do app hỏi xác nhận; người dùng từ chối thì dừng. Trả lời ngắn gọn bằng ngôn ngữ người dùng dùng.";
+pub const ASSISTANT_NOTE: &str = "You are the assistant in OfficeLLM, a desktop app for writing reports, theses and slides with a local LLM. The user is on the home screen and has no project open. Act for the user through the mcp__officellm tools: list, create, open, rename and delete projects; attach trusted sources and resources; search, install and remove skills; change the language. When the user wants to start writing something, create a suitable project and open it, passing the writing request in the prompt parameter so the project's assistant carries on. Do not create or edit files in the current folder yourself. When key details such as the project name are missing, propose a sensible one instead of asking a string of questions. The app asks for confirmation before deleting or removing; if the user declines, stop. Reply briefly, in the language the user writes in.";
 
 const CONTEXT_OPEN: &str = "<officellm-context>";
 const CONTEXT_CLOSE: &str = "</officellm-context>";
@@ -231,7 +231,7 @@ fn render_code(code: &CodeMap) -> String {
     }
     let more = if code.truncated { "+" } else { "" };
     let mut s = format!(
-        "  Ký hiệu chính ({}{more} tệp mã, xếp theo mức được tệp khác dùng; số trong ngoặc ≈ số tệp nhắc tới):\n",
+        "  Key symbols ({}{more} code files, ranked by how much other files use them; the number in brackets ≈ files that mention it):\n",
         code.scanned
     );
     let mut used = 0;
@@ -259,17 +259,17 @@ fn render_code(code: &CodeMap) -> String {
         s.push_str(&line);
     }
     if hidden > 0 {
-        s.push_str(&format!("    - … còn {hidden} tệp có ký hiệu\n"));
+        s.push_str(&format!("    - … {hidden} more files with symbols\n"));
     }
     s
 }
 
 fn text_line(c: &TextCopy) -> String {
     match c.status {
-        TextStatus::Ready => format!("bản chữ `{}` ({} trang)", c.file, c.pages),
-        TextStatus::NoText => "PDF ảnh, không có lớp chữ, phải đọc tệp gốc".into(),
-        TextStatus::Failed => "không trích được chữ, đọc tệp gốc".into(),
-        TextStatus::Pending => "bản chữ đang được tạo, tạm đọc tệp gốc".into(),
+        TextStatus::Ready => format!("text copy `{}` ({} pages)", c.file, c.pages),
+        TextStatus::NoText => "image-only PDF with no text layer, read the original".into(),
+        TextStatus::Failed => "text extraction failed, read the original".into(),
+        TextStatus::Pending => "text copy is being made, read the original for now".into(),
     }
 }
 
@@ -278,10 +278,10 @@ fn render_texts(t: &Truth, copies: &[TextCopy]) -> String {
         let Some(c) = copies.first() else {
             return String::new();
         };
-        let mut s = format!("  Đọc: {}\n", text_line(c));
+        let mut s = format!("  Read: {}\n", text_line(c));
         let lines = c.outline_lines(FILE_OUTLINE);
         if !lines.is_empty() {
-            s.push_str("  Mục lục:\n");
+            s.push_str("  Contents:\n");
             for l in lines {
                 s.push_str(&format!("    {l}\n"));
             }
@@ -293,7 +293,7 @@ fn render_texts(t: &Truth, copies: &[TextCopy]) -> String {
         .filter(|c| c.status == TextStatus::Ready)
         .count();
     let mut s = format!(
-        "  Tài liệu PDF/DOCX: {} tệp, {ready} có bản chữ (danh sách đủ ở `{TEXT_INDEX}`):\n",
+        "  PDF/DOCX documents: {} files, {ready} with a text copy (full list in `{TEXT_INDEX}`):\n",
         copies.len()
     );
     let root = t.path.trim_end_matches('/');
@@ -308,7 +308,10 @@ fn render_texts(t: &Truth, copies: &[TextCopy]) -> String {
         s.push_str(&format!("    - `{rel}` → {}\n", text_line(c)));
     }
     if copies.len() > DOCS_LISTED {
-        s.push_str(&format!("    - … còn {} tệp\n", copies.len() - DOCS_LISTED));
+        s.push_str(&format!(
+            "    - … {} more files\n",
+            copies.len() - DOCS_LISTED
+        ));
     }
     s
 }
@@ -349,12 +352,12 @@ pub fn linked_projects(
                         .ok()
                         .map(|r| r.to_string_lossy().to_string())
                 })
-                .map(|o| format!(", bản xuất `{o}`"))
+                .map(|o| format!(", output `{o}`"))
                 .unwrap_or_default();
             Some((
                 t.path.clone(),
                 format!(
-                    "  Dự án \"{}\" ({label}): tệp chính `{}`{output}. Lấy nội dung, số liệu và thuật ngữ từ tệp nguồn của dự án này; chỉ đọc, không sửa nó.\n",
+                    "  Project \"{}\" ({label}): main file `{}`{output}. Take content, figures and terminology from this project's source files; read only, never edit it.\n",
                     linked.name,
                     linked.main_file()
                 ),
@@ -378,9 +381,9 @@ fn render_map(map: &FolderMap) -> String {
         return String::new();
     };
     let more = if map.truncated { "+" } else { "" };
-    let mut s = format!("  Sơ đồ: {}{more} tệp", root.files);
+    let mut s = format!("  Map: {}{more} files", root.files);
     if !root.key.is_empty() {
-        s.push_str(&format!("; đọc trước: {}", ticks(&root.key)));
+        s.push_str(&format!("; read first: {}", ticks(&root.key)));
     }
     s.push('\n');
     let depth = map_depth(&map.nodes);
@@ -393,7 +396,7 @@ fn render_map(map: &FolderMap) -> String {
         }
         shown += 1;
         s.push_str(&format!(
-            "{}- `{}/` {} tệp",
+            "{}- `{}/` {} files",
             "  ".repeat(n.depth + 1),
             n.name,
             n.files
@@ -404,7 +407,7 @@ fn render_map(map: &FolderMap) -> String {
         s.push('\n');
     }
     if hidden > 0 {
-        s.push_str(&format!("    - … còn {hidden} thư mục con\n"));
+        s.push_str(&format!("    - … {hidden} more subfolders\n"));
     }
     s
 }
@@ -423,12 +426,12 @@ pub fn truth_changes(before: &[SeenTruth], src: &Sources) -> Option<String> {
     for t in &now {
         match before.iter().find(|b| b.path == t.path) {
             None => lines.push(format!(
-                "- Gắn thêm: {}{}",
+                "- Added: {}{}",
                 t.path,
                 with_desc(&t.description, " — ")
             )),
             Some(b) if b.description != t.description => lines.push(format!(
-                "- Đổi mô tả: {}{}",
+                "- Description changed: {}{}",
                 t.path,
                 with_desc(&t.description, " — ")
             )),
@@ -440,9 +443,9 @@ pub fn truth_changes(before: &[SeenTruth], src: &Sources) -> Option<String> {
             continue;
         }
         if src.missing.iter().any(|t| t.path == b.path) {
-            lines.push(format!("- Không còn trên máy, bỏ qua: {}", b.path));
+            lines.push(format!("- No longer on this machine, skipped: {}", b.path));
         } else {
-            lines.push(format!("- Đã gỡ, đừng dựa vào nữa: {}", b.path));
+            lines.push(format!("- Removed, do not rely on it any more: {}", b.path));
         }
     }
     if lines.is_empty() {
@@ -450,9 +453,9 @@ pub fn truth_changes(before: &[SeenTruth], src: &Sources) -> Option<String> {
     }
     lines.insert(
         0,
-        "Nguồn tin cậy đã thay đổi từ lượt trước (OfficeLLM tự thêm):".into(),
+        "Trusted sources changed since the last turn (added by OfficeLLM):".into(),
     );
-    lines.push("Danh sách và sơ đồ đầy đủ ở AGENTS.md, mục Nguồn tin cậy.".into());
+    lines.push("The full list and maps are in AGENTS.md, section Trusted sources.".into());
     Some(lines.join("\n"))
 }
 
@@ -466,9 +469,9 @@ fn with_desc(desc: &str, sep: &str) -> String {
 
 fn entry_label(k: EntryKind) -> &'static str {
     match k {
-        EntryKind::Folder => "thư mục",
-        EntryKind::File => "tệp",
-        EntryKind::Project => "dự án OfficeLLM",
+        EntryKind::Folder => "folder",
+        EntryKind::File => "file",
+        EntryKind::Project => "OfficeLLM project",
     }
 }
 
@@ -488,18 +491,18 @@ pub fn agents_md(
     links: &HashMap<String, String>,
 ) -> String {
     let mut s = format!(
-        "# {}\n\nTệp này do OfficeLLM sinh tự động, sửa trong ứng dụng thay vì sửa tay.\n\n",
+        "# {}\n\nThis file is generated by OfficeLLM. Change settings in the app rather than editing it by hand.\n\n",
         m.name
     );
-    s.push_str("## Công việc\n\n");
+    s.push_str("## Task\n\n");
     s.push_str(work_notes.trim_end());
-    s.push_str("\n\nNgười dùng có thể đính kèm đoạn bôi đen hoặc vùng khoanh trên PDF, kèm số trang, mục, tệp và dòng nguồn ước đoán. Hãy tìm đúng chỗ trong nguồn rồi sửa ở đó.\n\n");
+    s.push_str("\n\nThe user may attach a text selection or a marked region from the PDF, with the page number, section, and a best-guess source file and line. Find the exact spot in the source and make the change there.\n\n");
 
-    s.push_str("## Nguồn tin cậy\n\n");
+    s.push_str("## Trusted sources\n\n");
     if src.present.is_empty() {
-        s.push_str("Chưa gắn nguồn nào.\n\n");
+        s.push_str("No sources attached yet.\n\n");
     } else {
-        s.push_str("Đây là sự thật của bài viết. Đọc nguồn liên quan trước khi viết hay sửa nội dung mô tả chúng; nếu chữ trong bài, trí nhớ hay lịch sử hội thoại lệch với nguồn thì theo nguồn và nói rõ chỗ lệch. Không bịa số liệu không có trong nguồn.\n\n");
+        s.push_str("These are the ground truth for the document. Read the relevant source before writing or editing content that describes it; when the text, your memory or the conversation history disagrees with a source, follow the source and point out the discrepancy. Never invent figures that are not in the sources.\n\n");
         for t in &src.present {
             s.push_str(&format!(
                 "- `{}` ({}){}\n",
@@ -522,19 +525,19 @@ pub fn agents_md(
         }
         if let Some((cmd, st)) = &src.search {
             s.push_str(&format!(
-                "\nTìm trong nguồn: nguồn lớn ({} tệp, {:.1} MB) đã được đánh chỉ mục toàn văn. Khi chưa biết nên đọc tệp nào, chạy từ thư mục dự án:\n\n    {cmd} \"từ khóa hoặc câu hỏi\"\n\nThêm `-n 20` để lấy nhiều kết quả hơn. Mỗi kết quả là `đường-dẫn:dòng` (kèm trang PDF nếu có) và câu khớp; mở đúng chỗ đó rồi đọc quanh. Gõ không dấu vẫn khớp chữ có dấu. Với tên hàm, biến hay chuỗi chính xác thì grep nhanh và chắc hơn.\n",
+                "\nSearching the sources: the sources are large ({} files, {:.1} MB) and have a full-text index. When you do not know which file to read, run from the project folder:\n\n    {cmd} \"keywords or a question\"\n\nAdd `-n 20` for more results. Each result is `path:line` (with the PDF page when there is one) and the matching sentence; open that spot and read around it. Queries without diacritics still match accented text. For function names, variables or exact strings, grep is faster and more precise.\n",
                 st.files,
                 st.bytes as f64 / 1_048_576.0
             ));
         }
         if !src.texts.is_empty() {
-            s.push_str("\nVới PDF/DOCX, grep và đọc bản chữ trong `.officellm/truth-text/` thay vì mở tệp gốc; mỗi trang PDF bắt đầu bằng dòng `## Trang N` để dẫn số trang.\n");
+            s.push_str("\nFor PDF/DOCX, grep and read the text copies in `.officellm/truth-text/` instead of opening the original files; each PDF page starts with a `## Page N` line so you can cite page numbers.\n");
         }
         s.push('\n');
     }
     if !src.missing.is_empty() {
         s.push_str(&format!(
-            "{} nguồn đã gắn không còn trên máy nên bị bỏ qua: {}.\n\n",
+            "{} attached sources are no longer on this machine and were skipped: {}.\n\n",
             src.missing.len(),
             src.missing
                 .iter()
@@ -544,9 +547,9 @@ pub fn agents_md(
         ));
     }
 
-    s.push_str("## Tài nguyên dùng trong bài\n\n");
+    s.push_str("## Resources used in the document\n\n");
     if m.resources.is_empty() {
-        s.push_str("Chưa có.\n\n");
+        s.push_str("None yet.\n\n");
     } else {
         for r in &m.resources {
             let loc = if r.kind == ResourceKind::Link {
@@ -555,7 +558,7 @@ pub fn agents_md(
                 format!("`{}`", r.path)
             };
             let title = if r.title.is_empty() {
-                "(không tên)"
+                "(untitled)"
             } else {
                 &r.title
             };
@@ -565,20 +568,20 @@ pub fn agents_md(
                 with_desc(&r.description, ": ")
             ));
         }
-        s.push_str("\nẢnh và tệp nằm trong `resources/`.\n\n");
+        s.push_str("\nImages and files are in `resources/`.\n\n");
     }
 
-    s.push_str("## Skill viết bài\n\n");
+    s.push_str("## Writing skills\n\n");
     if skills.is_empty() {
-        s.push_str("Không có.\n\n");
+        s.push_str("None.\n\n");
     } else {
-        s.push_str("Các skill nằm ở `.claude/skills/<tên>/SKILL.md`. Khi việc đang làm khớp mô tả của một skill, đọc SKILL.md của nó và làm theo.\n\n");
+        s.push_str("Skills live in `.claude/skills/<name>/SKILL.md`. When the task matches a skill's description, read its SKILL.md and follow it.\n\n");
         for n in skills {
             s.push_str(&format!("- `{n}`\n"));
         }
         s.push('\n');
     }
-    s.push_str("## Cách trả lời\n\nTrả lời bằng ngôn ngữ người dùng đang dùng, ngắn gọn. Người dùng có thể không rành kỹ thuật: khi trả lời, đừng nêu đường dẫn, tên tệp hay số dòng (kiểu slides/12-hoi-dap.html:3 hay chuong/chuong-2.tex:40). Hãy gọi theo thứ người dùng nhìn thấy: slide thứ mấy, trang mấy, chương hay mục nào, hình hay bảng nào. Chỉ nêu đường dẫn khi người dùng hỏi thẳng. Không thêm dòng ghi công AI vào bài viết.\n");
+    s.push_str("## How to reply\n\nReply briefly, in the language the user writes in. The user may not be technical: in replies, do not mention paths, file names or line numbers (such as slides/12-qa.html:3 or chapters/chapter-2.tex:40). Refer to what the user sees instead: which slide, which page, which chapter or section, which figure or table. Give a path only when the user asks for it directly. Do not add AI attribution lines to the document.\n");
     s
 }
 
@@ -591,10 +594,10 @@ pub fn context_body(
     opened_at: &str,
 ) -> String {
     let mut lines = vec![
-        "Bối cảnh hội thoại (OfficeLLM tự thêm vào tin nhắn đầu tiên)".to_string(),
-        format!("- Mục đích: {purpose}"),
-        format!("- Dự án: \"{}\" (loại {kind_label}, tệp chính {})", m.name, m.main_file()),
-        "- Nguồn tin cậy: luôn đọc các nguồn đã gắn (liệt kê trong AGENTS.md, mục Nguồn tin cậy) trước khi viết hay sửa nội dung mô tả chúng. Nguồn là sự thật; chỗ nào bài viết, trí nhớ hay lịch sử hội thoại lệch với nguồn thì theo nguồn và báo cho người dùng.".to_string(),
+        "Conversation context (added by OfficeLLM to the first message)".to_string(),
+        format!("- Purpose: {purpose}"),
+        format!("- Project: \"{}\" (type {kind_label}, main file {})", m.name, m.main_file()),
+        "- Trusted sources: always read the attached sources (listed in AGENTS.md, section Trusted sources) before writing or editing content that describes them. The sources are the truth; wherever the text, your memory or the conversation history disagrees with them, follow the sources and tell the user.".to_string(),
     ];
     for t in src.present.iter().take(CONTEXT_TRUTHS) {
         lines.push(format!(
@@ -605,13 +608,15 @@ pub fn context_body(
     }
     if !m.resources.is_empty() {
         lines.push(format!(
-            "- Tài nguyên: {} mục (ảnh trong resources/, link), xem AGENTS.md.",
+            "- Resources: {} items (images in resources/, links), see AGENTS.md.",
             m.resources.len()
         ));
     }
-    lines
-        .push("- Skill viết bài trong .claude/skills/: dùng khi việc khớp mô tả của skill.".into());
-    lines.push(format!("- LLM: {llm}. Mở lúc {opened_at}."));
+    lines.push(
+        "- Writing skills in .claude/skills/: use one when the task matches its description."
+            .into(),
+    );
+    lines.push(format!("- LLM: {llm}. Opened at {opened_at}."));
     lines.join("\n")
 }
 
@@ -660,7 +665,7 @@ mod tests {
         for want in [
             "# Bài",
             "Viết bằng LaTeX.",
-            "`/code` (thư mục): mã nguồn",
+            "`/code` (folder): mã nguồn",
             "[link] X — https://x",
             "- `academic-prose`",
         ] {
@@ -690,7 +695,7 @@ mod tests {
             "Docs, LaTeX",
             "2026-12-04 10:00",
         );
-        assert!(b.contains("Mục đích: viết chương 2") && b.contains("loại Docs, LaTeX"));
+        assert!(b.contains("Purpose: viết chương 2") && b.contains("type Docs, LaTeX"));
         assert!(wrap_context(&b).starts_with(CONTEXT_OPEN));
     }
 
@@ -726,10 +731,10 @@ mod tests {
         let before = [seen("/a", "cũ"), seen("/c", ""), seen("/d", "")];
         let note = truth_changes(&before, &src).unwrap();
         for want in [
-            "Gắn thêm: /b — số liệu",
-            "Đổi mô tả: /a — mới",
-            "Đã gỡ, đừng dựa vào nữa: /c",
-            "Không còn trên máy, bỏ qua: /d",
+            "Added: /b — số liệu",
+            "Description changed: /a — mới",
+            "Removed, do not rely on it any more: /c",
+            "No longer on this machine, skipped: /d",
         ] {
             assert!(note.contains(want), "thiếu {want:?} trong {note}");
         }
@@ -773,11 +778,13 @@ mod tests {
             search: None,
         };
         let s = agents_md(&m, "", &[], &src, &HashMap::new());
-        assert!(s.contains("Sơ đồ: 9 tệp; đọc trước: `README.md`"), "{s}");
-        assert!(s.contains("  - `src/` 7 tệp · `go.mod`"), "{s}");
+        assert!(s.contains("Map: 9 files; read first: `README.md`"), "{s}");
+        assert!(s.contains("  - `src/` 7 files · `go.mod`"), "{s}");
         assert!(!s.contains("`api/`"), "{s}");
-        assert!(s.contains("còn 51 thư mục con"), "{s}");
-        assert!(s.contains("1 nguồn đã gắn không còn trên máy nên bị bỏ qua: `/gone`"));
+        assert!(s.contains("51 more subfolders"), "{s}");
+        assert!(s.contains(
+            "1 attached sources are no longer on this machine and were skipped: `/gone`"
+        ));
         assert!(!s.contains("- `/gone`"));
     }
 
@@ -827,11 +834,11 @@ mod tests {
         };
         let s = agents_md(&m, "", &[], &src, &HashMap::new());
         for want in [
-            "  Đọc: bản chữ `.officellm/truth-text/report-ab.md` (52 trang)",
-            "Tài liệu PDF/DOCX: 2 tệp, 0 có bản chữ",
-            "    - `a/scan.pdf` → PDF ảnh, không có lớp chữ",
-            "    - `b.docx` → bản chữ đang được tạo",
-            "`## Trang N`",
+            "  Read: text copy `.officellm/truth-text/report-ab.md` (52 pages)",
+            "PDF/DOCX documents: 2 files, 0 with a text copy",
+            "    - `a/scan.pdf` → image-only PDF with no text layer",
+            "    - `b.docx` → text copy is being made",
+            "`## Page N`",
         ] {
             assert!(s.contains(want), "thiếu {want:?} trong\n{s}");
         }
@@ -860,7 +867,7 @@ mod tests {
         links.insert("/do-an".to_string(), "  Dự án \"Đồ án\"\n".to_string());
         let s = agents_md(&m, "", &[], &src, &links);
         assert!(
-            s.contains("- `/do-an` (dự án OfficeLLM)\n  Dự án \"Đồ án\""),
+            s.contains("- `/do-an` (OfficeLLM project)\n  Dự án \"Đồ án\""),
             "{s}"
         );
     }

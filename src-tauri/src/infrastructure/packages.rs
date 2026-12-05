@@ -96,7 +96,10 @@ fn stat(path: &Path) -> Option<Stat> {
         .duration_since(std::time::UNIX_EPOCH)
         .ok()?
         .as_millis() as i64;
-    Some(Stat { size: m.len(), mtime })
+    Some(Stat {
+        size: m.len(),
+        mtime,
+    })
 }
 
 fn lock_path(source: &Path) -> PathBuf {
@@ -138,7 +141,6 @@ fn conflict_path(source: &Path) -> PathBuf {
         .unwrap_or_else(|| dir.join(format!("{base}-{}.{EXTENSION}", new_id())))
 }
 
-#[cfg(test)]
 pub fn read_marker(work: &Path) -> Option<Marker> {
     fs::read(work.join(MARKER))
         .ok()
@@ -167,15 +169,42 @@ impl PackageHub {
     }
 
     fn key(&self, source: &Path) -> PathBuf {
-        let h = Sha256::digest(source.to_string_lossy().as_bytes());
-        let id: String = h.iter().take(8).map(|b| format!("{b:02x}")).collect();
-        self.root.join(id)
+        let shown = source.to_string_lossy();
+        let owner = |k: &Path| {
+            fs::read(k.join("state.json"))
+                .ok()
+                .and_then(|b| serde_json::from_slice::<State>(&b).ok())
+                .map(|s| s.source)
+        };
+        let known = fs::read_dir(&self.root).ok().and_then(|dir| {
+            dir.flatten()
+                .map(|e| e.path())
+                .find(|k| owner(k).is_some_and(|s| s == shown))
+        });
+        known.unwrap_or_else(|| {
+            let h = Sha256::digest(shown.as_bytes());
+            let id: String = h.iter().take(8).map(|b| format!("{b:02x}")).collect();
+            (1..)
+                .map(|n| {
+                    self.root.join(if n == 1 {
+                        id.clone()
+                    } else {
+                        format!("{id}-{n}")
+                    })
+                })
+                .find(|k| owner(k).is_none_or(|s| s == shown))
+                .unwrap_or_else(|| self.root.join(new_id()))
+        })
     }
 
     fn event(&self, o: &Open, state: &str, message: String) {
         (self.emit)(PackageEvent {
             work: o.work.to_string_lossy().to_string(),
-            source: o.source.lock().map(|s| s.to_string_lossy().to_string()).unwrap_or_default(),
+            source: o
+                .source
+                .lock()
+                .map(|s| s.to_string_lossy().to_string())
+                .unwrap_or_default(),
             state: state.into(),
             at: now_ms(),
             message,
@@ -220,18 +249,35 @@ impl PackageHub {
 
     pub fn source_of(&self, work: &Path) -> Option<PathBuf> {
         let open = self.open.lock().ok()?;
-        open.get(work).and_then(|o| o.source.lock().ok().map(|s| s.clone()))
+        open.get(work)
+            .and_then(|o| o.source.lock().ok().map(|s| s.clone()))
+    }
+
+    pub fn attach(self: &Arc<Self>, work: &Path) -> Option<PathBuf> {
+        if let Some(s) = self.source_of(work) {
+            return Some(s);
+        }
+        if !work.starts_with(&self.root) {
+            return None;
+        }
+        let source = PathBuf::from(read_marker(work)?.source);
+        if !source.is_file() {
+            return None;
+        }
+        match self.open(&source, false).ok()? {
+            Opened::Ready { path, .. } if Path::new(&path) == work => self.source_of(work),
+            _ => None,
+        }
     }
 
     pub fn open(self: &Arc<Self>, source: &Path, force: bool) -> AppResult<Opened> {
         let source = fs::canonicalize(source)?;
         let shown = source.to_string_lossy().to_string();
-        if let Some(o) = self
-            .open
-            .lock()
-            .ok()
-            .and_then(|m| m.values().find(|o| o.source.lock().is_ok_and(|s| *s == source)).cloned())
-        {
+        if let Some(o) = self.open.lock().ok().and_then(|m| {
+            m.values()
+                .find(|o| o.source.lock().is_ok_and(|s| *s == source))
+                .cloned()
+        }) {
             return Ok(Opened::Ready {
                 path: o.work.to_string_lossy().to_string(),
                 source: shown,
@@ -239,11 +285,17 @@ impl PackageHub {
         }
         if !force {
             if let Some(holder) = self.holder(&source) {
-                return Ok(Opened::Locked { source: shown, holder });
+                return Ok(Opened::Locked {
+                    source: shown,
+                    holder,
+                });
             }
         }
         let current = stat(&source).ok_or_else(|| {
-            AppError::msg(tr!("Không đọc được tệp .oflm.", "Could not read the .oflm file."))
+            AppError::msg(tr!(
+                "Không đọc được tệp .oflm.",
+                "Could not read the .oflm file."
+            ))
         })?;
         let key = self.key(&source);
         let live_path = key.join("live.oflm");
@@ -368,11 +420,19 @@ impl PackageHub {
                 .map(|m| m.values().cloned().collect())
                 .unwrap_or_default();
             for o in all {
-                let quiet = o.touched.lock().map(|t| t.elapsed() >= QUIET).unwrap_or(true);
+                let quiet = o
+                    .touched
+                    .lock()
+                    .map(|t| t.elapsed() >= QUIET)
+                    .unwrap_or(true);
                 if o.dirty.load(Ordering::SeqCst) && quiet {
                     me.save(&o, false);
                 }
-                let due = o.beat.lock().map(|b| now_ms().saturating_sub(*b) >= HEARTBEAT_MS).unwrap_or(false);
+                let due = o
+                    .beat
+                    .lock()
+                    .map(|b| now_ms().saturating_sub(*b) >= HEARTBEAT_MS)
+                    .unwrap_or(false);
                 if due {
                     if let Ok(s) = o.source.lock() {
                         me.write_lock(&s);
@@ -440,7 +500,10 @@ impl PackageHub {
                 tr!(
                     "Tệp đã bị sửa ở nơi khác nên thay đổi được lưu sang {}.",
                     "The file was changed elsewhere, so your changes were saved to {}.",
-                    source.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()
+                    source
+                        .file_name()
+                        .map(|n| n.to_string_lossy().to_string())
+                        .unwrap_or_default()
                 ),
             );
         } else {
@@ -483,7 +546,13 @@ impl PackageHub {
         }
     }
 
-    pub fn export(&self, work: &Path, dest: &Path, name: &str, png: Option<&[u8]>) -> AppResult<()> {
+    pub fn export(
+        &self,
+        work: &Path,
+        dest: &Path,
+        name: &str,
+        png: Option<&[u8]>,
+    ) -> AppResult<()> {
         let tmp = self.root.join(format!("export-{}.oflm", new_id()));
         let result = (|| {
             let p = Package::create(&tmp)?;
@@ -506,7 +575,10 @@ impl PackageHub {
     }
 
     pub fn take_pending(&self) -> Vec<PathBuf> {
-        self.pending.lock().map(|mut p| std::mem::take(&mut *p)).unwrap_or_default()
+        self.pending
+            .lock()
+            .map(|mut p| std::mem::take(&mut *p))
+            .unwrap_or_default()
     }
 }
 
@@ -523,7 +595,10 @@ mod tests {
     fn hub(root: &Path) -> (Arc<PackageHub>, Arc<Mutex<Vec<PackageEvent>>>) {
         let events = Arc::new(Mutex::new(Vec::new()));
         let sink = events.clone();
-        let h = PackageHub::new(root.join("packages"), Arc::new(move |e| sink.lock().unwrap().push(e)));
+        let h = PackageHub::new(
+            root.join("packages"),
+            Arc::new(move |e| sink.lock().unwrap().push(e)),
+        );
         (h, events)
     }
 
@@ -552,7 +627,10 @@ mod tests {
         let (h, events) = hub(&base);
         let work = ready(h.open(&dest, false).unwrap());
         assert!(work.ends_with("Đồ án"));
-        assert_eq!(fs::read_to_string(work.join("chuong/c1.tex")).unwrap(), "một");
+        assert_eq!(
+            fs::read_to_string(work.join("chuong/c1.tex")).unwrap(),
+            "một"
+        );
         assert_eq!(read_marker(&work).unwrap().source, dest.to_string_lossy());
         assert!(lock_path(&dest).exists());
 
@@ -562,11 +640,17 @@ mod tests {
         let again = Package::open(&dest).unwrap();
         let dst = base.join("check");
         again.materialize(&dst).unwrap();
-        assert_eq!(fs::read_to_string(dst.join("chuong/c1.tex")).unwrap(), "hai");
+        assert_eq!(
+            fs::read_to_string(dst.join("chuong/c1.tex")).unwrap(),
+            "hai"
+        );
         assert!(!dst.join(MARKER).exists());
 
         let (other, _) = hub(&base);
-        assert!(matches!(other.open(&dest, false).unwrap(), Opened::Locked { .. }));
+        assert!(matches!(
+            other.open(&dest, false).unwrap(),
+            Opened::Locked { .. }
+        ));
         h.close_all();
         assert!(!lock_path(&dest).exists());
 
@@ -616,9 +700,52 @@ mod tests {
         let (h3, _) = hub(&base);
         let work2 = ready(h3.open(&dest, false).unwrap());
         assert_eq!(work2, work);
-        assert_eq!(fs::read_to_string(work2.join("chuong/c1.tex")).unwrap(), "bản mới");
+        assert_eq!(
+            fs::read_to_string(work2.join("chuong/c1.tex")).unwrap(),
+            "bản mới"
+        );
         assert!(!work2.join("officellm.json").exists());
         h3.close_all();
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn a_restored_work_copy_reattaches_to_its_conflicted_copy() {
+        let base = temp();
+        let dest = sample(&base);
+        let (h, events) = hub(&base);
+        let work = ready(h.open(&dest, false).unwrap());
+        std::thread::sleep(Duration::from_millis(20));
+        let other = base.join("other");
+        fs::create_dir_all(&other).unwrap();
+        fs::write(other.join("officellm.json"), "{}").unwrap();
+        let (h2, _) = hub(&base);
+        h2.export(&other, &dest, "Khác", None).unwrap();
+        fs::write(work.join("chuong/c1.tex"), "của tôi").unwrap();
+        h.flush(&work);
+        let copy = PathBuf::from(events.lock().unwrap().last().unwrap().source.clone());
+        h.close_all();
+        assert!(!lock_path(&copy).exists());
+
+        let (h3, _) = hub(&base);
+        assert_eq!(h3.attach(&work), Some(fs::canonicalize(&copy).unwrap()));
+        assert!(lock_path(&copy).exists());
+        assert_eq!(
+            fs::read_to_string(work.join("chuong/c1.tex")).unwrap(),
+            "của tôi"
+        );
+        h3.close_all();
+
+        let (h4, _) = hub(&base);
+        assert_eq!(ready(h4.open(&copy, false).unwrap()), work);
+        assert_eq!(h4.attach(&other), None);
+        let original = ready(h4.open(&dest, false).unwrap());
+        assert_ne!(original, work);
+        assert_eq!(
+            fs::read_to_string(work.join("chuong/c1.tex")).unwrap(),
+            "của tôi"
+        );
+        h4.close_all();
         fs::remove_dir_all(base).unwrap();
     }
 }

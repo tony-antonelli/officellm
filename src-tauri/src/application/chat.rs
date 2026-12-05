@@ -22,7 +22,7 @@ use crate::shared::{head, now_ms};
 
 const LAST_PREVIEW: usize = 160;
 const LABEL_LEN: usize = 80;
-const DEFAULT_PURPOSE: &str = "trao đổi về bài viết";
+const DEFAULT_PURPOSE: &str = "discuss the document";
 
 #[derive(Default)]
 struct Turn {

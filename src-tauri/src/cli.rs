@@ -19,10 +19,10 @@ pub fn format_hits(hits: &[SearchHit]) -> String {
     for (i, h) in hits.iter().enumerate() {
         let mut meta = vec![];
         if let Some(p) = h.page {
-            meta.push(format!("tr. {p}"));
+            meta.push(format!("p. {p}"));
         }
         if h.origin != h.path {
-            meta.push(format!("gốc {}", h.origin));
+            meta.push(format!("from {}", h.origin));
         }
         let meta = if meta.is_empty() {
             String::new()
@@ -54,20 +54,20 @@ fn search(args: &[String]) -> i32 {
     }
     let query = words.join(" ");
     if query.trim().is_empty() {
-        eprintln!("Cách dùng: search-truth [-n 8] [--project thư-mục] \"từ khóa\"");
+        eprintln!("Usage: search-truth [-n 8] [--project folder] \"keywords\"");
         return 2;
     }
     let start = project.unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
     let Some(root) = project_root(&start) else {
         eprintln!(
-            "Không thấy {MANIFEST} ở {} hay thư mục cha.",
+            "No {MANIFEST} found in {} or its parent folders.",
             start.display()
         );
         return 2;
     };
     match search_index::search(&root.join(SEARCH_DB), &query, limit.clamp(1, MAX_LIMIT)) {
         Ok(hits) if hits.is_empty() => {
-            println!("Không thấy kết quả cho \"{query}\". Thử từ khóa khác, ít từ hơn, hoặc grep.");
+            println!("No results for \"{query}\". Try other keywords, fewer words, or grep.");
             0
         }
         Ok(hits) => {
@@ -75,7 +75,7 @@ fn search(args: &[String]) -> i32 {
             0
         }
         Err(e) => {
-            eprintln!("Lỗi tìm kiếm: {e}");
+            eprintln!("Search failed: {e}");
             1
         }
     }
@@ -112,7 +112,7 @@ mod tests {
         ];
         assert_eq!(
             format_hits(&hits),
-            "1. .officellm/truth-text/r.md:46 (tr. 2; gốc /d/r.pdf)\n   a «b»\n2. /c/x.go:2\n   func X()\n"
+            "1. .officellm/truth-text/r.md:46 (p. 2; from /d/r.pdf)\n   a «b»\n2. /c/x.go:2\n   func X()\n"
         );
     }
 

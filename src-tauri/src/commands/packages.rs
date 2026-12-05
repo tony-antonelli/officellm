@@ -29,10 +29,19 @@ pub async fn package_export(
     dest: String,
     thumbnail: Option<String>,
 ) -> AppResult<()> {
-    let name = s.projects.open(Path::new(&path)).map(|m| m.name).unwrap_or_default();
+    let name = s
+        .projects
+        .open(Path::new(&path))
+        .map(|m| m.name)
+        .unwrap_or_default();
     let hub = hub.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        hub.export(Path::new(&path), Path::new(&dest), &name, png(thumbnail).as_deref())
+        hub.export(
+            Path::new(&path),
+            Path::new(&dest),
+            &name,
+            png(thumbnail).as_deref(),
+        )
     })
     .await
     .map_err(|e| AppError::msg(e.to_string()))?
@@ -47,8 +56,14 @@ pub fn package_preview(hub: Hub<'_>, path: String, thumbnail: String) -> AppResu
 }
 
 #[tauri::command]
-pub fn package_source(hub: Hub<'_>, path: String) -> Option<String> {
-    hub.source_of(Path::new(&path)).map(|p| p.to_string_lossy().to_string())
+pub async fn package_source(hub: Hub<'_>, path: String) -> AppResult<Option<String>> {
+    let hub = hub.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        hub.attach(Path::new(&path))
+            .map(|p| p.to_string_lossy().to_string())
+    })
+    .await
+    .map_err(|e| AppError::msg(e.to_string()))
 }
 
 #[tauri::command]

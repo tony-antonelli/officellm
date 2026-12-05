@@ -219,7 +219,7 @@ fn create_build_and_chat() {
         .unwrap();
     let agents = std::fs::read_to_string(dir.join("AGENTS.md")).unwrap();
     assert!(
-        agents.contains("(thư mục): mã nguồn hệ thống") && agents.contains("Tectonic"),
+        agents.contains("(folder): mã nguồn hệ thống") && agents.contains("Tectonic"),
         "{agents}"
     );
 
@@ -284,7 +284,7 @@ fn create_build_and_chat() {
     let prompt = llm.seen.lock().unwrap()[0].clone();
     assert!(
         prompt.starts_with("<officellm-context>")
-            && prompt.contains("Mục đích: viết chương 1")
+            && prompt.contains("Purpose: viết chương 1")
             && prompt.ends_with("Viết mở đầu")
     );
 

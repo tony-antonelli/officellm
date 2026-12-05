@@ -17,7 +17,7 @@ export type TurnOptions = { model: string | null; effort: string | null; access:
 export type ModelChoice = { id: string; name: string; efforts: string[] };
 export type RuntimeChoices = { models: ModelChoice[]; efforts: string[]; access: Access[]; defaultAccess: Access | null };
 export type SetupItem = { id: string; status: 'ok' | 'fixed' | 'missing'; detail: string };
-export type Recent = { path: string; name: string; kind: string; llm: string; opened: number; exists: boolean; hasPdf: boolean };
+export type Recent = { path: string; name: string; kind: string; llm: string; opened: number; exists: boolean; hasPdf: boolean; package?: string };
 export type Template = { id: string; name: string; description: string; kind: string; main: string; docTypes: string[]; version: string; source: 'market' | 'bundled' | string };
 export type DocType = { id: string; kind: string; label: { vi: string; en: string }; hint: { vi: string; en: string } };
 export type Llm = { id: string; name: string; available: boolean; supported: boolean; path: string; version: string; hint: string };
@@ -123,3 +123,6 @@ export type UiBundle = { id: string; version: string };
 export type UiInfo = { enabled: boolean; channel: string; appVersion: string; bundle: UiBundle | null; staged: UiBundle | null; pending: boolean };
 export type UiOutcome = 'disabled' | 'upToDate' | 'skipped' | 'staged' | 'applied';
 export type UiNotice = { version: string | null; message: string; force: boolean };
+
+export type PackageOpened = { status: 'ready'; path: string; source: string } | { status: 'locked'; source: string; holder: string };
+export type PackageEvent = { work: string; source: string; state: 'saved' | 'conflict' | 'error'; at: number; message: string };

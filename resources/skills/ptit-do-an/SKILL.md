@@ -1,104 +1,104 @@
 ---
 name: ptit-do-an
-description: Quy cách, khung và tài nguyên để làm quyển đồ án tốt nghiệp PTIT (theo Phụ lục 1 Quyết định 4228/QĐ-HV ngày 30/11/2026). Dùng khi viết, dàn khung, dàn trang, làm bìa, mục lục, danh mục, tài liệu tham khảo, slide tóm tắt bảo vệ, hoặc rà quyển đồ án trước khi nộp. Triggers - đồ án, báo cáo tốt nghiệp, quyển đồ án, bìa đồ án, khung đồ án, mẫu PTIT, QĐ 4228, slide bảo vệ.
+description: Formatting rules, structure and assets for a PTIT graduation thesis (Appendix 1 of Decision 4228/QĐ-HV, 30/11/2026). Use when writing, outlining or laying out the thesis, making the cover, table of contents, lists, references or the defense summary slides, or checking the thesis before submission. Triggers - đồ án, báo cáo tốt nghiệp, quyển đồ án, bìa đồ án, khung đồ án, mẫu PTIT, QĐ 4228, slide bảo vệ, PTIT thesis, graduation thesis.
 languages: [vi, en]
 ---
 
-# Đồ án tốt nghiệp PTIT (QĐ 4228/QĐ-HV)
+# PTIT graduation thesis (QĐ 4228/QĐ-HV)
 
-Skill này gom quy định trình bày quyển đồ án, khung chương, tài nguyên (logo, khung viền bìa, ảnh các mẫu) và công cụ trích tài nguyên từ PDF. Các tệp gốc (nếu người dùng gắn làm nguồn tin cậy):
+This skill collects the presentation rules for the thesis, the chapter structure, assets (logo, cover borders, images of each official form) and a tool for extracting assets from PDFs. The thesis itself is written in Vietnamese: every Vietnamese string quoted below is text that must appear in the document exactly as written. Source files (if the user attached them as trusted sources):
 
-| Tệp | Nội dung | Vai trò |
+| File | Content | Role |
 | --- | --- | --- |
-| `qd-4228-phu-luc.pdf` | Phụ lục 1 và 2 của QĐ 4228/QĐ-HV (bản scan, 15 trang) | **Nguồn quy định bắt buộc** |
-| `mau-1-nguyen-ngoc-long-B21DCCN078.pdf` | Đồ án mẫu (Word, 153 trang) | Tham khảo cách làm thực tế |
-| `mau-2-datn.pdf` | Đồ án mẫu (Google Docs, 144 trang) | Tham khảo cách làm thực tế |
+| `qd-4228-phu-luc.pdf` | Appendices 1 and 2 of QĐ 4228/QĐ-HV (scan, 15 pages) | **Binding rules** |
+| `mau-1-nguyen-ngoc-long-B21DCCN078.pdf` | Sample thesis (Word, 153 pages) | Reference for real-world practice |
+| `mau-2-datn.pdf` | Sample thesis (Google Docs, 144 pages) | Reference for real-world practice |
 
-Hai đồ án mẫu được làm **trước** QĐ 4228, nên chúng lệch quy định ở nhiều chỗ (không có header/footer đúng mẫu, bìa ghi "Khoa CNTT 1" thay vì "Bộ Khoa học và Công nghệ", có trang nhận xét GV). Khi mẫu và quy định khác nhau, **theo quy định**. Chỉ học từ mẫu những gì quy định không nói (cách viết chương, mật độ hình, bảng phân công).
+Both sample theses predate QĐ 4228, so they deviate from the rules in many places (no proper header/footer, the cover says "Khoa CNTT 1" instead of "Bộ Khoa học và Công nghệ", they include a supervisor comments page). When a sample and the rules differ, **follow the rules**. Learn from the samples only what the rules do not cover (how chapters are written, figure density, the task allocation table).
 
-Quy cách chi tiết từng mục: [references/quy-cach.md](references/quy-cach.md).
+Detailed rules for each part: [references/quy-cach.md](references/quy-cach.md).
 
-## Thứ tự bắt buộc của quyển
+## Required order of the thesis
 
-1. Bìa ngoài (bìa cứng) + gáy — Mẫu 1
-2. Trang lót (để trắng)
-3. Bìa phụ — Mẫu 2
-4. Phê duyệt, giao nhiệm vụ đề tài (có đủ chữ ký)
-5. Trang phân công nhiệm vụ nhóm + nhóm tự đánh giá — Mẫu 3 (làm theo nhóm)
-6. Lời cam đoan — Mẫu 5
-7. Lời cảm ơn — Mẫu 6
-8. Mục lục — Mẫu 7
-9. Danh mục các ký hiệu và chữ viết tắt — Mẫu 8
-10. Danh mục các bảng — Mẫu 9
-11. Danh mục các hình vẽ — Mẫu 9
-12. Mở đầu
-13. Chương 1 … Chương N
-14. Kết luận, kiến nghị
-15. Tài liệu tham khảo — Mẫu 11
-16. Phụ lục (nếu có)
+1. Outer cover (hard cover) + spine — Form 1 (Mẫu 1)
+2. Fly leaf (left blank)
+3. Inner cover — Form 2
+4. Approval and assignment page (fully signed)
+5. Group task allocation + group self-assessment — Form 3 (group theses)
+6. Statement of originality ("Lời cam đoan") — Form 5
+7. Acknowledgements ("Lời cảm ơn") — Form 6
+8. Table of contents ("Mục lục") — Form 7
+9. List of symbols and abbreviations ("Danh mục các ký hiệu và chữ viết tắt") — Form 8
+10. List of tables ("Danh mục các bảng") — Form 9
+11. List of figures ("Danh mục các hình vẽ") — Form 9
+12. Introduction ("Mở đầu")
+13. Chapter 1 … Chapter N
+14. Conclusions and recommendations ("Kết luận, kiến nghị")
+15. References ("Tài liệu tham khảo") — Form 11
+16. Appendices ("Phụ lục", if any)
 
-Số trang dạng `i, ii, iii` từ Lời cảm ơn đến Danh mục hình vẽ; dạng `1, 2, 3` từ Mở đầu đến hết Phụ lục.
+Page numbers are `i, ii, iii` from the Acknowledgements to the List of figures, and `1, 2, 3` from the Introduction to the end of the Appendices.
 
-## Quy cách cốt lõi (tóm tắt)
+## Core rules (summary)
 
-- Khổ A4. Lề trên/dưới 2,0 cm; lề trái 3,0 cm; lề phải 2,0 cm; header/footer 1,0 cm (xem mâu thuẫn ở dưới).
-- Times New Roman cỡ 12 (hoặc 13), căn đều hai bên, giãn đoạn trước/sau 3 pt, giãn dòng 1,1–1,2.
-- Tiêu đề chương: IN HOA, đậm, cỡ 13–15. Đề mục trong chương: đậm, cỡ 13. Toàn quyển thống nhất font, cỡ, kiểu cho cùng cấp đề mục.
-- Đánh số đề mục `1.1`, `1.1.1`, `1.1.1.a`. Công thức đánh số sát lề phải.
-- Hình: số thứ tự và tên ghi **dưới** hình. Bảng và hình đánh số `Chương.thứ tự` (ví dụ Bảng 2.3), có ghi chú, giải thích, nguồn trích dưới mỗi bảng/hình.
-- Header: trái "Đồ án tốt nghiệp Đại học", phải "Chương và tên chương". Footer: trái "Tên sinh viên, tên lớp", phải số trang.
-- Viết tắt: giải nghĩa trong ngoặc ở lần đầu, rồi đưa vào Danh mục ký hiệu và chữ viết tắt, xếp theo A, B, C.
-- Không trích tục ngữ, thành ngữ, không dùng hoa văn hay hình trang trí ở đầu trang, chương, mục. Không dùng font thư pháp.
-- Tài liệu tham khảo chia Tiếng Việt / Tiếng Anh / Website, xếp theo abc tên tác giả.
+- A4 paper. Top/bottom margins 2.0 cm; left 3.0 cm; right 2.0 cm; header/footer 1.0 cm (see the contradiction below).
+- Times New Roman 12 pt (or 13), justified, 3 pt before/after paragraphs, line spacing 1.1–1.2.
+- Chapter titles: UPPER CASE, bold, 13–15 pt. Headings inside a chapter: bold, 13 pt. Font, size and style must be consistent for each heading level across the whole thesis.
+- Heading numbers `1.1`, `1.1.1`, `1.1.1.a`. Equation numbers flush right.
+- Figures: number and caption **below** the figure. Tables and figures are numbered `chapter.index` (e.g. "Bảng 2.3"), with notes, explanation and source under each table or figure.
+- Header: left "Đồ án tốt nghiệp Đại học", right the chapter number and title. Footer: left the student name and class, right the page number.
+- Abbreviations: spell out in brackets on first use, then list in the List of symbols and abbreviations, sorted A, B, C.
+- No proverbs or idioms, no ornaments or decorative images at the top of pages, chapters or sections. No calligraphic fonts.
+- References split into Vietnamese ("Tiếng Việt") / English ("Tiếng Anh") / Websites, sorted alphabetically by author.
 
-## Điểm quy định tự mâu thuẫn — phải hỏi GVHD hoặc khoa
+## Contradictions in the rules — ask the supervisor or the faculty
 
-| Điểm | Mục II.5 (văn bản) | Mẫu 10 (trang nội dung) |
+| Point | Section II.5 (text) | Form 10 (content page) |
 | --- | --- | --- |
-| Lề | trái 3,0; trên/dưới/phải 2,0 | trái 2,0; phải 3,0; trên/dưới 2,0 |
-| Header/footer | Header: "Đồ án tốt nghiệp Đại học" + chương; Footer: tên SV, lớp + số trang | Số trang ở header; tên GVHD và SVTH ở footer, cỡ 10 |
+| Margins | left 3.0; top/bottom/right 2.0 | left 2.0; right 3.0; top/bottom 2.0 |
+| Header/footer | Header: "Đồ án tốt nghiệp Đại học" + chapter; Footer: student name, class + page number | Page number in the header; supervisor and student names in the footer, 10 pt |
 
-Mặc định trong skill: theo **mục II.5** (lề trái 3 cm là lề đóng gáy). Ghi lại quyết định cuối cùng vào `references/quy-cach.md` khi đã hỏi.
+Default in this skill: follow **section II.5** (the 3 cm left margin is the binding edge). Record the final decision in `references/quy-cach.md` once it has been confirmed.
 
-Các điểm khác cần lưu ý: Phụ lục 1 nhảy từ Mẫu 3 sang Mẫu 5 (không có Mẫu 4 trong bản scan); Lời cam đoan có mẫu (Mẫu 5) nhưng không nằm trong danh sách bố cục mục I. Vẫn đặt Lời cam đoan trước Lời cảm ơn.
+Also note: Appendix 1 jumps from Form 3 to Form 5 (there is no Form 4 in the scan); the Statement of originality has a form (Form 5) but is not in the layout list of section I. Still place it before the Acknowledgements.
 
-## Tài nguyên
+## Assets
 
-| Đường dẫn (trong skill) | Mô tả | Cách dùng |
+| Path (inside the skill) | Description | Use |
 | --- | --- | --- |
-| `assets/logo/ptit-logo.png` | Logo PTIT, 197×256 px, nền trắng | Bìa ngoài, bìa phụ. Mẫu đặt rộng ~101 pt (~3,6 cm) |
-| `assets/khung/khung-bia-mau1.png` | Khung viền hoa văn bìa, viền xanh (1071×1600) | Tùy chọn; mẫu 1 đặt tại (59,76)–(560,760) pt |
-| `assets/khung/khung-bia-mau2.png` | Khung viền hoa văn bìa, viền đen (1370×2048) | Tùy chọn; mẫu 2 đặt tại (50,32)–(551,716) pt |
-| `assets/mau-qd4228/*.png` | Ảnh từng mẫu biểu của QĐ 4228 (Mẫu 1–3, 5–11) | Đối chiếu bố cục khi dựng trang |
+| `assets/logo/ptit-logo.png` | PTIT logo, 197×256 px, white background | Outer and inner cover. The samples place it ~101 pt wide (~3.6 cm) |
+| `assets/khung/khung-bia-mau1.png` | Ornamental cover border, blue (1071×1600) | Optional; sample 1 places it at (59,76)–(560,760) pt |
+| `assets/khung/khung-bia-mau2.png` | Ornamental cover border, black (1370×2048) | Optional; sample 2 places it at (50,32)–(551,716) pt |
+| `assets/mau-qd4228/*.png` | Image of each official form in QĐ 4228 (Forms 1–3, 5–11) | Compare layouts when building pages |
 
-Khung viền hoa văn chỉ có trong đồ án mẫu, **không có trong Mẫu 1/Mẫu 2 của QĐ** (mẫu QĐ dùng khung chữ nhật đơn). Logo độ phân giải thấp; nếu in bìa cứng, xin file logo gốc từ khoa.
+The ornamental borders only appear in the sample theses, **not in Forms 1/2 of the decision** (the official forms use a plain rectangle). The logo is low resolution; for a printed hard cover, ask the faculty for the original logo file.
 
-## Công cụ trích từ PDF
+## Extracting from PDFs
 
-`scripts/pdf_tool.py` (cần PyMuPDF, chạy bằng `uv run --with pymupdf python …`):
+`scripts/pdf_tool.py` (needs PyMuPDF, run with `uv run --with pymupdf python …`):
 
 ```bash
-uv run --with pymupdf python .claude/skills/ptit-do-an/scripts/pdf_tool.py info <tệp mẫu>.pdf
+uv run --with pymupdf python .claude/skills/ptit-do-an/scripts/pdf_tool.py info <sample>.pdf
 ```
 
-- `info`: font, cỡ chữ, lề ước lượng. PDF scan (như QĐ 4228) báo không có lớp chữ.
-- `skeleton`: dòng đầu/cuối từng trang để dựng lại thứ tự trang và mục lục.
-- `images --page N --out DIR`: trích mọi ảnh của trang (logo, khung) kèm tọa độ đặt.
-- `render --pages 4-13 --out DIR`: xuất trang thành PNG để đọc bản scan bằng Read.
+- `info`: fonts, sizes, estimated margins. A scanned PDF (such as QĐ 4228) reports no text layer.
+- `skeleton`: first/last lines of each page, to rebuild the page order and table of contents.
+- `images --page N --out DIR`: extract every image on a page (logo, borders) with its placement.
+- `render --pages 4-13 --out DIR`: render pages to PNG so a scan can be read with Read.
 
-## Quy trình làm quyển
+## Workflow
 
-1. Chốt thông tin đề tài (tên đề tài, GVHD, mã SV, lớp, chuyên ngành) với người dùng. Không tự điền mã SV, lớp, ngày tháng; để placeholder `[...]` và hỏi.
-2. Dựng các trang đầu (bìa → danh mục) theo đúng thứ tự trên, đối chiếu ảnh trong `assets/mau-qd4228/`.
-3. Viết Mở đầu và từng chương theo khung. Nội dung kỹ thuật lấy từ các nguồn tin cậy đã gắn vào dự án (xem AGENTS.md); số liệu chỉ lấy từ nguồn đo, không làm tròn lại hay thêm số mới.
-4. Văn phong: dùng skill `academic-prose` (tiếng Việt học thuật, gỡ mẫu câu AI) cho từng chương sau khi có nội dung.
-5. Rà trước khi nộp bằng checklist trong `references/quy-cach.md` §Checklist.
-6. Tóm tắt/slide bảo vệ: 8–16 trang hoặc slide, trình bày 10–12 phút (Hội đồng cho tối đa 20 phút).
+1. Confirm the thesis details (title, supervisor, student ID, class, major) with the user. Never fill in student IDs, classes or dates yourself; leave a `[...]` placeholder and ask.
+2. Build the front matter (cover → lists) in the order above, comparing against the images in `assets/mau-qd4228/`.
+3. Write the Introduction and each chapter following the structure. Technical content comes from the trusted sources attached to the project (see AGENTS.md); figures come only from measured sources, never re-rounded or invented.
+4. Style: once a chapter has content, run it through the `academic-prose` skill (academic Vietnamese, removing AI sentence patterns).
+5. Check before submission with the checklist in `references/quy-cach.md` §Checklist.
+6. Defense summary/slides: 8–16 pages or slides, presented in 10–12 minutes (the committee allows at most 20 minutes).
 
-## Biên dịch quyển LaTeX
+## Compiling the LaTeX thesis
 
-- OfficeLLM tự biên dịch bằng Tectonic (`tectonic -X compile main.tex --outdir build`) mỗi khi lưu; PDF ra `build/main.pdf`.
-- Overleaf: Menu → Compiler → **XeLaTeX**. Overleaf không có Times New Roman nên tự chuyển sang TeX Gyre Termes (cùng mẫu chữ).
-- Thông tin bìa, tên SV, lớp, GVHD chỉ sửa ở `cauhinh/thong-tin.tex`; định dạng ở `cauhinh/dinh-dang.tex`.
-- Trang nhiệm vụ đã ký: lưu bản quét thành `trang-dau/nhiem-vu-da-ky.pdf`, tự được chèn.
-- Sau khi biên dịch, cảnh báo `Underfull` ở mục lục và tài liệu tham khảo là vô hại; `Overfull` thì phải sửa.
+- OfficeLLM compiles with Tectonic (`tectonic -X compile main.tex --outdir build`) on every save; the PDF goes to `build/main.pdf`.
+- Overleaf: Menu → Compiler → **XeLaTeX**. Overleaf has no Times New Roman, so it falls back to TeX Gyre Termes (the same typeface design).
+- Cover details, student name, class and supervisor are edited only in `cauhinh/thong-tin.tex`; formatting lives in `cauhinh/dinh-dang.tex`.
+- Signed assignment page: save the scan as `trang-dau/nhiem-vu-da-ky.pdf` and it is inserted automatically.
+- After compiling, `Underfull` warnings in the table of contents and references are harmless; `Overfull` warnings must be fixed.

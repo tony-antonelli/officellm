@@ -21,7 +21,7 @@ const CHUNK_LINES: usize = 30;
 const CHUNK_STEP: usize = 25;
 const CHUNK_CHARS: usize = 3000;
 const MAX_FILE: u64 = 512 * 1024;
-const PAGE_MARK: &str = "## Trang ";
+const PAGE_MARKS: [&str; 2] = ["## Page ", "## Trang "];
 const SNIPPET: usize = 220;
 const PER_FILE: usize = 2;
 
@@ -76,7 +76,12 @@ fn stamp(path: &Path) -> Option<(String, u64)> {
 }
 
 fn page_of(line: &str) -> Option<usize> {
-    line.strip_prefix(PAGE_MARK)?.trim().parse().ok()
+    PAGE_MARKS
+        .iter()
+        .find_map(|m| line.strip_prefix(m))?
+        .trim()
+        .parse()
+        .ok()
 }
 
 fn chunks(text: &str) -> Vec<(usize, Option<usize>, String)> {
@@ -343,11 +348,11 @@ mod tests {
         fs::create_dir_all(&root).unwrap();
         let db = root.join("search.db");
         let copy = root.join("report.md");
-        let mut text = String::from("## Trang 1\n\nMở đầu.\n");
+        let mut text = String::from("## Page 1\n\nMở đầu.\n");
         for i in 0..40 {
             text.push_str(&format!("dòng đệm {i}\n"));
         }
-        text.push_str("## Trang 2\n\nBộ lập lịch P2C chọn máy có độ trễ thấp nhất.\n");
+        text.push_str("## Page 2\n\nBộ lập lịch P2C chọn máy có độ trễ thấp nhất.\n");
         fs::write(&copy, &text).unwrap();
         let code = root.join("sched.go");
         fs::write(&code, "package sched\nfunc PickWorker() {}\n").unwrap();

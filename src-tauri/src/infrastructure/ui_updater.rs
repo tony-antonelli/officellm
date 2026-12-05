@@ -79,7 +79,10 @@ pub fn channel() -> String {
 }
 
 pub fn enabled() -> bool {
-    !tauri::is_dev() && std::env::var("OFFICELLM_UI_UPDATES").map(|v| v != "0").unwrap_or(true)
+    !tauri::is_dev()
+        && std::env::var("OFFICELLM_UI_UPDATES")
+            .map(|v| v != "0")
+            .unwrap_or(true)
 }
 
 impl UiUpdater {
@@ -157,7 +160,11 @@ impl UiUpdater {
             "{}/v1/app/update?channel={}&appVersion={}&bundleId={}",
             self.base, self.channel, app_version, current
         );
-        let mut r = self.agent.get(&url).call().map_err(|e| AppError::msg(e.to_string()))?;
+        let mut r = self
+            .agent
+            .get(&url)
+            .call()
+            .map_err(|e| AppError::msg(e.to_string()))?;
         r.body_mut()
             .with_config()
             .limit(1024 * 1024)
@@ -167,10 +174,17 @@ impl UiUpdater {
 
     fn download(&self, b: &Remote) -> AppResult<Vec<u8>> {
         if b.size > MAX_BUNDLE {
-            return Err(AppError::msg(tr!("Bản cập nhật quá lớn.", "The update is too large.")));
+            return Err(AppError::msg(tr!(
+                "Bản cập nhật quá lớn.",
+                "The update is too large."
+            )));
         }
         let url = format!("{}/v1/app/bundles/{}/archive", self.base, b.id);
-        let mut r = self.agent.get(&url).call().map_err(|e| AppError::msg(e.to_string()))?;
+        let mut r = self
+            .agent
+            .get(&url)
+            .call()
+            .map_err(|e| AppError::msg(e.to_string()))?;
         let bytes = r
             .body_mut()
             .with_config()
@@ -220,7 +234,11 @@ impl UiUpdater {
         let staged = self.store.staged().map(|s| s.map(|b| b.id));
         let notice = Notice {
             version: answer.bundle.as_ref().map(|b| b.version.clone()),
-            message: answer.bundle.as_ref().map(|b| b.message.clone()).unwrap_or_default(),
+            message: answer
+                .bundle
+                .as_ref()
+                .map(|b| b.message.clone())
+                .unwrap_or_default(),
             force: answer.force,
         };
         if answer.force {

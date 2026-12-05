@@ -4,6 +4,7 @@ import { projectsApi, syncApi } from '../../shared/api/client';
 import { useAccount } from '../../shared/account';
 import { timeAgo } from '../../shared/format';
 import { useT, type Dict } from '../../shared/i18n';
+import { openPackage, pickPackage } from '../packages/openPackage';
 import { llmName, usableLlms } from '../../shared/llm';
 import { LlmIcon } from '../../shared/ui/LlmIcon';
 import type { CloudProject, Llm, Recent } from '../../shared/types';
@@ -81,8 +82,12 @@ export default function Home({ llms, onOpen, intent, onIntentDone }: {
     try { await projectsApi.open(dir); onOpen(dir); } catch (e) { setError(String(e)); }
   };
   const openRecent = async (r: Recent) => {
-    if (!r.exists) { setError(t.home.gone(r.path)); return; }
-    onOpen(r.path);
+    if (!r.exists) { setError(t.home.gone(r.package || r.path)); return; }
+    if (!r.package) { onOpen(r.path); return; }
+    try { const p = await openPackage(r.package, t); if (p) onOpen(p); } catch (e) { setError(String(e)); }
+  };
+  const openFile = async () => {
+    try { const p = await pickPackage(t); if (p) onOpen(p); } catch (e) { setError(String(e)); }
   };
   useEffect(() => {
     if (!intent) return;
@@ -122,6 +127,7 @@ export default function Home({ llms, onOpen, intent, onIntentDone }: {
               <h1 className="home-title">{greeting(t)}</h1>
               <p className="home-sub">{t.home.sub}</p>
             </div>
+            <button className="btn ghost" onClick={openFile}><IDoc size={15} /> {t.packages.open}</button>
             <button className="btn ghost" onClick={openFolder}><IFolder size={15} /> {t.rail.openFolder}</button>
           </header>
 
@@ -206,7 +212,7 @@ export default function Home({ llms, onOpen, intent, onIntentDone }: {
             ) : (
               <div className="recent-grid">
                 {shown.map((r) => (
-                  <div key={r.path} className={`recent-card ${r.exists ? '' : 'missing'}`} onClick={() => openRecent(r)} title={r.path}>
+                  <div key={r.path} className={`recent-card ${r.exists ? '' : 'missing'}`} onClick={() => openRecent(r)} title={r.package || r.path}>
                     <Thumb project={r.path} has={r.hasPdf} kind={r.kind} />
                     {!r.exists && <span className="gone-chip">{t.home.missingFolder}</span>}
                     <div className="recent-meta">

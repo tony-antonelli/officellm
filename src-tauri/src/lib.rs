@@ -171,19 +171,32 @@ pub(crate) fn focus_main(app: &tauri::AppHandle) {
     }
 }
 
+static EARLY_OPENS: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
 pub(crate) fn open_packages(app: &tauri::AppHandle, paths: Vec<PathBuf>) {
     let files: Vec<PathBuf> = paths
         .into_iter()
-        .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("oflm")) && p.is_file())
+        .filter(|p| {
+            p.extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("oflm"))
+                && p.is_file()
+        })
         .collect();
     if files.is_empty() {
         return;
     }
-    if let Some(hub) = app.try_state::<Arc<infrastructure::packages::PackageHub>>() {
-        for f in files {
-            hub.queue(f);
+    match app.try_state::<Arc<infrastructure::packages::PackageHub>>() {
+        Some(hub) => {
+            for f in files {
+                hub.queue(f);
+            }
+            let _ = tauri::Emitter::emit(app, "package-open", ());
         }
-        let _ = tauri::Emitter::emit(app, "package-open", ());
+        None => {
+            if let Ok(mut early) = EARLY_OPENS.lock() {
+                early.extend(files);
+            }
+        }
     }
     focus_main(app);
 }
@@ -202,7 +215,10 @@ pub fn run() {
     if hot_enabled {
         infrastructure::hot_ui::install(&mut context, bundles.root());
     }
-    let updates = Arc::new(infrastructure::ui_updater::UiUpdater::new(bundles, hot_enabled));
+    let updates = Arc::new(infrastructure::ui_updater::UiUpdater::new(
+        bundles,
+        hot_enabled,
+    ));
     let builder = tauri::Builder::default();
     #[cfg(desktop)]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _| {
@@ -232,7 +248,17 @@ pub fn run() {
                 }),
             );
             app.manage(hub);
-            open_packages(app.handle(), std::env::args_os().skip(1).map(PathBuf::from).collect());
+            let early = EARLY_OPENS
+                .lock()
+                .map(|mut q| std::mem::take(&mut *q))
+                .unwrap_or_default();
+            open_packages(
+                app.handle(),
+                early
+                    .into_iter()
+                    .chain(std::env::args_os().skip(1).map(PathBuf::from))
+                    .collect(),
+            );
             updates.start(app.handle());
             app.manage(updates.clone());
             let handle = app.handle().clone();
@@ -326,7 +352,10 @@ pub fn run() {
         .run(|app, event| match event {
             #[cfg(any(target_os = "macos", target_os = "ios"))]
             tauri::RunEvent::Opened { urls } => {
-                open_packages(app, urls.iter().filter_map(|u| u.to_file_path().ok()).collect());
+                open_packages(
+                    app,
+                    urls.iter().filter_map(|u| u.to_file_path().ok()).collect(),
+                );
             }
             tauri::RunEvent::Exit => {
                 if let Some(hub) = app.try_state::<Arc<infrastructure::packages::PackageHub>>() {
