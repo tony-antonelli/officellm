@@ -106,6 +106,71 @@ describe('projects', () => {
     expect((await stranger.json('/v1/invites/accept', 'POST', { token: 'inv_nope' })).status).toBe(410);
   });
 
+  it('keeps comments in step with the commenter role and hides member emails from viewers', async () => {
+    const owner = await user('vinh');
+    const reader = await user('yen');
+    const muted = await user('tuan');
+    const p = (await (await owner.json('/v1/projects', 'POST', { name: 'Báo cáo' })).json()) as { id: string };
+
+    const commenter = (await (await owner.json(`/v1/projects/${p.id}/invites`, 'POST', { role: 'commenter' })).json()) as { token: string };
+    await reader.json('/v1/invites/accept', 'POST', { token: commenter.token });
+    const view = (await (await owner.json(`/v1/projects/${p.id}/invites`, 'POST', { role: 'viewer' })).json()) as { token: string };
+    await muted.json('/v1/invites/accept', 'POST', { token: view.token });
+
+    const added = await reader.json(`/v1/projects/${p.id}/comments`, 'POST', { path: 'chuong-1.tex', line: 12, quote: '  câu này lặp ý  ', body: 'Bỏ bớt nhé.' });
+    expect(added.status).toBe(201);
+    const comment = (await added.json()) as { id: string; line: number; quote: string; resolved: boolean; author: { name: string } };
+    expect(comment).toMatchObject({ line: 12, quote: 'câu này lặp ý', resolved: false, author: { name: 'yen' } });
+
+    expect((await muted.json(`/v1/projects/${p.id}/comments`, 'POST', { path: 'a.tex', line: 1, body: 'x' })).status).toBe(403);
+    expect((await muted.json(`/v1/projects/${p.id}/comments`, 'POST', { path: 'a.tex', line: 0, body: 'x' })).status).toBe(403);
+    const longQuote = await reader.json(`/v1/projects/${p.id}/comments`, 'POST', { path: 'a.tex', line: 1, quote: 'q'.repeat(900), body: 'x' });
+    expect(((await longQuote.json()) as { quote: string }).quote.length).toBe(400);
+
+    const seenByViewer = (await (await muted.call(`/v1/projects/${p.id}/comments?path=chuong-1.tex`)).json()) as { comments: { id: string }[] };
+    expect(seenByViewer.comments.map((c) => c.id)).toEqual([comment.id]);
+
+    expect((await muted.json(`/v1/projects/${p.id}/comments/${comment.id}`, 'PATCH', { resolved: true })).status).toBe(403);
+    expect((await reader.json(`/v1/projects/${p.id}/comments/${comment.id}`, 'PATCH', { body: 'Câu này lặp ý, bỏ đi.' })).status).toBe(200);
+    expect((await muted.call(`/v1/projects/${p.id}/comments/${comment.id}`, { method: 'DELETE' })).status).toBe(403);
+    expect((await reader.call(`/v1/projects/${p.id}/comments/${comment.id}`, { method: 'DELETE' })).status).toBe(204);
+
+    const members = (await (await muted.call(`/v1/projects/${p.id}/members`)).json()) as { members: { name: string; email: string | null }[] };
+    expect(members.members.find((m) => m.name === 'vinh')?.email).toBeNull();
+    expect(members.members.find((m) => m.name === 'tuan')?.email).toBe('tuan@example.com');
+  });
+
+  it('lists, revokes and marks invite codes and projects as read', async () => {
+    const owner = await user('xuan');
+    const guest = await user('wai');
+    const p = (await (await owner.json('/v1/projects', 'POST', { name: 'Chung' })).json()) as { id: string };
+    const made = (await (await owner.json(`/v1/projects/${p.id}/invites`, 'POST', { role: 'editor' })).json()) as { id: string; token: string };
+
+    const listed = (await (await owner.call(`/v1/projects/${p.id}/invites`)).json()) as { invites: { id: string; role: string; uses: number; expired: boolean }[] };
+    expect(listed.invites).toEqual([expect.objectContaining({ id: made.id, role: 'editor', uses: 0, expired: false })]);
+    expect((await guest.call(`/v1/projects/${p.id}/invites`)).status).toBe(404);
+
+    await guest.json('/v1/invites/accept', 'POST', { token: made.token });
+    const used = (await (await owner.call(`/v1/projects/${p.id}/invites`)).json()) as { invites: { uses: number }[] };
+    expect(used.invites[0].uses).toBe(1);
+
+    const outer = (await (await guest.call('/v1/projects')).json()) as { projects: { unread: boolean }[] };
+    expect(outer.projects[0].unread).toBe(true);
+    expect((await guest.json(`/v1/projects/${p.id}/seen`, 'POST', {})).status).toBe(200);
+    const inner = (await (await guest.call('/v1/projects')).json()) as { projects: { unread: boolean }[] };
+    expect(inner.projects[0].unread).toBe(false);
+
+    await new Promise((r) => setTimeout(r, 5));
+    expect((await owner.json(`/v1/projects/${p.id}/comments`, 'POST', { path: 'a.tex', line: 1, body: 'Xem lại nhé' })).status).toBe(201);
+    const lit = (await (await guest.call('/v1/projects')).json()) as { projects: { unread: boolean }[] };
+    expect(lit.projects[0].unread).toBe(true);
+
+    expect((await owner.call(`/v1/projects/${p.id}/invites/${made.id}`, { method: 'DELETE' })).status).toBe(204);
+    expect(((await (await owner.call(`/v1/projects/${p.id}/invites`)).json()) as { invites: unknown[] }).invites).toEqual([]);
+    const dead = await (await user('xuan2')).json('/v1/invites/accept', 'POST', { token: made.token });
+    expect(dead.status).toBe(410);
+  });
+
   it('accepts gzip blobs, serves them back compressed and caps project size', async () => {
     const a = await user('hoa');
     const p = (await (await a.json('/v1/projects', 'POST', { name: 'Nén' })).json()) as { id: string };
@@ -259,8 +324,12 @@ describe('projects', () => {
     expect(seen.people.map((x) => x.name).sort()).toEqual(['lan', 'minh']);
     expect(seen.people[0].device).toBe('mac');
 
-    b.ws.send(JSON.stringify({ type: 'focus', file: 'chuong-2.tex' }));
-    await a.next((m) => m.type === 'presence' && (m.people as { name: string; file: string | null }[]).some((x) => x.name === 'minh' && x.file === 'chuong-2.tex'));
+    b.ws.send(JSON.stringify({ type: 'focus', file: 'chuong-2.tex', line: 42 }));
+    const focused = (await a.next((m) => m.type === 'presence' && (m.people as { name: string; file: string | null; line: number }[]).some((x) => x.name === 'minh' && x.file === 'chuong-2.tex'))) as unknown as { people: { name: string; line: number }[] };
+    expect(focused.people.find((x) => x.name === 'minh')?.line).toBe(42);
+    b.ws.send(JSON.stringify({ type: 'focus', file: 'chuong-2.tex', line: -3 }));
+    const clamped = (await a.next((m) => m.type === 'presence' && (m.people as { name: string; line: number }[]).some((x) => x.name === 'minh' && x.line === 0))) as unknown as { people: { name: string; line: number }[] };
+    expect(clamped.people.find((x) => x.name === 'minh')?.line).toBe(0);
 
     const h = await upload(owner, p.id, 'truc tiep');
     const v = (await (await owner.json(`/v1/projects/${p.id}/versions`, 'POST', { parent: null, files: { 'a.tex': h } })).json()) as { id: string };

@@ -28,7 +28,7 @@
             "-Playout=smetana",
             "-failfast2",
             "-tlatex:nopreamble",
-            "${project}/hinh/uml"
+            "${project}/hinh/uml/*.puml"
           ],
           "cwd": "${project}",
           "timeoutSecs": 300

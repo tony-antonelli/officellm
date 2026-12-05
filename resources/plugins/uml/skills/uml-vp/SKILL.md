@@ -24,7 +24,7 @@ This skill belongs to the `uml` plugin. The plugin folder is two levels above th
 1. Write `hinh/uml/<name>.puml`, the name in lowercase ASCII joined by hyphens. Line 2 is always `!include vp-style.puml`, or `!include vp-erd.puml` for an ERD. Do not copy the style files into the project: the render command adds the plugin's `styles/` folder to PlantUML's include path. Do not set colors inside a diagram.
 2. Write the labels in the document's language. Keep code identifiers as they are in the code.
 3. Render: run
-   `<plugin>/bin/jre/bin/java -Djava.awt.headless=true -Dplantuml.include.path=<plugin>/styles -jar <plugin>/bin/plantuml.jar -charset UTF-8 -Playout=smetana -failfast2 -tlatex:nopreamble hinh/uml`
+   `<plugin>/bin/jre/bin/java -Djava.awt.headless=true -Dplantuml.include.path=<plugin>/styles -jar <plugin>/bin/plantuml.jar -charset UTF-8 -Playout=smetana -failfast2 -tlatex:nopreamble "hinh/uml/*.puml"`
    from the project folder, or ask the user to choose **UML > Vẽ lại mọi sơ đồ** in the top bar. It writes `hinh/uml/<name>.tex` next to each source. A syntax error is reported as `Error line N`; fix that line and render again.
 4. Insert it:
    ```latex
