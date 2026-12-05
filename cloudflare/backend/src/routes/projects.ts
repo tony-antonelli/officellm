@@ -3,6 +3,7 @@ import { randomToken, sha256Hex, sha256HexBytes } from '../crypto';
 import type { AppEnv, Bindings } from '../env';
 import { requireUser } from '../sessions';
 import { listEvents, recordEvents, versionEvents } from '../events';
+import { deliver, parseMentions, plainBody, type Notice } from '../notify';
 
 export type Role = 'owner' | 'editor' | 'commenter' | 'viewer';
 
@@ -512,15 +513,34 @@ projects.post('/:id/seen', async (c) => {
   return c.json({ seenAt: now });
 });
 
-type CommentRow = { id: string; author_id: string; author_name: string | null; path: string; line: number; quote: string; body: string; resolved: number; created_at: number; updated_at: number };
+type CommentRow = { id: string; author_id: string; author_name: string | null; parent_id: string | null; path: string; line: number; quote: string; body: string; resolved: number; created_at: number; updated_at: number };
+type ReactionRow = { comment_id: string; emoji: string; user_id: string };
 
-const describeComment = (r: CommentRow) => ({
+const REACTIONS = ['👍', '❤️', '😄', '🎉', '👀', '✅', '🙏', '🔥'];
+
+function reactionsOf(rows: ReactionRow[], me: string) {
+  const by = new Map<string, Map<string, { count: number; mine: boolean }>>();
+  for (const r of rows) {
+    const per = by.get(r.comment_id) ?? new Map();
+    const cur = per.get(r.emoji) ?? { count: 0, mine: false };
+    per.set(r.emoji, { count: cur.count + 1, mine: cur.mine || r.user_id === me });
+    by.set(r.comment_id, per);
+  }
+  return (id: string) => [...(by.get(id) ?? new Map()).entries()]
+    .sort((a, b) => REACTIONS.indexOf(a[0]) - REACTIONS.indexOf(b[0]))
+    .map(([emoji, v]) => ({ emoji, count: v.count, mine: v.mine }));
+}
+
+const describeComment = (r: CommentRow, reactions: { emoji: string; count: number; mine: boolean }[] = []) => ({
   id: r.id,
   author: { id: r.author_id, name: r.author_name ?? '' },
+  parentId: r.parent_id,
   path: r.path,
   line: r.line,
   quote: r.quote,
   body: r.body,
+  mentions: parseMentions(r.body),
+  reactions,
   resolved: r.resolved === 1,
   createdAt: r.created_at,
   updatedAt: r.updated_at,
@@ -529,6 +549,7 @@ const describeComment = (r: CommentRow) => ({
 const MAX_BODY = 4000;
 const MAX_QUOTE = 400;
 const MAX_LINE = 10_000_000;
+const EXCERPT = 280;
 
 const cleanBody = (v: unknown) => (typeof v === 'string' ? v.trim().slice(0, MAX_BODY) : '');
 
@@ -537,6 +558,53 @@ async function readComment(env: Bindings, projectId: string, cid: string) {
     'SELECT c.*, u.name AS author_name FROM project_comments c LEFT JOIN users u ON u.id = c.author_id WHERE c.project_id = ? AND c.id = ?',
   ).bind(projectId, cid).first<CommentRow>();
   return row;
+}
+
+async function reactionsFor(env: Bindings, ids: string[], me: string) {
+  if (ids.length === 0) return reactionsOf([], me);
+  const rows = await env.DB.prepare(
+    `SELECT comment_id, emoji, user_id FROM comment_reactions WHERE comment_id IN (${ids.map(() => '?').join(',')})`,
+  ).bind(...ids).all<ReactionRow>();
+  return reactionsOf(rows.results, me);
+}
+
+async function projectReactions(env: Bindings, projectId: string, me: string) {
+  const rows = await env.DB.prepare(
+    'SELECT r.comment_id, r.emoji, r.user_id FROM comment_reactions r JOIN project_comments c ON c.id = r.comment_id WHERE c.project_id = ?',
+  ).bind(projectId).all<ReactionRow>();
+  return reactionsOf(rows.results, me);
+}
+
+async function commentNotices(env: Bindings, project: ProjectRow, comment: CommentRow, actor: { id: string; name: string }, previous = '') {
+  const members = await env.DB.prepare('SELECT user_id FROM project_members WHERE project_id = ?')
+    .bind(project.id).all<{ user_id: string }>();
+  const inProject = new Set(members.results.map((m) => m.user_id));
+  const before = new Set(parseMentions(previous).filter((m) => m.kind === 'user').map((m) => m.id));
+  const excerpt = plainBody(comment.body).slice(0, EXCERPT);
+  const root = comment.parent_id ? await readComment(env, project.id, comment.parent_id) : null;
+  const mail = { line: comment.line, quote: (root ?? comment).quote, full: plainBody(comment.body).slice(0, 2000), thread: root ? plainBody(root.body).slice(0, 400) : '' };
+  const base = { projectId: project.id, projectName: project.name, commentId: comment.parent_id ?? comment.id, actor, path: comment.path, excerpt, mail };
+  const notices: Notice[] = [];
+  const told = new Set<string>([actor.id]);
+  for (const m of parseMentions(comment.body)) {
+    if (m.kind !== 'user' || told.has(m.id) || before.has(m.id) || !inProject.has(m.id)) continue;
+    told.add(m.id);
+    notices.push({ ...base, userId: m.id, kind: 'mention' });
+  }
+  if (previous) return notices;
+  if (comment.parent_id) {
+    const thread = await env.DB.prepare(
+      'SELECT DISTINCT author_id FROM project_comments WHERE project_id = ? AND (id = ? OR parent_id = ?)',
+    ).bind(project.id, comment.parent_id, comment.parent_id).all<{ author_id: string }>();
+    for (const t of thread.results) {
+      if (told.has(t.author_id) || !inProject.has(t.author_id)) continue;
+      told.add(t.author_id);
+      notices.push({ ...base, userId: t.author_id, kind: 'reply' });
+    }
+  } else if (!told.has(project.owner_id) && inProject.has(project.owner_id)) {
+    notices.push({ ...base, userId: project.owner_id, kind: 'comment' });
+  }
+  return notices;
 }
 
 projects.get('/:id/comments', async (c) => {
@@ -552,33 +620,73 @@ projects.get('/:id/comments', async (c) => {
     : await c.env.DB.prepare(
         'SELECT c.*, u.name AS author_name FROM project_comments c LEFT JOIN users u ON u.id = c.author_id WHERE c.project_id = ? ORDER BY c.created_at DESC LIMIT ?',
       ).bind(a.project.id, limit).all<CommentRow>();
-  return c.json({ comments: rows.results.map(describeComment) });
+  const reactions = await projectReactions(c.env, a.project.id, c.get('user').id);
+  return c.json({ comments: rows.results.map((r) => describeComment(r, reactions(r.id))) });
 });
 
 projects.post('/:id/comments', async (c) => {
   const a = await access(c, 'commenter');
   if (a instanceof Response) return a;
-  const body = await c.req.json<{ path?: unknown; line?: unknown; quote?: unknown; body?: unknown }>().catch(() => null);
-  const path = typeof body?.path === 'string' ? body.path : '';
-  const line = Number(body?.line);
+  const body = await c.req.json<{ path?: unknown; line?: unknown; quote?: unknown; body?: unknown; parentId?: unknown }>().catch(() => null);
   const text = cleanBody(body?.body);
+  let path = typeof body?.path === 'string' ? body.path : '';
+  let line = Number(body?.line);
+  // The selected text the comment hangs on, so it still makes sense if lines move.
+  let quote = typeof body?.quote === 'string' ? body.quote.trim().slice(0, MAX_QUOTE) : '';
+  let parentId: string | null = null;
+  if (typeof body?.parentId === 'string' && body.parentId) {
+    const parent = await readComment(c.env, a.project.id, body.parentId);
+    if (!parent) return c.json({ error: 'not_found' }, 404);
+    parentId = parent.parent_id ?? parent.id;
+    ({ path, line } = parent);
+    quote = '';
+  }
   if (!validPath(path) || !Number.isInteger(line) || line < 1 || line > MAX_LINE || !text) {
     return c.json({ error: 'invalid_comment' }, 400);
   }
-  // The selected text the comment hangs on, so it still makes sense if lines move.
-  const quote = typeof body?.quote === 'string' ? body.quote.trim().slice(0, MAX_QUOTE) : '';
   const id = crypto.randomUUID();
   const now = Date.now();
   const author = c.get('user');
-  await c.env.DB.batch([
+  const statements = [
     c.env.DB.prepare(
-      'INSERT INTO project_comments (id, project_id, author_id, path, line, quote, body, resolved, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?)',
-    ).bind(id, a.project.id, author.id, path, line, quote, text, now, now),
+      'INSERT INTO project_comments (id, project_id, author_id, parent_id, path, line, quote, body, resolved, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)',
+    ).bind(id, a.project.id, author.id, parentId, path, line, quote, text, now, now),
     // A comment is activity too, so it lights the "new" dot in other members' lists.
     c.env.DB.prepare('UPDATE projects SET updated_at = ? WHERE id = ?').bind(now, a.project.id),
-  ]);
-  await later(c, tellRoom(c.env, a.project.id, '/notify', { type: 'comment', id, author: { id: author.id, name: author.name } }));
-  return c.json(describeComment({ id, author_id: author.id, author_name: author.name, path, line, quote, body: text, resolved: 0, created_at: now, updated_at: now }), 201);
+  ];
+  if (parentId) statements.push(c.env.DB.prepare('UPDATE project_comments SET resolved = 0 WHERE project_id = ? AND id = ?').bind(a.project.id, parentId));
+  await c.env.DB.batch(statements);
+  const row: CommentRow = { id, author_id: author.id, author_name: author.name, parent_id: parentId, path, line, quote, body: text, resolved: 0, created_at: now, updated_at: now };
+  const actor = { id: author.id, name: author.name };
+  await later(c, commentNotices(c.env, a.project, row, actor).then((n) => deliver(c.env, n)));
+  await later(c, tellRoom(c.env, a.project.id, '/notify', { type: 'comment', id, author: actor }));
+  return c.json(describeComment(row), 201);
+});
+
+projects.post('/:id/comments/:cid/reactions', async (c) => {
+  const a = await access(c, 'commenter');
+  if (a instanceof Response) return a;
+  const row = await readComment(c.env, a.project.id, c.req.param('cid'));
+  if (!row) return c.json({ error: 'not_found' }, 404);
+  const body = await c.req.json<{ emoji?: unknown }>().catch(() => null);
+  const emoji = typeof body?.emoji === 'string' ? body.emoji : '';
+  if (!REACTIONS.includes(emoji)) return c.json({ error: 'invalid_reaction' }, 400);
+  const me = c.get('user');
+  const had = await c.env.DB.prepare('DELETE FROM comment_reactions WHERE comment_id = ? AND user_id = ? AND emoji = ?')
+    .bind(row.id, me.id, emoji).run();
+  if (!had.meta.changes) {
+    await c.env.DB.prepare('INSERT INTO comment_reactions (comment_id, user_id, emoji, created_at) VALUES (?, ?, ?, ?)')
+      .bind(row.id, me.id, emoji, Date.now()).run();
+    if (row.author_id !== me.id) {
+      await later(c, deliver(c.env, [{
+        userId: row.author_id, projectId: a.project.id, projectName: a.project.name, commentId: row.parent_id ?? row.id,
+        actor: { id: me.id, name: me.name }, kind: 'reaction', path: row.path, excerpt: `${emoji} ${plainBody(row.body).slice(0, EXCERPT)}`,
+      }]));
+    }
+  }
+  await later(c, tellRoom(c.env, a.project.id, '/notify', { type: 'comment', id: row.id, author: { id: row.author_id, name: row.author_name ?? '' } }));
+  const reactions = await reactionsFor(c.env, [row.id], me.id);
+  return c.json(describeComment(row, reactions(row.id)));
 });
 
 projects.patch('/:id/comments/:cid', async (c) => {
@@ -596,8 +704,14 @@ projects.patch('/:id/comments/:cid', async (c) => {
   const now = Date.now();
   await c.env.DB.prepare('UPDATE project_comments SET body = ?, resolved = ?, updated_at = ? WHERE project_id = ? AND id = ?')
     .bind(text ?? row.body, resolved ?? row.resolved, now, a.project.id, row.id).run();
+  const next = { ...row, body: text ?? row.body, resolved: resolved ?? row.resolved, updated_at: now };
+  if (text !== null) {
+    const actor = { id: c.get('user').id, name: c.get('user').name };
+    await later(c, commentNotices(c.env, a.project, next, actor, row.body).then((n) => deliver(c.env, n)));
+  }
   await later(c, tellRoom(c.env, a.project.id, '/notify', { type: 'comment', id: row.id, author: { id: row.author_id, name: row.author_name ?? '' } }));
-  return c.json(describeComment({ ...row, body: text ?? row.body, resolved: resolved ?? row.resolved, updated_at: now }));
+  const reactions = await reactionsFor(c.env, [row.id], c.get('user').id);
+  return c.json(describeComment(next, reactions(row.id)));
 });
 
 projects.delete('/:id/comments/:cid', async (c) => {
@@ -606,7 +720,7 @@ projects.delete('/:id/comments/:cid', async (c) => {
   const row = await readComment(c.env, a.project.id, c.req.param('cid'));
   if (!row) return c.json({ error: 'not_found' }, 404);
   if (row.author_id !== c.get('user').id && a.role !== 'owner') return c.json({ error: 'forbidden' }, 403);
-  await c.env.DB.prepare('DELETE FROM project_comments WHERE project_id = ? AND id = ?').bind(a.project.id, row.id).run();
+  await c.env.DB.prepare('DELETE FROM project_comments WHERE project_id = ? AND (id = ? OR parent_id = ?)').bind(a.project.id, row.id, row.id).run();
   await later(c, tellRoom(c.env, a.project.id, '/notify', { type: 'comment', id: row.id, deleted: true }));
   return c.body(null, 204);
 });

@@ -6,14 +6,16 @@ import { useAccount } from '../../shared/account';
 import { useT } from '../../shared/i18n';
 import { useFaces } from '../../shared/people';
 import type { Comment, SyncRole } from '../../shared/types';
-import { CommentRow } from './Comments';
+import { CommentThread, groupThreads, splitPage } from './Comments';
+import { MentionBox, handToAgents, useMentionOptions } from './Thread';
 
 export type MarginDraft = { file: string; line: number; quote: string; page: number; y: number };
 export type MarginLayout = { tops: Record<string, number | null>; left: number; room: number };
 
 const GAP = 8;
 
-export default function MarginComments({ host, path, notes, draft, layout, onLayout, onChanged, onCancel, onOpen }: {
+export default function MarginComments({ host, path, notes, draft, layout, focus, onLayout, onChanged, onCancel, onOpen }: {
+  focus?: { id: string; nonce: number } | null;
   host: HTMLElement; path: string; notes: Comment[]; draft: MarginDraft | null; layout: MarginLayout | null;
   onLayout: () => void; onChanged: () => void; onCancel: () => void; onOpen: (file: string, line: number) => void;
 }) {
@@ -22,17 +24,19 @@ export default function MarginComments({ host, path, notes, draft, layout, onLay
   const { account } = useAccount();
   const faces = useFaces(path, true);
   const [role, setRole] = useState<SyncRole | null>(null);
-  const [body, setBody] = useState('');
+  const { canAgents } = useMentionOptions(path);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [active, setActive] = useState<string | null>(null);
   const cards = useRef(new Map<string, HTMLDivElement>());
 
   useEffect(() => { syncApi.members(path).then((m) => setRole(m.role)).catch(() => setRole(null)); }, [path]);
-  useEffect(() => { setBody(''); setError(''); if (draft) setActive('draft'); }, [draft]);
+  useEffect(() => { setError(''); if (draft) setActive('draft'); }, [draft]);
   useEffect(() => { onLayout(); }, [notes, draft]);
+  useEffect(() => { if (focus) setActive(focus.id); }, [focus?.nonce]);
 
-  const shown = notes.filter((c) => layout?.tops[c.id] != null);
+  const { roots, replies } = groupThreads(notes);
+  const shown = roots.filter((c) => layout?.tops[c.id] != null);
   const want = (id: string) => layout?.tops[id] ?? 0;
 
   useLayoutEffect(() => {
@@ -59,12 +63,18 @@ export default function MarginComments({ host, path, notes, draft, layout, onLay
 
   const run = async (f: () => Promise<unknown>, added = false) => {
     setBusy(true); setError('');
-    try { await f(); if (added) onCancel(); onChanged(); } catch (e) { setError(String(e)); } finally { setBusy(false); }
+    try { await f(); if (added) onCancel(); onChanged(); return true; } catch (e) { setError(String(e)); return false; } finally { setBusy(false); }
   };
-  const send = () => {
-    const text = body.trim();
-    if (!draft || !text) return;
-    void run(() => syncApi.commentAdd(path, draft.file, draft.line, draft.quote, text), true);
+  const send = async (text: string) => {
+    if (!draft) return false;
+    const d = draft;
+    let posted: Comment | null = null;
+    const ok = await run(async () => { posted = await syncApi.commentAdd(path, d.file, d.line, d.quote, text); }, true);
+    if (ok && posted) {
+      const p: Comment = posted;
+      handToAgents(path, p, p, canAgents, (b) => t.agentPrompt(d.file, d.line, splitPage(d.quote).quote, b, account?.name ?? ''));
+    }
+    return ok;
   };
   const remove = async (c: Comment) => {
     if (!(await ask(t.commentDeleteConfirm, { kind: 'warning' }))) return;
@@ -74,31 +84,22 @@ export default function MarginComments({ host, path, notes, draft, layout, onLay
   return createPortal(
     <div className="mc-col" style={{ left: layout.left, width }}>
       {shown.map((c) => (
-        <div key={c.id} ref={ref(c.id)} className={`mc-card ${active === c.id ? 'on' : ''}`} onMouseDown={() => setActive(c.id)}>
-          <CommentRow
-            c={c} faces={faces} busy={busy}
-            mine={!!account && c.author.id === account.id}
-            canDelete={!!account && (c.author.id === account.id || role === 'owner')}
-            onOpen={() => onOpen(c.path, c.line)}
-            onChange={(patch) => void run(() => syncApi.commentEdit(path, c.id, patch.body, patch.resolved))}
-            onDelete={() => void remove(c)}
+        <div key={c.id} ref={ref(c.id)} className={`mc-card ${active === c.id ? 'on' : ''} ${focus?.id === c.id ? 'flash' : ''}`} onMouseDown={() => setActive(c.id)}>
+          <CommentThread
+            root={c} replies={replies(c.id)} path={path} faces={faces} busy={busy} role={role}
+            run={(f) => run(f)} onOpen={onOpen} onRemove={(x) => void remove(x)}
           />
         </div>
       ))}
       {draft && layout.tops.draft != null && (
         <div ref={ref('draft')} className="mc-card on draft" onMouseDown={() => setActive('draft')}>
           {draft.quote && <blockquote className="cm-quote">{draft.quote}</blockquote>}
-          <textarea autoFocus value={body} rows={3} placeholder={t.commentPlaceholder} onChange={(e) => setBody(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(); }
-              if (e.key === 'Escape') { e.preventDefault(); onCancel(); }
-            }} />
+          <MentionBox
+            path={path} autoFocus rows={3} busy={busy} placeholder={t.commentPlaceholder} submitLabel={t.commentSend}
+            foot={<span title={t.commentAt(draft.file, draft.line)}>{t.commentAt(draft.file, draft.line)}</span>}
+            onCancel={onCancel} onSubmit={send}
+          />
           {error && <div className="mc-err">{error}</div>}
-          <div className="mc-acts">
-            <span className="muted ellipsis" title={t.commentAt(draft.file, draft.line)}>{t.commentAt(draft.file, draft.line)}</span>
-            <button className="btn sm" disabled={busy} onClick={() => onCancel()}>{dict.common.cancel}</button>
-            <button className="btn primary sm" disabled={busy || !body.trim()} onClick={send}>{t.commentSend}</button>
-          </div>
         </div>
       )}
     </div>,

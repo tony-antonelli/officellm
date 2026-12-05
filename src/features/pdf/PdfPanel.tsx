@@ -19,7 +19,8 @@ export default forwardRef<PdfHandle, {
   path: string; name: string; build: BuildState | null; onAttach: (a: any, update?: boolean) => void;
   onSource: (s: { file: string; line: number }) => void;
   canComment?: boolean; fallbackFile?: string | null; notes?: Comment[]; onChanged?: () => void; statusSlot?: HTMLElement | null;
-}>(function PdfPanel({ path, name, build, onAttach, onSource, canComment, fallbackFile, notes, onChanged, statusSlot }, ref) {
+  focus?: { id: string; nonce: number } | null; onFocused?: (found: boolean) => void;
+}>(function PdfPanel({ path, name, build, onAttach, onSource, canComment, fallbackFile, notes, onChanged, statusSlot, focus, onFocused }, ref) {
   const t = useT();
   const host = useRef<HTMLDivElement>(null);
   const pane = useRef<PdfPane | null>(null);
@@ -61,6 +62,23 @@ export default forwardRef<PdfHandle, {
   const relayoutRef = useRef(relayout);
   relayoutRef.current = relayout;
   const openFindRef = useRef(() => {});
+  const focusedRef = useRef(0);
+  const focusedCb = useRef(onFocused);
+  focusedCb.current = onFocused;
+  useEffect(() => {
+    if (!focus) return;
+    const id = setTimeout(() => { if (focusedRef.current !== focus.nonce) { focusedRef.current = focus.nonce; focusedCb.current?.(false); } }, 6000);
+    return () => clearTimeout(id);
+  }, [focus?.nonce]);
+  useEffect(() => {
+    if (!focus || focusedRef.current === focus.nonce) return;
+    const top = layout?.tops[focus.id];
+    const c = pane.current?.container as HTMLElement | undefined;
+    if (top == null || !c) return;
+    focusedRef.current = focus.nonce;
+    c.scrollTo({ top: Math.max(0, top - c.clientHeight / 3), behavior: 'smooth' });
+    focusedCb.current?.(true);
+  }, [focus?.nonce, layout]);
 
   useImperativeHandle(ref, () => ({ pane: () => pane.current }), []);
 
@@ -194,7 +212,7 @@ export default forwardRef<PdfHandle, {
       )}
       <div className="pdf-panel" ref={host} />
       {margin && canComment !== undefined && (
-        <MarginComments host={margin} path={path} notes={notes ?? []} draft={draft} layout={layout}
+        <MarginComments host={margin} path={path} notes={notes ?? []} draft={draft} layout={layout} focus={focus}
           onLayout={relayout} onOpen={(f, l) => onSource({ file: f, line: l })}
           onCancel={() => setDraft(null)} onChanged={() => onChanged?.()} />
       )}

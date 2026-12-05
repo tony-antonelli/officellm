@@ -41,11 +41,67 @@ fn newest(found: Vec<Install>) -> Option<Install> {
     best
 }
 
+fn bundled(id: &str) -> Vec<PathBuf> {
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from);
+    let mut out = vec![];
+    let apps = |rel: &str, out: &mut Vec<PathBuf>| {
+        if cfg!(target_os = "macos") {
+            out.push(Path::new("/Applications").join(rel));
+            if let Some(h) = &home {
+                out.push(h.join("Applications").join(rel));
+            }
+        }
+    };
+    if let Some(p) = super::runtimes::managed(id) {
+        out.push(p);
+    }
+    match id {
+        "codex" => {
+            apps(
+                "ChatGPT.app/Contents/Resources/codex-cli/bin/codex",
+                &mut out,
+            );
+            apps("ChatGPT.app/Contents/Resources/codex", &mut out);
+            apps("Codex.app/Contents/Resources/codex", &mut out);
+        }
+        "claude" => {
+            if let Some(h) = &home {
+                let exe = if cfg!(windows) {
+                    "claude.exe"
+                } else {
+                    "claude"
+                };
+                out.push(h.join(".claude").join("local").join(exe));
+                out.push(h.join(".local").join("bin").join(exe));
+            }
+        }
+        _ => {}
+    }
+    out
+}
+
+pub(crate) fn forget(id: &str) {
+    picked().lock().unwrap().remove(id);
+}
+
 pub(crate) fn locate(id: &str) -> Option<PathBuf> {
     if let Some(hit) = picked().lock().unwrap().get(id) {
         return hit.as_ref().map(|(p, _)| p.clone());
     }
-    let found = which_all(id)
+    let mut paths = which_all(id);
+    for p in bundled(id) {
+        let canon = std::fs::canonicalize(&p).unwrap_or_else(|_| p.clone());
+        if p.is_file()
+            && !paths
+                .iter()
+                .any(|q| std::fs::canonicalize(q).unwrap_or_else(|_| q.clone()) == canon)
+        {
+            paths.push(p);
+        }
+    }
+    let found = paths
         .into_iter()
         .map(|p| {
             let v = version_of(&p);

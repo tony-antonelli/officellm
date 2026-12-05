@@ -337,14 +337,36 @@ pub struct InviteInfo {
 pub struct Comment {
     pub id: String,
     pub author: Author,
+    #[serde(default)]
+    pub parent_id: Option<String>,
     pub path: String,
     pub line: u64,
     #[serde(default)]
     pub quote: String,
     pub body: String,
+    #[serde(default)]
+    pub mentions: Vec<Mention>,
+    #[serde(default)]
+    pub reactions: Vec<Reaction>,
     pub resolved: bool,
     pub created_at: u64,
     pub updated_at: u64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Mention {
+    pub kind: String,
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Reaction {
+    pub emoji: String,
+    pub count: u64,
+    pub mine: bool,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]

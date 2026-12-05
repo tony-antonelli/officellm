@@ -11,6 +11,8 @@ export type Bindings = {
   GITHUB_CLIENT_ID?: string;
   GITHUB_CLIENT_SECRET?: string;
   ADMIN_TOKEN?: string;
+  RESEND_API_KEY?: string;
+  RESEND_FROM?: string;
 };
 
 export type User = {

@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import ConnectRuntime from '../runtimes/ConnectRuntime';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import appMark from '../../assets/app-mark.svg';
 import { finishOnboarding, useAccount } from '../../shared/account';
@@ -15,7 +16,7 @@ import {
 } from '../../shared/ui/Icons';
 import { AccountCard, SignInButtons } from '../account/AccountPanel';
 
-export type OnboardingIntent = 'new' | 'open' | null;
+export type OnboardingIntent = 'new' | null;
 
 const LANGS: { id: Lang; name: string; sub: string }[] = [
   { id: 'vi', name: 'Tiếng Việt', sub: 'Vietnamese' },
@@ -206,6 +207,7 @@ function ProviderStep({ llms, detecting, picked, setPicked, onRedetect, onNext }
                   <span className="ob-option-title">{l.name}</span>
                   <span className="ob-option-sub">{l.supported ? o.notInstalled : t.llm.soon}</span>
                 </span>
+                {(l.id === 'codex' || l.id === 'claude') && <ConnectRuntime id={l.id} installed={false} primary onDone={onRedetect} />}
                 {l.supported && guide && (
                   <button className="btn sm" onClick={() => setOpen(open === l.id ? null : l.id)}>
                     <IDownload size={13} /> {o.install}

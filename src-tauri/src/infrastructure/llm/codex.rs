@@ -108,8 +108,8 @@ impl AgentRuntime for Codex {
             ID,
             "Codex",
             &tr!(
-                "npm install -g @openai/codex, rồi chạy codex một lần để đăng nhập",
-                "npm install -g @openai/codex, then run codex once to sign in"
+                "Cài app ChatGPT (có sẵn Codex) và đăng nhập, hoặc chạy npm install -g @openai/codex rồi chạy codex một lần để đăng nhập",
+                "Install the ChatGPT app (it ships Codex) and sign in, or run npm install -g @openai/codex, then run codex once to sign in"
             ),
             true,
         )

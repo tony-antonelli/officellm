@@ -131,8 +131,8 @@ impl AgentRuntime for ClaudeCode {
             ID,
             "Claude Code",
             &tr!(
-                "npm install -g @anthropic-ai/claude-code, rồi chạy claude một lần để đăng nhập",
-                "npm install -g @anthropic-ai/claude-code, then run claude once to sign in"
+                "Chạy curl -fsSL https://claude.ai/install.sh | bash (hoặc npm install -g @anthropic-ai/claude-code), rồi chạy claude một lần để đăng nhập",
+                "Run curl -fsSL https://claude.ai/install.sh | bash (or npm install -g @anthropic-ai/claude-code), then run claude once to sign in"
             ),
             true,
         )

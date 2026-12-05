@@ -317,3 +317,58 @@ pub async fn sync_comment_delete(
     })
     .await
 }
+
+#[tauri::command]
+pub async fn sync_comment_reply(
+    s: State<'_, AppState>,
+    path: String,
+    parent: String,
+    body: String,
+) -> AppResult<Comment> {
+    blocking(&s, move |svc| {
+        svc.reply_comment(Path::new(&path), &parent, &body)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn sync_comment_react(
+    s: State<'_, AppState>,
+    path: String,
+    comment: String,
+    emoji: String,
+) -> AppResult<Comment> {
+    blocking(&s, move |svc| {
+        svc.react_comment(Path::new(&path), &comment, &emoji)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn sync_notifications(s: State<'_, AppState>) -> AppResult<serde_json::Value> {
+    blocking(&s, move |svc| svc.notifications()).await
+}
+
+#[tauri::command]
+pub async fn sync_notifications_read(
+    s: State<'_, AppState>,
+    ids: Option<Vec<String>>,
+) -> AppResult<()> {
+    blocking(&s, move |svc| svc.read_notifications(ids.as_deref())).await
+}
+
+#[tauri::command]
+pub async fn sync_notify_prefs(
+    s: State<'_, AppState>,
+    email: Option<bool>,
+) -> AppResult<serde_json::Value> {
+    blocking(&s, move |svc| svc.notify_prefs(email)).await
+}
+
+#[tauri::command]
+pub fn pending_links() -> Vec<String> {
+    crate::APP_LINKS
+        .lock()
+        .map(|mut q| std::mem::take(&mut *q))
+        .unwrap_or_default()
+}

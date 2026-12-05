@@ -2,12 +2,17 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { useAccount } from '../shared/account';
 import { chatApi } from '../shared/api/client';
 import { useT } from '../shared/i18n';
-import { onAppAction, onMenu, onPackage, onPackageOpen } from '../shared/api/events';
+import { onAppAction, onAppLink, onMenu, onPackage, onPackageOpen, isProjectAction } from '../shared/api/events';
 import { message } from '@tauri-apps/plugin-dialog';
 import { packagesApi } from '../shared/api/client';
-import { openPackage } from '../features/packages/openPackage';
+import { openPackage, pickPackage } from '../features/packages/openPackage';
+import { openUrl } from '@tauri-apps/plugin-opener';
+import { getVersion } from '@tauri-apps/api/app';
+import { feedbackUrl, GUIDE_URL, REPO_URL } from '../shared/links';
 import { getT } from '../shared/i18n';
-import { signalApp } from '../shared/appActions';
+import { onAppSignal, signalApp } from '../shared/appActions';
+import { localProject, parseCommentLink, queueFocus } from '../shared/commentLink';
+import { syncApi } from '../shared/api/client';
 import { queuePrompt } from '../shared/pendingPrompt';
 import { updateSettings } from '../shared/settings';
 import type { Llm } from '../shared/types';
@@ -80,6 +85,14 @@ export default function App() {
     chatApi.detectLlms().then(setLlms).catch(() => setLlms([])).finally(() => setDetecting(false));
   }, []);
   useEffect(detect, [detect]);
+  const missing = llms.some((l) => l.supported && !l.available);
+  useEffect(() => {
+    if (!missing) return;
+    const quiet = () => { chatApi.detectLlms().then(setLlms).catch(() => {}); };
+    const id = setInterval(quiet, 120_000);
+    window.addEventListener('focus', quiet);
+    return () => { clearInterval(id); window.removeEventListener('focus', quiet); };
+  }, [missing]);
   useEffect(() => {
     const h = (e: WheelEvent) => { if (e.ctrlKey && !(e.target as HTMLElement)?.closest?.('.pdf-container')) e.preventDefault(); };
     window.addEventListener('wheel', h, { passive: false });
@@ -91,6 +104,25 @@ export default function App() {
     if (action === 'new_tab') t.add();
     if (action === 'close_tab') t.close(t.active);
     if (action === 'settings') setSettings('account');
+    if (action === 'prev_tab') t.step(-1);
+    if (action === 'next_tab') t.step(1);
+    if (action === 'new_project') {
+      if (t.tabs.find((x) => x.id === t.active)?.project) t.add();
+      setIntent('new');
+    }
+    if (action === 'open_file') {
+      void pickPackage(getT()).then((p) => {
+        if (!p) return;
+        const tb = tabsRef.current;
+        const existing = tb.tabs.find((x) => x.project === p);
+        if (existing) tb.select(existing.id); else tb.add(p);
+      }).catch((e) => void message(String(e), { title: 'OfficeLLM', kind: 'error' }));
+    }
+    if (action === 'toggle_theme') updateSettings({ theme: document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark' });
+    if (action === 'help_guide') void openUrl(GUIDE_URL);
+    if (action === 'help_github') void openUrl(REPO_URL);
+    if (action === 'help_feedback') void getVersion().catch(() => '').then((v) => openUrl(feedbackUrl(v, navigator.platform)));
+    if (isProjectAction(action)) signalApp({ type: 'menu', action });
   }), []);
 
   useEffect(() => {
@@ -113,6 +145,28 @@ export default function App() {
       if (e.state === 'error') void message(e.message, { title: p.errorTitle, kind: 'error' });
     });
     return () => { offOpen(); offSave(); };
+  }, []);
+
+  useEffect(() => {
+    const open = async (project: string, comment: string) => {
+      const path = await localProject(project).catch(() => null);
+      if (!path) { void message(getT().notify.notLocal, { title: 'OfficeLLM', kind: 'info' }); return; }
+      const tb = tabsRef.current;
+      if (comment) queueFocus(path, comment);
+      const existing = tb.tabs.find((x) => x.project === path);
+      if (existing) tb.select(existing.id); else tb.add(path);
+      if (comment) signalApp({ type: 'focusComment', path, comment });
+    };
+    const drain = async () => {
+      for (const url of await syncApi.pendingLinks().catch(() => [] as string[])) {
+        const l = parseCommentLink(url);
+        if (l) await open(l.project, l.comment);
+      }
+    };
+    void drain();
+    const offLink = onAppLink(() => void drain());
+    const offSignal = onAppSignal((a) => { if (a.type === 'link') void open(a.project, a.comment); });
+    return () => { offLink(); offSignal(); };
   }, []);
 
   useEffect(() => onAppAction((a) => {
@@ -221,7 +275,7 @@ export default function App() {
       <ActivityDock />
       {settings && (
         <Suspense fallback={null}>
-          <SettingsDialog llms={llms} detecting={detecting} page={settings} onPage={setSettings} onClose={closeSettings} />
+          <SettingsDialog llms={llms} detecting={detecting} onRedetect={detect} page={settings} onPage={setSettings} onClose={closeSettings} />
         </Suspense>
       )}
     </div>

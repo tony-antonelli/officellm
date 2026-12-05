@@ -1,11 +1,17 @@
+import type { ProjectMenuAction } from './api/events';
+
 export type AppAction =
   | { type: 'open'; path: string; prompt?: string | null }
   | { type: 'closed'; path: string }
   | { type: 'refresh'; path: string }
+  | { type: 'link'; project: string; comment: string }
+  | { type: 'focusComment'; path: string; comment: string }
+  | { type: 'agent'; path: string; agent: string; prompt: string }
   | { type: 'skills' }
   | { type: 'plugins' }
   | { type: 'audit'; path: string; kind: string; target: string; title: string }
-  | { type: 'settings'; patch: { lang?: 'vi' | 'en' } };
+  | { type: 'settings'; patch: { lang?: 'vi' | 'en' } }
+  | { type: 'menu'; action: ProjectMenuAction };
 
 const SIGNAL = 'officellm:app-action';
 

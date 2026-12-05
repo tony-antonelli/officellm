@@ -140,6 +140,59 @@ describe('projects', () => {
     expect(members.members.find((m) => m.name === 'tuan')?.email).toBe('tuan@example.com');
   });
 
+  it('threads replies, toggles reactions and notifies mentioned members', async () => {
+    const owner = await user('lan');
+    const helper = await user('minh');
+    const outsider = await user('khoa');
+    const p = (await (await owner.json('/v1/projects', 'POST', { name: 'Luận văn' })).json()) as { id: string };
+    const inv = (await (await owner.json(`/v1/projects/${p.id}/invites`, 'POST', { role: 'commenter' })).json()) as { token: string };
+    await helper.json('/v1/invites/accept', 'POST', { token: inv.token });
+
+    const root = (await (await owner.json(`/v1/projects/${p.id}/comments`, 'POST', {
+      path: 'chuong-2.tex', line: 4, quote: 'đoạn này', body: `Nhờ @[minh](user:${helper.id}) và @[Biên tập](agent:editor) xem lại. @[khoa](user:${outsider.id})`,
+    })).json()) as { id: string; mentions: { kind: string; id: string }[] };
+    expect(root.mentions.map((m) => `${m.kind}:${m.id}`)).toEqual([`user:${helper.id}`, 'agent:editor', `user:${outsider.id}`]);
+
+    const inbox = (await (await helper.call('/v1/notifications')).json()) as { unread: number; items: { id: string; kind: string; projectName: string; excerpt: string }[] };
+    expect(inbox.unread).toBe(1);
+    expect(inbox.items[0]).toMatchObject({ kind: 'mention', projectName: 'Luận văn' });
+    expect(inbox.items[0].excerpt).toContain('@minh');
+    expect(((await (await outsider.call('/v1/notifications')).json()) as { unread: number }).unread).toBe(0);
+
+    await owner.json(`/v1/projects/${p.id}/comments/${root.id}`, 'PATCH', { resolved: true });
+    const reply = await helper.json(`/v1/projects/${p.id}/comments`, 'POST', { parentId: root.id, body: 'Đã sửa.' });
+    expect(reply.status).toBe(201);
+    const r = (await reply.json()) as { id: string; parentId: string; path: string; line: number; quote: string };
+    expect(r).toMatchObject({ parentId: root.id, path: 'chuong-2.tex', line: 4, quote: '' });
+    const nested = (await (await owner.json(`/v1/projects/${p.id}/comments`, 'POST', { parentId: r.id, body: 'Cảm ơn' })).json()) as { parentId: string };
+    expect(nested.parentId).toBe(root.id);
+
+    const ownerInbox = (await (await owner.call('/v1/notifications')).json()) as { items: { kind: string }[] };
+    expect(ownerInbox.items.map((i) => i.kind)).toEqual(['reply']);
+
+    expect((await owner.json(`/v1/projects/${p.id}/comments/${r.id}/reactions`, 'POST', { emoji: '💩' })).status).toBe(400);
+    const liked = (await (await owner.json(`/v1/projects/${p.id}/comments/${r.id}/reactions`, 'POST', { emoji: '👍' })).json()) as { reactions: unknown[] };
+    expect(liked.reactions).toEqual([{ emoji: '👍', count: 1, mine: true }]);
+    const listed = (await (await helper.call(`/v1/projects/${p.id}/comments?path=chuong-2.tex`)).json()) as { comments: { id: string; resolved: boolean; reactions: unknown[] }[] };
+    expect(listed.comments.find((c) => c.id === r.id)?.reactions).toEqual([{ emoji: '👍', count: 1, mine: false }]);
+    expect(listed.comments.find((c) => c.id === root.id)?.resolved).toBe(false);
+    const unliked = (await (await owner.json(`/v1/projects/${p.id}/comments/${r.id}/reactions`, 'POST', { emoji: '👍' })).json()) as { reactions: unknown[] };
+    expect(unliked.reactions).toEqual([]);
+
+    expect((await helper.json('/v1/notifications/read', 'POST', {})).status).toBe(200);
+    const after = (await (await helper.call('/v1/notifications')).json()) as { unread: number; items: { kind: string; read: boolean }[] };
+    expect(after.unread).toBe(0);
+    expect(after.items.map((i) => i.kind)).toEqual(['reaction', 'reply', 'mention']);
+
+    expect(await (await helper.call('/v1/notifications/prefs')).json()).toEqual({ email: true, mailer: false });
+    expect((await helper.json('/v1/notifications/prefs', 'PUT', { email: false })).status).toBe(200);
+    expect(((await (await helper.call('/v1/notifications/prefs')).json()) as { email: boolean }).email).toBe(false);
+
+    expect((await owner.call(`/v1/projects/${p.id}/comments/${root.id}`, { method: 'DELETE' })).status).toBe(204);
+    const gone = (await (await owner.call(`/v1/projects/${p.id}/comments`)).json()) as { comments: unknown[] };
+    expect(gone.comments).toEqual([]);
+  });
+
   it('lists, revokes and marks invite codes and projects as read', async () => {
     const owner = await user('xuan');
     const guest = await user('wai');

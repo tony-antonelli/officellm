@@ -455,6 +455,33 @@ pub trait ProjectCloud: Send + Sync {
     fn delete_comment(&self, _token: &str, _id: &str, _cid: &str) -> CloudResult<()> {
         Err(CloudFail::Other("comments unavailable".into()))
     }
+    fn reply_comment(
+        &self,
+        _token: &str,
+        _id: &str,
+        _parent: &str,
+        _body: &str,
+    ) -> CloudResult<Comment> {
+        Err(CloudFail::Other("comments unavailable".into()))
+    }
+    fn react_comment(
+        &self,
+        _token: &str,
+        _id: &str,
+        _cid: &str,
+        _emoji: &str,
+    ) -> CloudResult<Comment> {
+        Err(CloudFail::Other("comments unavailable".into()))
+    }
+    fn notifications(&self, _token: &str) -> CloudResult<serde_json::Value> {
+        Err(CloudFail::Other("notifications unavailable".into()))
+    }
+    fn read_notifications(&self, _token: &str, _ids: Option<&[String]>) -> CloudResult<()> {
+        Err(CloudFail::Other("notifications unavailable".into()))
+    }
+    fn notify_prefs(&self, _token: &str, _email: Option<bool>) -> CloudResult<serde_json::Value> {
+        Err(CloudFail::Other("notifications unavailable".into()))
+    }
     fn accept(&self, token: &str, invite: &str) -> CloudResult<CloudProject>;
     fn live(&self, _token: &str, _id: &str, _device: &str) -> CloudResult<Box<dyn LiveConn>> {
         Err(CloudFail::Other("live channel unavailable".into()))

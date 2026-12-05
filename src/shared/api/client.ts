@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import type {
-  Account, AccountState, AppRelease, AppUpdateInfo, Agent, AgentDraft, DocType, AgentSession, AuthProvider, BuildState, BlameRange, ChangedFile, CloudProject, CloudVersionInfo, Comment, Page, TimelineEntry, Conversation, FileDiff, FileRef, FileStat, InstalledPlugin, InstalledSkill, Invite, InviteInfo, MarketPlugin, PluginContributions, PluginOutcome, PluginScope, Llm, LogEntry, Manifest, MarketSkill, Members, Peer, ProjectCommand, Recent, RuntimeChoices, SetupItem, SharePreview, SkillScope, SourceFile, SyncRole, SyncStatus, Template, TemplatePreview, TurnOptions, PackageOpened, UiInfo, UiOutcome, VersionSummary, EventPage,
+  Account, AccountState, AppRelease, AppUpdateInfo, Agent, AgentDraft, DocType, AgentSession, AuthProvider, BuildState, BlameRange, ChangedFile, CloudProject, CloudVersionInfo, Comment, Page, TimelineEntry, Conversation, FileDiff, FileRef, FileStat, InstalledPlugin, InstalledSkill, Invite, InviteInfo, MarketPlugin, PluginContributions, PluginOutcome, PluginScope, Llm, LogEntry, Manifest, MarketSkill, Members, Peer, ProjectCommand, Recent, RuntimeChoices, SetupItem, SharePreview, SkillScope, SourceFile, SyncRole, SyncStatus, Template, TemplatePreview, TurnOptions, PackageOpened, UiInfo, UiOutcome, VersionSummary, EventPage, Notices, NotifyPrefs, RuntimeStatus,
 } from '../types';
 
 export const projectsApi = {
@@ -38,6 +38,9 @@ export const buildApi = {
 
 export const chatApi = {
   detectLlms: () => invoke<Llm[]>('detect_llms'),
+  runtimeStatus: (id: string) => invoke<RuntimeStatus>('runtime_status', { id }),
+  runtimeInstall: (id: string) => invoke<RuntimeStatus>('runtime_install', { id }),
+  runtimeLogin: (id: string) => invoke<RuntimeStatus>('runtime_login', { id }),
   send: (a: { path: string; conv: string; prompt: string; files: FileRef[]; display: unknown; options?: TurnOptions }) => invoke<void>('chat_send', a),
   choices: (llm: string) => invoke<RuntimeChoices>('llm_choices', { llm }),
   answerPermission: (a: { conv: string; id: string; behavior: 'allow' | 'deny'; always: boolean }) => invoke<void>('chat_permission', a),
@@ -98,6 +101,12 @@ export const syncApi = {
   commentEdit: (path: string, comment: string, body?: string, resolved?: boolean) =>
     invoke<Comment>('sync_comment_edit', { path, comment, body: body ?? null, resolved: resolved ?? null }),
   commentDelete: (path: string, comment: string) => invoke<void>('sync_comment_delete', { path, comment }),
+  commentReply: (path: string, parent: string, body: string) => invoke<Comment>('sync_comment_reply', { path, parent, body }),
+  commentReact: (path: string, comment: string, emoji: string) => invoke<Comment>('sync_comment_react', { path, comment, emoji }),
+  notifications: () => invoke<Notices>('sync_notifications'),
+  notificationsRead: (ids?: string[]) => invoke<void>('sync_notifications_read', { ids: ids ?? null }),
+  pendingLinks: () => invoke<string[]>('pending_links'),
+  notifyPrefs: (email?: boolean) => invoke<NotifyPrefs>('sync_notify_prefs', { email: email ?? null }),
 };
 
 export const agentsApi = {

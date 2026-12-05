@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { ask } from '@tauri-apps/plugin-dialog';
+import { ask, save } from '@tauri-apps/plugin-dialog';
+import { revealItemInDir } from '@tauri-apps/plugin-opener';
 import { createPortal } from 'react-dom';
-import { agentsApi, filesApi, syncApi } from '../../shared/api/client';
+import { agentsApi, buildApi, filesApi, syncApi } from '../../shared/api/client';
+import type { ProjectMenuAction } from '../../shared/api/events';
+import { saveAsPackage } from '../packages/saveAs';
 import { loadAgents, useAgents, WRITER } from '../../shared/agents';
 import { useT } from '../../shared/i18n';
 import { llmName } from '../../shared/llm';
@@ -35,6 +38,7 @@ import { useChatFloat } from './useChatFloat';
 import { projectDocTypes, useDocTypes } from '../../shared/docTypes';
 import { useProject } from './useProject';
 import { takePrompt } from '../../shared/pendingPrompt';
+import { takeFocus } from '../../shared/commentLink';
 import { optionsFor } from '../../shared/turnOptions';
 import { onAppSignal } from '../../shared/appActions';
 import type { AuditFocus } from '../collab/AuditLog';
@@ -100,6 +104,7 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
   });
   const [sync, setSync] = useSync(path, () => project.reload());
   const [collab, setCollab] = useState(false);
+  const [pdfFocus, setPdfFocus] = useState<{ id: string; nonce: number } | null>(null);
   const joiningRef = useRef(false);
   joiningRef.current = !!sync?.joining;
   const [commentNonce, setCommentNonce] = useState(0);
@@ -175,6 +180,19 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
     const llm = agents.list.find((a) => a.id === draftAgent)?.runtime || draftLlm || m?.llm || '';
     await sendRef.current(brief, { text: brief, attachments: [], images: [] }, [], await optionsFor(llm));
   };
+  const runAgent = async (agentId: string, brief: string) => {
+    if (!m) return;
+    const llm = agents.list.find((a) => a.id === agentId)?.runtime || draftLlm || m.llm;
+    try {
+      const c = await project.createConversation(llm, chat.draftPurpose(brief.split('\n')[0].slice(0, 120)));
+      if (agentId !== WRITER) await agentsApi.assign(path, c.id, agentId);
+      setConvAgents((x) => ({ ...x, [c.id]: agentId }));
+      setView({ kind: 'chat', conv: c.id });
+      chat.send(c.id, brief, { text: brief, attachments: [], images: [] }, [], await optionsFor(llm));
+    } catch (e) { setError(String(e)); }
+  };
+  const agentRef = useRef(runAgent);
+  agentRef.current = runAgent;
   const revealChat = () => {
     if (floatRef.current === 'off') { panel.show(); setView({ kind: 'chat', conv: activeConv }); }
     else float.set('open', () => setView({ kind: 'chat', conv: activeConv }));
@@ -188,8 +206,28 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
     const brief = takePrompt(path);
     if (brief) void kickoff(brief);
   }, [!!m]);
+  const showInList = () => { setCommentNonce((n) => n + 1); setCollab(true); };
+  const focusComment = async (cid: string) => {
+    if (!m) return;
+    const all = await syncApi.comments(path).catch(() => [] as Comment[]);
+    const hit = all.find((c) => c.id === cid);
+    const root = hit?.parentId ? all.find((c) => c.id === hit.parentId) : hit;
+    if (!root) { showInList(); return; }
+    setCommentRev((n) => n + 1);
+    if (m.kind === 'slides' || root.resolved || !root.quote) { showInList(); return; }
+    setPdfFocus((f) => ({ id: root.id, nonce: (f?.nonce ?? 0) + 1 }));
+  };
+  const focusRef = useRef(focusComment);
+  focusRef.current = focusComment;
+  useEffect(() => {
+    if (!m) return;
+    const cid = takeFocus(path);
+    if (cid) void focusRef.current(cid);
+  }, [!!m]);
   useEffect(() => onAppSignal((a) => {
+    if (a.type === 'focusComment' && a.path === path && takeFocus(path)) void focusRef.current(a.comment);
     if (a.type === 'refresh' && a.path === path) project.reload();
+    if (a.type === 'agent' && a.path === path) { revealChat(); void agentRef.current(a.agent, a.prompt); }
     if (a.type === 'audit' && a.path === path) {
       setAuditFocus((f) => ({ kind: a.kind, target: a.target, title: a.title, nonce: (f?.nonce ?? 0) + 1 }));
       setCollab(true);
@@ -231,6 +269,8 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
   const searchRef = useRef(searchConversations);
   searchRef.current = searchConversations;
   const live = useTabActiveRef();
+  const menuRef = useRef<(action: ProjectMenuAction) => void>(() => {});
+  useEffect(() => onAppSignal((a) => { if (a.type === 'menu' && live.current) menuRef.current(a.action); }), []);
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       if (!live.current || !e.metaKey || e.shiftKey || e.altKey || e.ctrlKey || e.key.toLowerCase() !== 'k') return;
@@ -245,7 +285,10 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
   const [notes, setNotes] = useState<Comment[]>([]);
   useEffect(() => {
     if (!shared) { setNotes([]); return; }
-    syncApi.comments(path).then((all) => setNotes(all.filter((c) => !c.resolved && c.quote))).catch(() => setNotes([]));
+    syncApi.comments(path).then((all) => {
+      const roots = new Set(all.filter((c) => !c.parentId && !c.resolved && c.quote).map((c) => c.id));
+      setNotes(all.filter((c) => roots.has(c.id) || (c.parentId !== null && roots.has(c.parentId))));
+    }).catch(() => setNotes([]));
   }, [path, shared, commentRev, sync?.lastSync]);
   const attachFromPdf = (a: Attachment, update?: boolean) => {
     setAttachments((x) => (update ? x.map((y) => (y.id === a.id ? { ...a } : y)) : [...x, { ...a }]));
@@ -284,6 +327,30 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
   const fork = async () => {
     if (!(await ask(t.sync.forkConfirm(m.name), { title: t.sync.fork, kind: 'warning' }))) return;
     try { const copy = await syncApi.fork(path); onOpenProject?.(copy); } catch (e) { setError(String(e)); }
+  };
+  const exportDoc = async () => {
+    const slides = m.kind === 'slides';
+    const ext = slides ? 'html' : 'pdf';
+    const dest = await save({ title: slides ? t.slides.exportTitle : t.pdf.exportTitle, defaultPath: `${m.name}.${ext}`, filters: [{ name: ext.toUpperCase(), extensions: [ext] }] });
+    if (!dest) return;
+    try { await filesApi.exportPdf(path, dest); await revealItemInDir(dest); } catch (e) { setError(String(e)); }
+  };
+  menuRef.current = (action) => {
+    if (action === 'save_as') void saveAsPackage(path, m.name, t);
+    if (action === 'export') void exportDoc();
+    if (action === 'build') void buildApi.now(path).catch(() => {});
+    if (action === 'reveal') void revealItemInDir(pkg?.source ?? `${path}/officellm.json`);
+    if (action === 'fork' && onOpenProject) void fork();
+    if (action === 'view_chat') { panel.show(); openChat(activeConv); }
+    if (action === 'view_source') { panel.show(); setView({ kind: 'source' }); }
+    if (action === 'view_truth') setView({ kind: 'truth' });
+    if (action === 'view_resources') setView({ kind: 'resources' });
+    if (action === 'view_history') setView({ kind: 'history' });
+    if (action === 'view_skills') setView({ kind: 'skills' });
+    if (action === 'view_plugins') setView({ kind: 'plugins' });
+    if (action === 'toggle_panel') panel.toggle();
+    if (action === 'search') searchConversations();
+    if (action === 'present' && m.kind === 'slides') window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F5' }));
   };
   const chatTitle = conv ? conv.title : t.panel.newConversation;
   const chatView = (
@@ -355,7 +422,8 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
           ? <SlidesPanel path={path} m={m} build={build} onAttach={attachFromPdf} onSource={openSource}
             canComment={shared && !joining} notes={notes} onChanged={() => setCommentRev((n) => n + 1)} />
           : <PdfPanel ref={pdf} path={path} name={m.name} build={build} onAttach={attachFromPdf}
-            onSource={(s) => openSource(s.file, s.line)} canComment={shared && !joining} statusSlot={statusSlot} fallbackFile={focusFile ?? m?.main ?? null} notes={notes} onChanged={() => setCommentRev((n) => n + 1)} />}
+            onSource={(s) => openSource(s.file, s.line)} canComment={shared && !joining} statusSlot={statusSlot} fallbackFile={focusFile ?? m?.main ?? null} notes={notes} onChanged={() => setCommentRev((n) => n + 1)}
+            focus={pdfFocus} onFocused={(found) => { if (!found) showInList(); }} />}
         {float.state === 'open' && (
           <div className="chat-float chat-vt" role="dialog" aria-label={chatTitle}>
             <header className="chat-float-bar">

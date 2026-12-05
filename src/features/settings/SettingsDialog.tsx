@@ -1,4 +1,5 @@
 import { getVersion } from '@tauri-apps/api/app';
+import ConnectRuntime from '../runtimes/ConnectRuntime';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { signOut, useAccount } from '../../shared/account';
 import { LlmIcon } from '../../shared/ui/LlmIcon';
@@ -139,7 +140,7 @@ function AccountPage() {
           <Row icon={<IUser size={16} />} label={s.name}><span className="st-value">{account.name || '—'}</span></Row>
           <Row icon={<IMail size={16} />} label={s.email}><span className="st-value">{account.email || '—'}</span></Row>
           <Row icon={<IKey size={16} />} label={s.provider}><span className="st-value">{provider}</span></Row>
-          {server && <Row icon={<IServer size={16} />} label={s.server}><span className="st-value mono" title={server}>{server}</span></Row>}
+          {server && !PRODUCTION.test(server) && <Row icon={<IServer size={16} />} label={s.server}><span className="st-value mono" title={server}>{server}</span></Row>}
         </Card>
       </Section>
       <Section title={s.session}>
@@ -155,11 +156,13 @@ function AccountPage() {
   );
 }
 
-function LlmsPage({ llms, detecting }: { llms: Llm[]; detecting: boolean }) {
+function LlmsPage({ llms, detecting, onRedetect }: { llms: Llm[]; detecting: boolean; onRedetect?: () => void }) {
   const t = useT();
   const s = t.settings;
   return (
-    <Section title={s.detected}>
+    <Section title={s.detected} action={onRedetect && llms.some((l) => l.supported && !l.available)
+      ? <button className="btn sm" disabled={detecting} onClick={onRedetect}>{detecting ? <span className="spinner sm" /> : null} {t.onboarding.recheck}</button>
+      : undefined}>
       <Card>
         {detecting && !llms.length && <Row icon={<span className="spinner sm" />} label={s.llmsDetecting} />}
         {!detecting && !llms.length && <Row icon={<ITerminal size={16} />} label={s.llmsNone} />}
@@ -169,6 +172,7 @@ function LlmsPage({ llms, detecting }: { llms: Llm[]; detecting: boolean }) {
           const status = !l.supported ? s.soon : !l.available ? s.notInstalled : version ? `v${version}` : s.installed;
           return (
             <Row key={l.id} icon={<LlmIcon id={l.id} size={16} />} label={l.name} hint={l.available ? <code>{l.path}</code> : l.hint}>
+              {(l.id === 'codex' || l.id === 'claude') && onRedetect && <ConnectRuntime id={l.id} installed={l.available} onDone={onRedetect} />}
               <span className={`st-pill ${ok ? 'ok' : ''}`}>{ok ? <ICheck size={11} /> : <IInfo size={11} />} {status}</span>
             </Row>
           );
@@ -297,8 +301,10 @@ const DESCRIPTIONS = (t: Dict): Partial<Record<SettingsPage, string>> => ({
   about: t.settings.descAbout,
 });
 
-export default function SettingsDialog({ llms, detecting, page, onPage, onClose }: {
-  llms: Llm[]; detecting: boolean; page: SettingsPage; onPage: (p: SettingsPage) => void; onClose: () => void;
+const PRODUCTION = /^https:\/\/api\.officellm\.vn\/?$/;
+
+export default function SettingsDialog({ llms, detecting, onRedetect, page, onPage, onClose }: {
+  llms: Llm[]; detecting: boolean; onRedetect?: () => void; page: SettingsPage; onPage: (p: SettingsPage) => void; onClose: () => void;
 }) {
   const t = useT();
   const { account } = useAccount();
@@ -390,7 +396,7 @@ export default function SettingsDialog({ llms, detecting, page, onPage, onClose 
               {current.id === 'agents' && <AgentsSettings llms={llms} />}
               {current.id === 'skills' && <SkillsManager />}
               {current.id === 'plugins' && <PluginsManager />}
-              {current.id === 'llms' && <LlmsPage llms={llms} detecting={detecting} />}
+              {current.id === 'llms' && <LlmsPage llms={llms} detecting={detecting} onRedetect={onRedetect} />}
               {current.id === 'appearance' && <AppearancePage />}
               {current.id === 'language' && <LanguagePage />}
               {current.id === 'data' && <DataPage />}

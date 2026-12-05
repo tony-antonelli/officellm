@@ -71,6 +71,7 @@ fn compose(app: &tauri::AppHandle) -> AppState {
         .path()
         .app_data_dir()
         .unwrap_or_else(|_| std::env::temp_dir());
+    infrastructure::runtimes::init(data_dir.join("runtimes"));
     let db = Arc::new(
         Database::open(&data_dir.join("officellm.db")).unwrap_or_else(|e| {
             eprintln!("officellm.db: {e}");
@@ -193,6 +194,22 @@ pub(crate) fn focus_main(app: &tauri::AppHandle) {
 
 static EARLY_OPENS: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
 
+pub(crate) static APP_LINKS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+fn queue_links(app: &tauri::AppHandle, urls: Vec<String>) {
+    let links: Vec<String> = urls
+        .into_iter()
+        .filter(|u| u.starts_with("officellm://comment"))
+        .collect();
+    if links.is_empty() {
+        return;
+    }
+    if let Ok(mut q) = APP_LINKS.lock() {
+        q.extend(links);
+    }
+    let _ = tauri::Emitter::emit(app, "app-link", ());
+}
+
 pub(crate) fn open_packages(app: &tauri::AppHandle, paths: Vec<PathBuf>) {
     let files: Vec<PathBuf> = paths
         .into_iter()
@@ -288,7 +305,13 @@ pub fn run() {
             app_updates.start(app.handle());
             app.manage(app_updates.clone());
             let handle = app.handle().clone();
-            app.deep_link().on_open_url(move |_| focus_main(&handle));
+            if let Ok(Some(urls)) = app.deep_link().get_current() {
+                queue_links(app.handle(), urls.iter().map(|u| u.to_string()).collect());
+            }
+            app.deep_link().on_open_url(move |e| {
+                queue_links(&handle, e.urls().iter().map(|u| u.to_string()).collect());
+                focus_main(&handle);
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -390,6 +413,15 @@ pub fn run() {
             commands::sync::sync_comment_add,
             commands::sync::sync_comment_edit,
             commands::sync::sync_comment_delete,
+            commands::sync::sync_comment_reply,
+            commands::sync::sync_comment_react,
+            commands::sync::sync_notifications,
+            commands::sync::sync_notifications_read,
+            commands::sync::sync_notify_prefs,
+            commands::sync::pending_links,
+            commands::runtimes::runtime_status,
+            commands::runtimes::runtime_install,
+            commands::runtimes::runtime_login,
             commands::updates::ui_ready,
             commands::updates::ui_info,
             commands::updates::ui_check,

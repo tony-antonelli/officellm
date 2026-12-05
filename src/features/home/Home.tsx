@@ -12,7 +12,7 @@ import { LlmIcon } from '../../shared/ui/LlmIcon';
 import type { CloudProject, Llm, Recent } from '../../shared/types';
 import HelpMenu from '../../shared/ui/HelpMenu';
 import { AppFrame, RailButton, RailGroup, RailSpace, SettingsButton } from '../../shared/ui/Frame';
-import { ICloud, IDoc, IDownload, IFolder, IPlus, ISearch, ISlides, ITrash, IUser } from '../../shared/ui/Icons';
+import { ICloud, IDoc, IDownload, IPlus, ISearch, ISlides, ITrash, IUser } from '../../shared/ui/Icons';
 import { useOpenSettings } from '../../shared/ui/SettingsContext';
 import LlmStatus from '../../shared/ui/LlmStatus';
 import { useTabActive } from '../../shared/ui/TabContext';
@@ -49,7 +49,7 @@ function Thumb({ project, has, kind }: { project: string; has: boolean; kind: st
 const initials = (name: string) => name.trim()[0]?.toUpperCase() || '?';
 
 export default function Home({ llms, onOpen, intent, onIntentDone }: {
-  llms: Llm[]; onOpen: (path: string) => void; intent?: 'new' | 'open' | null; onIntentDone?: () => void;
+  llms: Llm[]; onOpen: (path: string) => void; intent?: 'new' | null; onIntentDone?: () => void;
 }) {
   const t = useT();
   const [recent, setRecent] = useState<Recent[]>([]);
@@ -91,11 +91,6 @@ export default function Home({ llms, onOpen, intent, onIntentDone }: {
   const [version, setVersion] = useState('');
   useEffect(() => { getVersion().then(setVersion).catch(() => setVersion('')); }, []);
 
-  const openFolder = async () => {
-    const dir = await open({ directory: true, title: t.home.openFolderTitle });
-    if (!dir || Array.isArray(dir)) return;
-    try { await projectsApi.open(dir); onOpen(dir); } catch (e) { setError(String(e)); }
-  };
   const openRecent = async (r: Recent) => {
     if (!r.exists) { setError(t.home.gone(r.package || r.path)); return; }
     if (!r.package) { onOpen(r.path); return; }
@@ -107,7 +102,6 @@ export default function Home({ llms, onOpen, intent, onIntentDone }: {
   useEffect(() => {
     if (!intent) return;
     if (intent === 'new') setCreating(DOC_KINDS.find((k) => k.ready)?.id || 'docs');
-    if (intent === 'open') openFolder();
     onIntentDone?.();
   }, [intent]);
   const available = usableLlms(llms);
@@ -142,7 +136,6 @@ export default function Home({ llms, onOpen, intent, onIntentDone }: {
             </div>
             <div className="home-hero-acts">
               <button className="hero-act file" onClick={openFile}><span className="hero-act-ic"><IDoc size={14} /></span>{t.packages.open}</button>
-              <button className="hero-act folder" onClick={openFolder}><span className="hero-act-ic"><IFolder size={14} /></span>{t.rail.openFolder}</button>
             </div>
           </header>
 

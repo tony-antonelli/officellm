@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { IBack, IClose, IDoc, IForward, IHome, IPlus } from '../shared/ui/Icons';
 import { useT } from '../shared/i18n';
 import AccountMenu from '../features/account/AccountMenu';
+import NotificationBell from '../features/notify/NotificationBell';
 import PluginMenus from '../features/plugins/PluginMenus';
 import type { Tab } from './useTabs';
 
@@ -151,6 +152,7 @@ export default function TabBar(props: {
       <div className="frame-drag" data-tauri-drag-region />
       <PluginMenus project={props.tabs.find((x) => x.id === props.active)?.project || undefined} />
       <div className="frame-actions" id="frame-actions" />
+      <NotificationBell />
       <AccountMenu />
     </header>
   );

@@ -1940,4 +1940,26 @@ impl SyncService {
         let (token, id) = (self.token()?, self.cloud_id(dir)?);
         Ok(self.cloud.delete_comment(&token, &id, cid)?)
     }
+
+    pub fn reply_comment(&self, dir: &Path, parent: &str, body: &str) -> AppResult<Comment> {
+        let (token, id) = (self.token()?, self.cloud_id(dir)?);
+        Ok(self.cloud.reply_comment(&token, &id, parent, body)?)
+    }
+
+    pub fn react_comment(&self, dir: &Path, cid: &str, emoji: &str) -> AppResult<Comment> {
+        let (token, id) = (self.token()?, self.cloud_id(dir)?);
+        Ok(self.cloud.react_comment(&token, &id, cid, emoji)?)
+    }
+
+    pub fn notifications(&self) -> AppResult<serde_json::Value> {
+        Ok(self.cloud.notifications(&self.token()?)?)
+    }
+
+    pub fn read_notifications(&self, ids: Option<&[String]>) -> AppResult<()> {
+        Ok(self.cloud.read_notifications(&self.token()?, ids)?)
+    }
+
+    pub fn notify_prefs(&self, email: Option<bool>) -> AppResult<serde_json::Value> {
+        Ok(self.cloud.notify_prefs(&self.token()?, email)?)
+    }
 }

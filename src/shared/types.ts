@@ -95,9 +95,18 @@ export type Presence = { project: string; people: Peer[] };
 export type Invite = { id: string; token: string; role: SyncRole; expiresAt: number };
 export type InviteInfo = { id: string; role: SyncRole; uses: number; createdBy: string; createdAt: number; expiresAt: number; expired: boolean };
 export type Comment = {
-  id: string; author: Author; path: string; line: number; quote: string; body: string;
-  resolved: boolean; createdAt: number; updatedAt: number;
+  id: string; author: Author; parentId: string | null; path: string; line: number; quote: string; body: string;
+  mentions: Mention[]; reactions: Reaction[]; resolved: boolean; createdAt: number; updatedAt: number;
 };
+export type Mention = { kind: 'user' | 'agent'; id: string; name: string };
+export type Reaction = { emoji: string; count: number; mine: boolean };
+export type NotifyKind = 'mention' | 'reply' | 'comment' | 'reaction';
+export type Notice = {
+  id: string; kind: NotifyKind; projectId: string | null; projectName: string; commentId: string | null;
+  actor: Author | null; path: string | null; excerpt: string; read: boolean; createdAt: number;
+};
+export type Notices = { unread: number; items: Notice[] };
+export type NotifyPrefs = { email: boolean; mailer: boolean };
 export type VersionSummary = {
   id: string; at: number; origin: Origin; label: string; conv: string | null; author: Author | null;
   fileCount: number; hasPdf: boolean; changes: { added: number; modified: number; removed: number };
@@ -191,3 +200,5 @@ export interface Transfer {
   total: number;
   bytes: number;
 }
+export type RuntimeStatus = { id: string; path: string | null; managed: boolean; canInstall: boolean; loggedIn: boolean | null };
+export type RuntimeProgress = { id: string; stage: 'resolve' | 'download' | 'extract' | 'done'; done: number; total: number };

@@ -24,6 +24,7 @@ base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 dirs = "5"
 sha2 = "0.10"
+tar = "0.4"
 ignore = "0.4"
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 similar = "2"

@@ -45,18 +45,18 @@
       "name": "officellm-api-production",
       "workers_dev": false,
       "routes": [
-        { "pattern": "api.REPLACE_DOMAIN", "custom_domain": true }
+        { "pattern": "api.officellm.vn", "custom_domain": true }
       ],
       "vars": {
-        "PUBLIC_URL": "https://api.REPLACE_DOMAIN",
+        "PUBLIC_URL": "https://api.officellm.vn",
         "SESSION_DAYS": "90",
         "MAX_UPLOAD_MB": "100"
       },
       "d1_databases": [
-        { "binding": "DB", "database_name": "officellm-production", "database_id": "REPLACE_PRODUCTION_D1_ID", "migrations_dir": "migrations" }
+        { "binding": "DB", "database_name": "officellm-production", "database_id": "3bfa5b16-821e-4139-971d-833820c8a03b", "migrations_dir": "migrations" }
       ],
       "kv_namespaces": [
-        { "binding": "KV", "id": "REPLACE_PRODUCTION_KV_ID" }
+        { "binding": "KV", "id": "27a115c53a1f45a1a4f186b70e0d417d" }
       ],
       "r2_buckets": [
         { "binding": "BUCKET", "bucket_name": "officellm-files-production" }

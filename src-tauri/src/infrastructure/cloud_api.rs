@@ -682,6 +682,52 @@ impl ProjectCloud for HttpCloud {
             .map_err(fail)?;
         Ok(())
     }
+
+    fn reply_comment(
+        &self,
+        token: &str,
+        id: &str,
+        parent: &str,
+        body: &str,
+    ) -> CloudResult<Comment> {
+        self.send_json(
+            token,
+            "POST",
+            &format!("/v1/projects/{id}/comments"),
+            json!({ "parentId": parent, "body": body }),
+        )
+    }
+
+    fn react_comment(&self, token: &str, id: &str, cid: &str, emoji: &str) -> CloudResult<Comment> {
+        self.send_json(
+            token,
+            "POST",
+            &format!("/v1/projects/{id}/comments/{cid}/reactions"),
+            json!({ "emoji": emoji }),
+        )
+    }
+
+    fn notifications(&self, token: &str) -> CloudResult<serde_json::Value> {
+        self.get_json(token, "/v1/notifications")
+    }
+
+    fn read_notifications(&self, token: &str, ids: Option<&[String]>) -> CloudResult<()> {
+        let body = ids.map_or(json!({}), |ids| json!({ "ids": ids }));
+        self.send_json::<serde_json::Value>(token, "POST", "/v1/notifications/read", body)?;
+        Ok(())
+    }
+
+    fn notify_prefs(&self, token: &str, email: Option<bool>) -> CloudResult<serde_json::Value> {
+        match email {
+            Some(e) => self.send_json(
+                token,
+                "PUT",
+                "/v1/notifications/prefs",
+                json!({ "email": e }),
+            ),
+            None => self.get_json(token, "/v1/notifications/prefs"),
+        }
+    }
 }
 
 impl crate::ports::CatalogSource for HttpCloud {

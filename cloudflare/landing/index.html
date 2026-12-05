@@ -1,0 +1,482 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OfficeLLM · Trình soạn thảo tài liệu và slide chạy bằng AI</title>
+<meta name="description" content="OfficeLLM là trình soạn thảo tài liệu và slide gắn chặt với agent AI trên máy bạn như Claude Code hay Codex. Bạn nói điều cần viết, agent sửa mã nguồn, bản PDF và slide cập nhật ngay trước mắt.">
+<meta property="og:title" content="OfficeLLM · Trình soạn thảo tài liệu và slide chạy bằng AI">
+<meta property="og:description" content="Báo cáo, đề xuất, bài giảng và slide, viết cùng agent AI bạn đã có.">
+<meta property="og:image" content="assets/vi/workspace.png">
+<link rel="alternate" hreflang="vi" href="./">
+<link rel="alternate" hreflang="en" href="en.html">
+<link rel="icon" href="assets/icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400;14..32,500;14..32,600&family=JetBrains+Mono:wght@400;500&display=swap&subset=vietnamese">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="nav">
+  <div class="nav-in">
+    <a class="brand" href="#top"><img src="assets/icon.png" alt="" width="26" height="26"><span>OfficeLLM</span></a>
+    <nav class="nav-links">
+      <a href="#demo">Sản phẩm</a>
+      <a href="#features">Tính năng</a>
+      <a href="#templates">Mẫu slide</a>
+      <a href="#collab">Cộng tác</a>
+      <a href="#about">Giới thiệu</a>
+      <a href="#faq">Hỏi đáp</a>
+    </nav>
+    <div class="nav-end">
+      <div class="lang-sw" role="group" aria-label="Ngôn ngữ"><a class="on" href="./" hreflang="vi" lang="vi" aria-current="true">VI</a><a href="en.html" hreflang="en" lang="en">EN</a></div>
+      <a class="btn btn-line btn-sm" href="https://github.com/tony-antonelli/officellm"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>GitHub</a>
+      <a class="btn btn-dark btn-sm" data-dl href="https://download.officellm.vn/OfficeLLM_0.1.1_aarch64.dmg"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M8 2v8.5M4.5 7.5 8 11l3.5-3.5M2.5 13.5h11" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>Tải về</a>
+    </div>
+  </div>
+</header>
+
+<main id="top" class="rails">
+  <section class="hero">
+    <div class="hero-bg" aria-hidden="true"></div>
+    <div class="hero-copy wrap">
+      <a class="pill reveal" href="https://github.com/tony-antonelli/officellm/releases/latest"><span><b>v0.1.1</b></span><span class="pill-go">→</span></a>
+      <h1 class="reveal" data-delay="1">Tài liệu và slide,<br>viết cùng <span class="rotator" id="rotator"><span class="on">Claude Code</span><span>Codex CLI</span><span>agent của bạn</span></span></h1>
+      <p class="lead reveal" data-delay="2">OfficeLLM là trình soạn thảo gắn chặt với AI. Bạn nói điều cần viết, agent trên máy bạn sửa mã nguồn, còn bản PDF và bộ slide cập nhật ngay trước mắt. Báo cáo, đề xuất, bài giảng hay tài liệu kỹ thuật đều xong nhanh hơn.</p>
+      <div class="cta reveal" data-delay="3">
+        <a class="btn btn-dark" id="heroDl" data-dl href="https://download.officellm.vn/OfficeLLM_0.1.1_aarch64.dmg"><svg viewBox="0 0 24 24" width="17" height="17"><path fill="currentColor" d="M16.4 12.6c0-2.5 2.1-3.7 2.2-3.8-1.2-1.7-3-2-3.7-2-1.6-.2-3.1.9-3.9.9-.8 0-2-.9-3.3-.9-1.7 0-3.3 1-4.2 2.5-1.8 3.1-.5 7.7 1.3 10.2.9 1.2 1.9 2.6 3.2 2.6 1.3-.1 1.8-.8 3.3-.8 1.6 0 2 .8 3.4.8 1.4 0 2.3-1.3 3.1-2.5 1-1.4 1.4-2.8 1.4-2.9-.1 0-2.8-1.1-2.8-4.1ZM13.9 5.2c.7-.8 1.2-2 1-3.2-1 .1-2.3.7-3 1.5-.7.8-1.3 2-1.1 3.1 1.2.1 2.3-.6 3.1-1.4Z"/></svg>Tải miễn phí cho macOS</a>
+        <a class="btn btn-line" href="#demo">Xem cách hoạt động <span class="arr">→</span></a>
+      </div>
+      <p class="hero-note reveal" data-delay="4">macOS và Windows<i>/</i>Không cần tài khoản để bắt đầu<i>/</i>Tiếng Việt và tiếng Anh</p>
+    </div>
+    <div class="hero-shot reveal" data-delay="4" id="heroShot">
+      <div class="shot-stage">
+        <div class="shot-frame">
+          <img src="assets/vi/workspace.png" alt="OfficeLLM: trò chuyện với agent bên trái, PDF cập nhật trực tiếp bên phải" width="2880" height="1800">
+        </div>
+      </div>
+      <div class="float-chip chip-a"><span class="dot"></span>Đã dựng PDF · 1,8 giây</div>
+      <div class="float-chip chip-b"><span class="kbd">⌘</span><span class="kbd">L</span>Gửi đoạn đang chọn cho agent</div>
+      <div class="float-chip chip-c"><span class="dot live"></span>Claude Code đang viết…</div>
+    </div>
+  </section>
+
+  <section class="agents">
+    <div class="wrap reveal">
+      <div class="agent-group"><span class="label">Chạy bằng agent bạn đã có</span><div class="agent-row"><b><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#D97757" d="m4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z"/></svg>Claude Code</b><b><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="1" width="22" height="22" rx="6" fill="#111"/><path d="m7 8.5 3.5 3.5L7 15.5M12.5 16H17" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Codex CLI</b><b><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="1" width="22" height="22" rx="6" fill="#eef4ff" stroke="#bcd3fa"/><path d="M12 5.5c.5 3.2 1.8 4.6 5 5-3.2.5-4.5 1.8-5 5-.5-3.2-1.8-4.5-5-5 3.2-.4 4.5-1.8 5-5Z" fill="#2468db"/><circle cx="17.5" cy="16.8" r="1.3" fill="#2468db"/></svg>Agent tự định nghĩa</b></div></div>
+      <div class="agent-group"><span class="label">Xuất ra</span><div class="agent-row"><b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 1.5h8.5L19.5 6.5V21a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 21V3A1.5 1.5 0 0 1 6 1.5Z" fill="#fff" stroke="#d4d4d8"/><path d="M14.5 1.5V5a1.5 1.5 0 0 0 1.5 1.5h3.5" fill="none" stroke="#d4d4d8"/><rect x="2.5" y="12" width="13" height="7" rx="1.5" fill="#e5322d"/><text x="9" y="17.4" font-family="Inter, Arial, sans-serif" font-size="5.2" font-weight="700" fill="#fff" text-anchor="middle">PDF</text></svg>PDF</b><b><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="1.5" y="4" width="21" height="14" rx="2.5" fill="#0c2766"/><rect x="4.5" y="7" width="8" height="1.8" rx=".9" fill="#fff"/><rect x="4.5" y="10.6" width="5" height="4.4" rx="1" fill="#2468db"/><rect x="10.5" y="10.6" width="5" height="4.4" rx="1" fill="#2468db"/><rect x="16.5" y="10.6" width="3" height="4.4" rx="1" fill="#86b5f9"/><path d="M12 18v2.5M8.5 21h7" stroke="#0c2766" stroke-width="1.5" stroke-linecap="round"/></svg>Slide HTML</b><b><img src="assets/icon.png" alt="" width="24" height="24">Tệp .oflm</b></div></div>
+    </div>
+  </section>
+
+
+  <section class="demo" id="demo">
+    <div class="demo-sticky">
+      <div class="demo-head">
+        <div class="steps" role="tablist" aria-label="Các bước">
+          <button data-step="0" class="on"><em>01</em>Ra lệnh</button>
+          <button data-step="1"><em>02</em>Chỉ chỗ cần sửa</button>
+          <button data-step="2"><em>03</em>Dựng slide</button>
+          <button data-step="3"><em>04</em>Trình chiếu</button>
+          <button data-step="4"><em>05</em>Làm cùng nhau</button>
+        </div>
+        <div class="captions">
+          <div class="caption on"><h2>Bạn nói điều cần viết, agent viết</h2><p>Agent đọc tài liệu bạn gắn vào dự án, viết thẳng vào tệp nguồn, và bản PDF dựng lại ngay khi tệp được lưu.</p></div>
+          <div class="caption"><h2>Chỉ đúng chỗ, sửa đúng chỗ</h2><p>Bôi đen một đoạn trong PDF và nhấn ⌘L, hoặc nhấn R để khoanh một vùng. Đoạn trích đi vào chat kèm số trang, mục và dòng mã nguồn.</p></div>
+          <div class="caption"><h2>Từ tài liệu thành slide</h2><p>Một câu lệnh tạo ra bộ slide có hiệu ứng hiện từng ý. Đổi qua lại giữa 35 mẫu mà bố cục vẫn giữ nguyên.</p></div>
+          <div class="caption"><h2>Trình chiếu ngay trong app</h2><p>Toàn màn hình, có ghi chú cho người nói. Xuất ra một tệp HTML duy nhất để gửi cho bất kỳ ai.</p></div>
+          <div class="caption"><h2>Cả nhóm cùng làm trên một bản</h2><p>Đồng bộ lên đám mây, mời người khác sửa, bình luận hoặc chỉ xem. Ai đang mở và ai vừa sửa gì đều hiện ngay.</p></div>
+        </div>
+      </div>
+
+      <div class="stage-wrap">
+        <div class="stage" id="stage">
+          <div class="win">
+            <div class="win-bar">
+              <span class="lights"><i></i><i></i><i></i></span>
+              <span class="tab on"><svg viewBox="0 0 16 16"><path d="M4 1.5h5l3.5 3.5v9.5h-8.5z" fill="none" stroke="currentColor" stroke-width="1.3"/></svg><span class="tab-title">Báo cáo quý 3</span></span>
+              <span class="tab-plus">+</span>
+              <span class="people"><i class="p1">M</i><i class="p2">L</i><i class="p3">A</i></span>
+            </div>
+            <div class="win-body">
+              <aside class="rail">
+                <span class="rail-logo">B</span>
+                <span class="rail-i on"><svg viewBox="0 0 20 20"><path d="M3 4h14v9H8l-4 3v-3H3z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg></span>
+                <span class="rail-i"><svg viewBox="0 0 20 20"><path d="M7 6 3 10l4 4M13 6l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></span>
+                <span class="rail-i"><svg viewBox="0 0 20 20"><path d="M10 2 4 4.5v5c0 4 2.7 6.7 6 8.5 3.3-1.8 6-4.5 6-8.5v-5z" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></span>
+                <span class="rail-i"><svg viewBox="0 0 20 20"><rect x="3" y="4" width="14" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="9" r="1.6" fill="currentColor"/><path d="m4 15 4-4 3 3 2-2 4 3" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></span>
+              </aside>
+
+              <section class="chat">
+                <div class="chat-head"><span class="ch-title">Viết mục Doanh thu theo kênh</span><span class="ch-tag">Claude</span></div>
+                <div class="chat-log">
+                  <div class="msg user m1"><span class="typed" data-text="Viết mục 2 Doanh thu theo kênh từ doanh-thu.xlsx trong tri thức: thêm bảng tỉ trọng và biểu đồ theo tháng."></span></div>
+                  <div class="tool t1"><i></i><b>Đọc</b><code>tri-thuc/doanh-thu.xlsx</code></div>
+                  <div class="tool t2"><i></i><b>Ghi</b><code>bao-cao/doanh-thu.tex</code></div>
+                  <div class="msg agent a1">Đã viết <code>bao-cao/doanh-thu.tex</code> gồm hai mục, <b>Tăng trưởng theo kênh</b> và <b>Điểm cần lưu ý</b>, kèm Bảng 2.1 và Hình 2.2. PDF đã được dựng lại.</div>
+                  <div class="msg user m2"><div class="quote-card"><span class="qc-where">Trang 3 · 2.1 Tăng trưởng theo kênh · doanh-thu.tex:12–14</span><span class="qc-text">Doanh thu kênh online tăng 47% so với cùng kỳ, chủ yếu nhờ chiến dịch khuyến mãi tháng 8 và…</span></div><span class="typed" data-text="Viết gọn lại, nêu rõ nguyên nhân chính."></span></div>
+                  <div class="tool t3"><i></i><b>Sửa</b><code>bao-cao/doanh-thu.tex</code></div>
+                  <div class="msg user m3"><span class="typed" data-text="Tạo bộ slide 8 trang để họp với ban giám đốc."></span></div>
+                  <div class="tool t4"><i></i><b>Ghi</b><code>slides/hop-quy-3.html</code></div>
+                </div>
+                <div class="composer">
+                  <div class="comp-quote"><span>Trang 3 · 2.1 Tăng trưởng theo kênh</span></div>
+                  <div class="comp-input"><span class="comp-text"></span><span class="caret"></span><span class="comp-ph">Nhắn cho Claude…</span></div>
+                  <div class="comp-foot"><span class="comp-chip">Claude Code</span><span class="send"><svg viewBox="0 0 16 16"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span></div>
+                </div>
+              </section>
+
+              <section class="preview">
+                <div class="pv-bar">
+                  <span class="status"><i></i><span class="st-text">Đã dựng</span></span>
+                  <span class="pv-spacer"></span>
+                  <span class="pv-btn">72%</span>
+                  <span class="pv-btn primary export-btn">Xuất PDF</span>
+                </div>
+                <div class="pv-doc">
+                  <div class="paper">
+                    <h3 class="pp-h1">2 &nbsp;Doanh thu theo kênh</h3>
+                    <h4 class="pp-h2">2.1 &nbsp;Tăng trưởng theo kênh</h4>
+                    <div class="para old">
+                      <span class="ln" style="--w:100%"></span><span class="ln" style="--w:96%"></span><span class="ln" style="--w:99%"></span><span class="ln" style="--w:62%"></span>
+                      <span class="sel"></span>
+                    </div>
+                    <div class="para new">
+                      <span class="ln" style="--w:100%"></span><span class="ln" style="--w:71%"></span>
+                    </div>
+                    <div class="pp-table">
+                      <div class="tb-row head"><span>Kênh</span><span>Tỉ trọng</span></div>
+                      <div class="tb-row"><span>Online</span><span>47%</span></div>
+                      <div class="tb-row"><span>Cửa hàng</span><span>33%</span></div>
+                      <div class="tb-row"><span>Đại lý</span><span>20%</span></div>
+                    </div>
+                    <div class="pp-chart">
+                      <i style="--h:.45"></i><i style="--h:.7"></i><i style="--h:.55"></i><i style="--h:.92"></i><i style="--h:.62"></i><i style="--h:.38"></i>
+                    </div>
+                    <span class="pp-cap">Hình 2.2 · Doanh thu theo tháng (tỉ đồng)</span>
+                    <div class="comment-pin"><span class="cp-face">L</span><div class="cp-card"><b>Linh</b><span>Thêm số liệu cùng kỳ năm trước nhé?</span></div></div>
+                    <div class="remote-cursor"><svg viewBox="0 0 16 16"><path d="M2 1.5 13 8l-5 1-2.5 5z" fill="#ff5c8a" stroke="#fff" stroke-width="1"/></svg><span>Minh</span></div>
+                    <div class="pp-page">3</div>
+                  </div>
+                  <div class="hint-cursor"><svg viewBox="0 0 16 16"><path d="M2 1.5 13 8l-5 1-2.5 5z" fill="#111" stroke="#fff" stroke-width="1"/></svg></div>
+                  <div class="kbd-pop"><span class="kbd">⌘</span><span class="kbd">L</span></div>
+                </div>
+
+                <div class="pv-slides">
+                  <div class="strip">
+                    <div class="thumb th1"><b></b><i></i><i></i></div>
+                    <div class="thumb th2"><b></b><i></i><i></i><i></i></div>
+                    <div class="thumb th3"><b></b><em></em><em></em></div>
+                    <div class="thumb th4 dark"><b></b><i></i></div>
+                  </div>
+                  <div class="slide-area">
+                    <div class="deck" data-theme="0">
+                      <span class="dk-eyebrow">Quý 3</span>
+                      <h3 class="dk-title">Những con số nổi bật</h3>
+                      <div class="dk-stats">
+                        <div class="dk-card"><b>+47%</b><span>doanh thu online</span></div>
+                        <div class="dk-card"><b>12,4 tỉ</b><span>tổng doanh thu</span></div>
+                        <div class="dk-card"><b>−18%</b><span>chi phí quảng cáo</span></div>
+                      </div>
+                    </div>
+                    <div class="theme-chip"><span class="tc-dot"></span><span class="tc-name">Mặc định</span></div>
+                  </div>
+                </div>
+                <div class="sync-toast"><svg viewBox="0 0 16 16"><path d="M4.5 12.5h7a3 3 0 0 0 .4-6 4 4 0 0 0-7.7 1A2.5 2.5 0 0 0 4.5 12.5Z" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>Đã đồng bộ · 3 người đang mở</div>
+              </section>
+            </div>
+          </div>
+
+          <div class="present">
+            <div class="pr-slide">
+              <span class="pr-eyebrow">Ưu tiên quý 4</span>
+              <h3>Ba việc cần làm ngay</h3>
+              <ul>
+                <li><b>Mở rộng kênh online</b> sang hai thị trường mới</li>
+                <li><b>Giảm tồn kho</b> ở kênh đại lý</li>
+                <li><b>Tăng đội chăm sóc khách hàng</b> trước mùa cao điểm</li>
+              </ul>
+              <div class="pr-progress"><i></i></div>
+            </div>
+            <div class="pr-notes"><b>Ghi chú</b> Nhắc lại con số 47% trước khi sang ý thứ hai.</div>
+          </div>
+        </div>
+        </div>
+      </div>
+      <div class="demo-progress"><i></i></div>
+    </div>
+  </section>
+
+  <section class="sec uses" id="uses">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <span class="label">Dành cho</span>
+        <h2>Mọi tài liệu cần trình bày chỉn chu. <span class="soft">Viết bằng lời, xuất ra bản đẹp.</span></h2>
+      </div>
+      <div class="grid4">
+        <article class="use reveal"><div class="use-art"><div class="mini"><b></b><i></i><i></i><i></i><div class="bars"><s style="height:40%"></s><s style="height:70%"></s><s style="height:55%"></s><s style="height:90%"></s></div></div></div><div class="use-body"><h3>Báo cáo và phân tích</h3><p>Gắn bảng số liệu, nhờ agent viết nhận định, dựng bảng và biểu đồ đúng chuẩn trình bày.</p></div></article>
+        <article class="use reveal" data-delay="1"><div class="use-art"><div class="mini"><b></b><i></i><i></i><i></i><i></i><div class="sig"><span></span><span></span></div></div></div><div class="use-body"><h3>Đề xuất và kế hoạch</h3><p>Bắt đầu từ mẫu, để agent bám sát yêu cầu và quy định bạn gắn vào làm tri thức.</p></div></article>
+        <article class="use reveal" data-delay="2"><div class="use-art"><div class="mini wide deck"><b></b><div class="row"><span></span><span></span><span></span></div></div></div><div class="use-body"><h3>Bài giảng và thuyết trình</h3><p>Từ một dàn ý thành bộ slide có hiệu ứng, ghi chú người nói và chế độ trình chiếu.</p></div></article>
+        <article class="use reveal" data-delay="3"><div class="use-art"><div class="mini"><b></b><i></i><i></i><span class="eq">E = Σ wᵢ · xᵢ</span><i></i><i></i></div></div><div class="use-body"><h3>Nghiên cứu và tài liệu kỹ thuật</h3><p>LaTeX biên dịch sẵn trong app, công thức, trích dẫn và sơ đồ UML không cần cài thêm gì.</p></div></article>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec features" id="features">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <span class="label">Tính năng</span>
+        <h2>Một nơi để viết, dựng, trình chiếu và chia sẻ. <span class="soft">Không phải chép qua lại giữa trình soạn thảo, terminal và trình xem PDF.</span></h2>
+      </div>
+      <div class="bento">
+        <article class="card big reveal">
+          <div class="card-art art-live"><div class="al-paper"><b class="al-h"></b><span class="al-line"></span><span class="al-line"></span><span class="al-line short"></span><div class="al-bars"><i></i><i></i><i></i><i></i><i></i><i></i></div></div><span class="al-badge"><span class="dot"></span>Đã dựng · 1,2 giây</span></div>
+          <h3>Bản xem trước cập nhật sau mỗi lần lưu</h3>
+          <p>LaTeX biên dịch bằng Tectonic có sẵn trong bộ cài. Bản xem trước có bản đồ thu nhỏ, tìm trong trang và tô sáng phần vừa thay đổi, nên bạn thấy ngay agent đã sửa gì.</p>
+        </article>
+        <article class="card reveal" data-delay="1">
+          <div class="card-art art-know"><span>doanh-thu.xlsx</span><span>quy-dinh-trinh-bay.pdf</span><span>du-an-truoc/</span></div>
+          <h3>Tri thức cho agent</h3>
+          <p>Gắn tệp, thư mục hoặc cả một dự án khác làm tài liệu agent phải theo. Khi tài liệu đổi, agent được báo ở lượt sau.</p>
+        </article>
+        <article class="card reveal" data-delay="2">
+          <div class="card-art art-hist"><i></i><i></i><i class="on"></i><i></i></div>
+          <h3>Lịch sử và khôi phục</h3>
+          <p>Mỗi lượt của agent đều lưu bản trước và sau. Xem ai viết dòng nào, quay lại bản cũ bằng một cú nhấp.</p>
+        </article>
+        <article class="card reveal" data-delay="1">
+          <div class="card-art art-agents"><span class="ag a1">Người viết</span><span class="ag a2">Người rà soát</span><span class="ag a3">+ Agent của bạn</span></div>
+          <h3>Agent riêng cho từng việc</h3>
+          <p>Chọn agent viết, hoặc tự định nghĩa agent với tên, chỉ dẫn, runtime và skill riêng.</p>
+        </article>
+        <article class="card reveal" data-delay="2">
+          <div class="card-art art-pkg"><span class="file">Báo cáo Q3</span></div>
+          <h3>Cả dự án trong một tệp</h3>
+          <p>Lưu thành tệp .oflm, gửi qua email hay ổ đĩa, mở lại trên bất kỳ máy nào với đủ tri thức, ảnh và lịch sử.</p>
+        </article>
+        <article class="card reveal" data-delay="3">
+          <div class="card-art art-know"><span>⌘L · Chọn chữ</span><span>R · Khoanh vùng</span><span>V · Chọn phần tử</span></div>
+          <h3>Chỉ thẳng vào chỗ cần sửa</h3>
+          <p>Chọn chữ, khoanh vùng trong PDF hoặc chọn phần tử trên slide. Agent nhận đúng vị trí và dòng mã nguồn.</p>
+        </article>
+        <article class="card wide reveal">
+          <div class="card-art art-plugins"><div class="pl-track"><span>PlantUML<em>plugin</em></span><span>Sơ đồ UML<em>skill</em></span><span>Báo cáo<em>mẫu</em></span><span>Luận văn<em>mẫu</em></span><span>Slide Tokyo Night<em>mẫu</em></span><span>Trích dẫn<em>skill</em></span><span>Slide Bauhaus<em>mẫu</em></span><span>Slide Nord<em>mẫu</em></span><span>PlantUML<em>plugin</em></span><span>Sơ đồ UML<em>skill</em></span><span>Báo cáo<em>mẫu</em></span><span>Luận văn<em>mẫu</em></span><span>Slide Tokyo Night<em>mẫu</em></span><span>Trích dẫn<em>skill</em></span><span>Slide Bauhaus<em>mẫu</em></span><span>Slide Nord<em>mẫu</em></span></div></div>
+          <h3>Mẫu, skill và plugin từ chợ có sẵn</h3>
+          <p>Bắt đầu từ mẫu báo cáo, luận văn hay slide. Thêm skill cho một dự án hoặc cho cả máy, cài plugin như sơ đồ UML bằng PlantUML. Ai cũng có thể viết plugin riêng.</p>
+        </article>
+      </div>
+
+      <div class="all reveal">
+        <div class="group">
+          <h3><span class="label">01</span>Viết cùng agent</h3>
+          <ul>
+            <li><b>Claude Code hoặc Codex CLI</b> chạy ngay trên máy, hiện từng tệp agent đọc, ghi và sửa</li>
+            <li><b>Agent tự định nghĩa</b> với tên, chỉ dẫn, runtime và skill</li>
+            <li><b>⌘L</b> gửi đoạn đang chọn, <b>R</b> khoanh một vùng trong PDF</li>
+            <li><b>Tri thức</b> từ tệp, thư mục hoặc dự án khác</li>
+            <li><b>Ảnh, tệp và liên kết</b> cho agent dùng khi viết</li>
+            <li>Công thức trong câu trả lời hiển thị bằng KaTeX</li>
+            <li>Tìm lại mọi cuộc trò chuyện bằng <b>⌘K</b></li>
+          </ul>
+        </div>
+        <div class="group">
+          <h3><span class="label">02</span>Tài liệu và slide</h3>
+          <ul>
+            <li><b>PDF trực tiếp</b> có bản đồ thu nhỏ, tìm trong trang, tô sáng thay đổi</li>
+            <li><b>Slide HTML</b> có hiệu ứng, dải slide, chọn phần tử bằng <b>V</b></li>
+            <li><b>Trình chiếu</b> toàn màn hình kèm ghi chú người nói</li>
+            <li><b>Xuất PDF</b> hoặc một tệp HTML duy nhất</li>
+            <li><b>Trình sửa mã nguồn</b> có dàn ý và cho biết ai viết từng dòng</li>
+            <li><b>Phiên bản</b> trước và sau mỗi lượt của agent</li>
+            <li><b>Tệp .oflm</b>, lưu và mở lại cả dự án</li>
+          </ul>
+        </div>
+        <div class="group">
+          <h3><span class="label">03</span>Làm việc nhóm</h3>
+          <ul>
+            <li><b>Đồng bộ đám mây</b> khi bạn muốn, không bắt buộc</li>
+            <li><b>Mời người khác</b> với quyền sửa, bình luận hoặc chỉ xem</li>
+            <li><b>Tạo bản sao</b> từ một dự án chỉ đọc</li>
+            <li><b>Bình luận</b> trên dòng mã, đoạn PDF hoặc slide, trả lời và đánh dấu đã xong</li>
+            <li><b>Lịch sử đồng bộ</b> kèm tác giả từng phiên bản</li>
+            <li><b>Nhật ký thay đổi</b> tri thức, tệp, skill và plugin</li>
+          </ul>
+        </div>
+        <div class="group">
+          <h3><span class="label">04</span>Mở rộng và ứng dụng</h3>
+          <ul>
+            <li><b>Chợ mẫu</b> với 35 phong cách slide và các mẫu tài liệu</li>
+            <li><b>Skill</b> cho một dự án hoặc cho cả máy</li>
+            <li><b>Plugin</b> từ chợ có sẵn, hoặc tự viết</li>
+            <li><b>Tự cập nhật</b> trong nền, cập nhật giao diện không cần cài lại</li>
+            <li><b>Menu và phím tắt</b> đầy đủ: lưu thành tệp, xuất, dựng lại</li>
+            <li>Giao diện <b>sáng và tối</b>, tiếng Việt và tiếng Anh</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec templates" id="templates">
+    <div class="wrap">
+      <div class="sec-head center reveal">
+        <span class="label">Mẫu slide</span>
+        <h2>35 phong cách, một bộ bố cục</h2>
+        <p>Bìa, mục lục, số liệu, trích dẫn, mốc thời gian, biểu đồ. Đổi mẫu là cả bộ slide đổi theo, nội dung giữ nguyên.</p>
+      </div>
+    </div>
+    <div class="marquee" aria-hidden="true"><div class="mq-track" id="mqA"></div></div>
+    <div class="marquee reverse" aria-hidden="true"><div class="mq-track" id="mqB"></div></div>
+  </section>
+
+  <section class="sec gallery">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <span class="label">Giao diện</span>
+        <h2>Gọn gàng từ trang chủ đến lúc trình chiếu</h2>
+      </div>
+    </div>
+    <div class="gal-rail" id="galRail">
+      <figure class="gal-item"><div class="gi-frame"><img src="assets/vi/home.png" alt="Trang chủ với các loại tài liệu và dự án gần đây" loading="lazy"></div><figcaption><span>Trang chủ</span><span class="label">01</span></figcaption></figure>
+      <figure class="gal-item"><div class="gi-frame"><img src="assets/vi/knowledge.png" alt="Bảng tri thức với thư mục và tệp đã gắn" loading="lazy"></div><figcaption><span>Tri thức</span><span class="label">02</span></figcaption></figure>
+      <figure class="gal-item"><div class="gi-frame"><img src="assets/vi/slides.png" alt="Trình sửa slide với dải slide, khung slide và ghi chú" loading="lazy"></div><figcaption><span>Trình sửa slide</span><span class="label">03</span></figcaption></figure>
+      <figure class="gal-item"><div class="gi-frame"><img src="assets/vi/present.png" alt="Trình chiếu toàn màn hình hiện từng ý" loading="lazy"></div><figcaption><span>Trình chiếu</span><span class="label">04</span></figcaption></figure>
+    </div>
+  </section>
+
+  <section class="sec collab" id="collab">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <span class="label">Cộng tác</span>
+        <h2>Một mình hay cả nhóm. <span class="soft">Bật đồng bộ khi bạn cần, mời người khác trong vài giây.</span></h2>
+      </div>
+      <div class="split">
+        <div class="panel reveal">
+          <div class="share-card">
+            <h4>Chia sẻ “Báo cáo quý 3”</h4>
+            <div class="share-in"><span>email@congty.vn</span><b>Mời</b></div>
+            <div class="member"><span class="av" style="background:#09090b">B</span><div>Bạn<small>Chủ dự án</small></div><span class="role">Chủ sở hữu</span></div>
+            <div class="member"><span class="av" style="background:#6366f1">L</span><div>Linh<small>Phòng kinh doanh</small></div><span class="role">Sửa</span></div>
+            <div class="member"><span class="av" style="background:#ec4899">M</span><div>Minh<small>Kế toán</small></div><span class="role">Bình luận</span></div>
+            <div class="member"><span class="av" style="background:#f59e0b">A</span><div>An<small>Ban giám đốc</small></div><span class="role">Chỉ xem</span></div>
+          </div>
+          <div class="panel-cap"><h3>Quyền rõ ràng cho từng người</h3><p>Người sửa làm việc cùng agent, người bình luận góp ý ngay trên tài liệu, người chỉ xem có thể tạo bản sao cho riêng mình.</p></div>
+        </div>
+        <div class="panel reveal" data-delay="1">
+          <div class="comment-stack">
+            <div class="cmt"><div class="who"><span class="av" style="background:#ec4899">M</span>Minh<time>2 phút trước</time></div><div class="where">Trang 3 · 2.1 Tăng trưởng theo kênh</div><p>Thêm số liệu cùng kỳ năm trước để so sánh nhé?</p></div>
+            <div class="cmt reply"><div class="who"><span class="av" style="background:#6366f1">L</span>Linh<time>vừa xong</time></div><p>Đã nhờ agent thêm cột năm 2025 vào Bảng 2.1.</p><span class="resolved">✓ Đã xử lý</span></div>
+            <div class="cmt"><div class="who"><span class="av" style="background:#f59e0b">A</span>An<time>1 giờ trước</time></div><div class="where">Slide 4 · Ưu tiên quý 4</div><p>Ý thứ hai cần con số cụ thể.</p></div>
+          </div>
+          <div class="panel-cap"><h3>Bình luận gắn vào đúng chỗ</h3><p>Trên dòng mã nguồn, đoạn trong PDF hay một slide. Trả lời, đánh dấu đã xong, mở lại khi cần. Lịch sử và nhật ký cho biết ai đổi gì, lúc nào.</p></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec privacy" id="privacy">
+    <div class="wrap split">
+      <div class="reveal">
+        <div class="sec-head">
+          <span class="label">Riêng tư</span>
+          <h2>Agent chạy trên máy bạn. <span class="soft">Dự án cũng vậy.</span></h2>
+        </div>
+        <ul class="ticks">
+          <li><span><b>Dùng chính tài khoản agent của bạn.</b> OfficeLLM gọi Claude Code hoặc Codex CLI bạn đã đăng nhập.</span></li>
+          <li><span><b>Dự án là thư mục thường.</b> Mở bằng trình soạn thảo nào cũng được, đưa vào git tuỳ ý.</span></li>
+          <li><span><b>Đám mây là tuỳ chọn.</b> Chỉ cần tài khoản khi bạn muốn đồng bộ và chia sẻ.</span></li>
+        </ul>
+      </div>
+      <div class="tree reveal" data-delay="1" id="tree">
+        <div class="tt"><i></i><i></i><i></i></div>
+        <div class="d">bao-cao-quy-3/</div>
+        <div>├── officellm.json</div>
+        <div>├── main.tex</div>
+        <div>├── bao-cao/<span class="c">  doanh-thu.tex, chi-phi.tex</span></div>
+        <div>├── slides/<span class="c">  hop-quy-3.html</span></div>
+        <div>├── tri-thuc/<span class="c">  doanh-thu.xlsx</span></div>
+        <div>├── hinh/</div>
+        <div>└── build/<span class="g">  main.pdf ✓</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec about" id="about">
+    <div class="wrap split">
+      <div class="reveal">
+        <div class="sec-head">
+          <span class="label">Giới thiệu</span>
+          <h2>Viết tài liệu nên nhanh như nói ra điều mình nghĩ.</h2>
+        </div>
+        <div class="about-body">
+          <p>Agent AI ngày nay đã viết và sửa mã rất giỏi, nhưng tài liệu thì vẫn phải chép qua chép lại giữa khung chat, trình soạn thảo và trình xem PDF. OfficeLLM ra đời để nối những thứ đó vào một chỗ: bạn nói điều cần viết, agent sửa mã nguồn, bản PDF và slide cập nhật ngay trước mắt.</p>
+          <p>Chúng tôi giữ ba nguyên tắc: dùng agent bạn đã có thay vì bắt bạn đổi sang một dịch vụ mới, để dự án là thư mục thường thuộc về bạn, và chỉ đưa dữ liệu lên đám mây khi bạn chủ động bật đồng bộ.</p>
+        </div>
+        <ul class="principles">
+          <li><span class="label">01</span><b>Agent của bạn</b><span>Claude Code, Codex CLI hoặc agent tự định nghĩa</span></li>
+          <li><span class="label">02</span><b>Dữ liệu của bạn</b><span>Dự án nằm trên máy, mở được bằng mọi công cụ</span></li>
+          <li><span class="label">03</span><b>Cộng tác khi cần</b><span>Đồng bộ và chia sẻ là tuỳ chọn, không bắt buộc</span></li>
+        </ul>
+      </div>
+      <aside class="support reveal" data-delay="1">
+        <span class="label">Hỗ trợ</span>
+        <h3>Cần giúp đỡ hoặc muốn góp ý?</h3>
+        <p>Gửi email cho chúng tôi. Để xử lý nhanh hơn, hãy ghi kèm phiên bản app, hệ điều hành và mô tả ngắn các bước gặp lỗi.</p>
+        <a class="mail" href="mailto:support@officellm.vn?subject=H%E1%BB%97%20tr%E1%BB%A3%20OfficeLLM"><svg viewBox="0 0 20 20" width="18" height="18"><rect x="2.5" y="4.5" width="15" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="m3 5.5 7 5.5 7-5.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg><span>support@officellm.vn</span><span class="arr">→</span></a>
+        <div class="support-alt">
+          <a href="https://github.com/tony-antonelli/officellm/issues/new">Báo lỗi trên GitHub <span class="arr">→</span></a>
+          <a href="#faq">Xem câu hỏi thường gặp <span class="arr">→</span></a>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <section class="sec faq" id="faq">
+    <div class="wrap split">
+      <div class="sec-head reveal">
+        <span class="label">Hỏi đáp</span>
+        <h2>Câu hỏi thường gặp</h2>
+      </div>
+      <div class="reveal" data-delay="1">
+        <details class="qa" open><summary>Tôi cần gì để bắt đầu?</summary><p>Một agent CLI đã đăng nhập trên máy, như Claude Code hoặc Codex CLI. Trình biên dịch LaTeX đã có sẵn trong bộ cài, không cần cài thêm.</p></details>
+        <details class="qa"><summary>Tôi có cần biết LaTeX hay HTML không?</summary><p>Không. Bạn mô tả bằng lời, agent viết mã nguồn. Khi muốn, bạn vẫn có thể mở trình sửa mã nguồn để chỉnh tay.</p></details>
+        <details class="qa"><summary>Dữ liệu của tôi được lưu ở đâu?</summary><p>Dự án là một thư mục trên máy bạn. Agent chạy trên máy bằng tài khoản của bạn. Dữ liệu chỉ lên đám mây khi bạn bật đồng bộ cho dự án đó.</p></details>
+        <details class="qa"><summary>Làm sao mang dự án sang máy khác?</summary><p>Lưu thành một tệp .oflm rồi mở trên máy kia, hoặc bật đồng bộ để mở cùng dự án từ mọi máy đã đăng nhập.</p></details>
+        <details class="qa"><summary>Có những loại tài liệu nào?</summary><p>Tài liệu LaTeX xuất PDF như báo cáo, đề xuất, luận văn, và bộ slide HTML có hiệu ứng, trình chiếu được ngay trong app. Bạn có thể bắt đầu từ mẫu hoặc từ trang trắng.</p></details>
+        <details class="qa"><summary>Tôi liên hệ hỗ trợ bằng cách nào?</summary><p>Gửi email tới <a class="inline" href="mailto:support@officellm.vn">support@officellm.vn</a>, kèm phiên bản app và hệ điều hành bạn đang dùng.</p></details>
+        <details class="qa"><summary>Ứng dụng chạy trên hệ điều hành nào?</summary><p>macOS và Windows. Ứng dụng tự cập nhật trong nền khi có phiên bản mới.</p></details>
+      </div>
+    </div>
+  </section>
+
+  <section class="final">
+    <div class="wrap">
+      <div class="final-card reveal" id="finalCard">
+        <span class="label">Bắt đầu ngay</span>
+        <h2>Tài liệu tiếp theo của bạn chỉ cách một câu lệnh</h2>
+        <p>Tải OfficeLLM, mở một mẫu, và nói với agent điều bạn cần viết.</p>
+        <div class="cta">
+          <a class="btn btn-light" data-dl href="https://download.officellm.vn/OfficeLLM_0.1.1_aarch64.dmg"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M8 2v8.5M4.5 7.5 8 11l3.5-3.5M2.5 13.5h11" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>Tải OfficeLLM miễn phí</a>
+          <a class="btn btn-ghost-inv" href="https://github.com/tony-antonelli/officellm"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>Xem trên GitHub</a>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <div class="foot-in">
+    <div class="foot-brand">
+      <a class="brand" href="#top"><img src="assets/icon.png" alt="" width="24" height="24"><span>OfficeLLM</span></a>
+      <p>Trình soạn thảo tài liệu và slide chạy bằng agent AI trên máy bạn.</p>
+    </div>
+    <div><h4 class="label">Sản phẩm</h4><ul><li><a href="#demo">Cách hoạt động</a></li><li><a href="#features">Tính năng</a></li><li><a href="#templates">Mẫu slide</a></li><li><a href="#collab">Cộng tác</a></li></ul></div>
+    <div><h4 class="label">Tải về</h4><ul><li><a href="https://download.officellm.vn/OfficeLLM_0.1.1_aarch64.dmg">macOS</a></li><li><a href="https://download.officellm.vn/OfficeLLM_0.1.1_x64-setup.exe">Windows</a></li></ul></div>
+    <div><h4 class="label">Hỗ trợ</h4><ul><li><a href="https://github.com/tony-antonelli/officellm">GitHub</a></li><li><a href="https://github.com/tony-antonelli/officellm/issues/new">Báo lỗi</a></li><li><a href="#about">Giới thiệu</a></li><li><a href="#faq">Hỏi đáp</a></li><li><a href="mailto:support@officellm.vn">support@officellm.vn</a></li></ul></div>
+  </div>
+  <div class="foot-base"><span>© 2026 OfficeLLM</span><span>macOS · Windows</span></div>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>
