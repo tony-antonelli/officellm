@@ -239,6 +239,9 @@ pub fn run() {
         bundles,
         hot_enabled,
     ));
+    let app_updates = Arc::new(infrastructure::app_updater::AppUpdater::new(
+        infrastructure::app_updater::enabled(),
+    ));
     let builder = tauri::Builder::default();
     #[cfg(desktop)]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _| {
@@ -249,6 +252,7 @@ pub fn run() {
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .menu(infrastructure::menu::build)
         .on_menu_event(infrastructure::menu::forward)
         .setup(move |app| {
@@ -281,6 +285,8 @@ pub fn run() {
             );
             updates.start(app.handle());
             app.manage(updates.clone());
+            app_updates.start(app.handle());
+            app.manage(app_updates.clone());
             let handle = app.handle().clone();
             app.deep_link().on_open_url(move |_| focus_main(&handle));
             Ok(())
@@ -386,6 +392,9 @@ pub fn run() {
             commands::updates::ui_info,
             commands::updates::ui_check,
             commands::updates::ui_apply,
+            commands::updates::app_update_info,
+            commands::updates::app_update_check,
+            commands::updates::app_update_install,
             commands::packages::package_open,
             commands::packages::package_export,
             commands::packages::package_preview,

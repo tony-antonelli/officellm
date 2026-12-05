@@ -6,7 +6,8 @@ use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use crate::domain::plugin::{
-    valid_id, PluginManifest, PluginSource, RunOutcome, BIN_DIR, PLUGIN_FILE, SOURCE_FILE,
+    per_machine, valid_id, PluginManifest, PluginSource, RunOutcome, BIN_DIR, PLATFORMS_DIR,
+    PLUGIN_FILE, SOURCE_FILE,
 };
 use crate::error::{AppError, AppResult};
 use crate::infrastructure::fs_skills::unpack_limited;
@@ -116,6 +117,19 @@ fn walk(dir: &Path) -> Vec<PathBuf> {
     out
 }
 
+fn for_machine(pkg: &Path, platform: &str) -> AppResult<()> {
+    let all = pkg.join(PLATFORMS_DIR);
+    if !all.is_dir() {
+        return Ok(());
+    }
+    let mine = all.join(platform);
+    if mine.is_dir() {
+        copy_tree(&mine, pkg)?;
+    }
+    fs::remove_dir_all(&all)?;
+    Ok(())
+}
+
 fn place(root: &Path, name: &str, ready: &Path) -> AppResult<()> {
     let target = root.join(name);
     if target.exists() {
@@ -177,6 +191,7 @@ impl PluginStore for FsPluginStore {
                     name
                 )));
             }
+            for_machine(&pkg, &source.platform)?;
             mark_runnable(&pkg);
             fs::write(pkg.join(SOURCE_FILE), serde_json::to_vec_pretty(source)?)?;
             place(root, name, &pkg)
@@ -185,7 +200,7 @@ impl PluginStore for FsPluginStore {
         result
     }
 
-    fn install_folder(&self, root: &Path, from: &Path) -> AppResult<String> {
+    fn install_folder(&self, root: &Path, from: &Path, platform: &str) -> AppResult<String> {
         fs::create_dir_all(root)?;
         let tmp = staging(root);
         let result = (|| {
@@ -201,6 +216,7 @@ impl PluginStore for FsPluginStore {
                 return Err(bad_name());
             }
             let _ = fs::remove_file(pkg.join(SOURCE_FILE));
+            for_machine(&pkg, platform)?;
             mark_runnable(&pkg);
             place(root, &m.name, &pkg)?;
             Ok(m.name)
@@ -220,6 +236,28 @@ impl PluginStore for FsPluginStore {
         Ok(())
     }
 
+    fn install_bin(&self, dir: &Path, archive: &[u8]) -> AppResult<()> {
+        let parent = dir.parent().unwrap_or(dir);
+        let tmp = staging(parent);
+        let result = (|| {
+            fs::create_dir_all(&tmp)?;
+            unpack(archive, &tmp)?;
+            let pkg = package_root(&tmp)?;
+            let fresh = pkg.join(BIN_DIR);
+            let target = dir.join(BIN_DIR);
+            if target.exists() {
+                fs::remove_dir_all(&target)?;
+            }
+            if fresh.is_dir() {
+                fs::rename(&fresh, &target)?;
+            }
+            mark_runnable(dir);
+            Ok(())
+        })();
+        let _ = fs::remove_dir_all(&tmp);
+        result
+    }
+
     fn fingerprint(&self, dir: &Path) -> String {
         let mut files: Vec<(String, PathBuf)> = walk(dir)
             .into_iter()
@@ -230,7 +268,7 @@ impl PluginStore for FsPluginStore {
                     .to_string_lossy()
                     .replace('\\', "/");
                 let top = rel.split('/').next().unwrap_or_default();
-                (top != BIN_DIR && rel != SOURCE_FILE).then_some((rel, p))
+                (!per_machine(top) && rel != SOURCE_FILE).then_some((rel, p))
             })
             .collect();
         files.sort();
@@ -363,18 +401,48 @@ mod tests {
     }
 
     #[test]
+    fn a_source_folder_keeps_only_this_machines_platform() {
+        let r = root();
+        let src = root();
+        fs::create_dir_all(&src).unwrap();
+        fs::write(src.join("plugin.json"), MANIFEST).unwrap();
+        for (os, body) in [("darwin-aarch64", "mac"), ("windows-x86_64", "win")] {
+            let bin = src.join("platforms").join(os).join("bin");
+            fs::create_dir_all(&bin).unwrap();
+            fs::write(bin.join("tool"), body).unwrap();
+        }
+        FsPluginStore
+            .install_folder(&r, &src, "windows-x86_64")
+            .unwrap();
+        assert_eq!(fs::read_to_string(r.join("demo/bin/tool")).unwrap(), "win");
+        assert!(!r.join("demo/platforms").exists());
+        let _ = fs::remove_dir_all(r);
+        let _ = fs::remove_dir_all(src);
+    }
+
+    #[test]
     fn installs_a_folder_or_a_zip_with_a_wrapping_folder() {
         let r = root();
         let src = root();
         fs::create_dir_all(src.join("node_modules/x")).unwrap();
         fs::write(src.join("plugin.json"), MANIFEST).unwrap();
         fs::write(src.join("node_modules/x/a.js"), "x").unwrap();
-        assert_eq!(FsPluginStore.install_folder(&r, &src).unwrap(), "demo");
+        assert_eq!(
+            FsPluginStore
+                .install_folder(&r, &src, "darwin-aarch64")
+                .unwrap(),
+            "demo"
+        );
         assert!(!r.join("demo/node_modules").exists());
 
         let zip_path = src.join("pkg.zip");
         fs::write(&zip_path, zip_of(&[("demo-1.0/plugin.json", MANIFEST)])).unwrap();
-        assert_eq!(FsPluginStore.install_folder(&r, &zip_path).unwrap(), "demo");
+        assert_eq!(
+            FsPluginStore
+                .install_folder(&r, &zip_path, "darwin-aarch64")
+                .unwrap(),
+            "demo"
+        );
         assert!(r.join("demo/plugin.json").is_file());
         let _ = fs::remove_dir_all(r);
         let _ = fs::remove_dir_all(src);

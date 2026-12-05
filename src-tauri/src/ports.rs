@@ -254,7 +254,7 @@ pub struct PluginArchive {
 }
 
 pub trait PluginMarket: Send + Sync {
-    fn list(&self, query: &str) -> AppResult<Vec<MarketPlugin>>;
+    fn list(&self, query: &str, platform: &str) -> AppResult<Vec<MarketPlugin>>;
     fn archive(&self, id: &str, platform: &str) -> AppResult<PluginArchive>;
 }
 
@@ -268,7 +268,8 @@ pub trait PluginStore: Send + Sync {
         archive: &[u8],
         source: &PluginSource,
     ) -> AppResult<()>;
-    fn install_folder(&self, root: &Path, from: &Path) -> AppResult<String>;
+    fn install_folder(&self, root: &Path, from: &Path, platform: &str) -> AppResult<String>;
+    fn install_bin(&self, dir: &Path, archive: &[u8]) -> AppResult<()>;
     fn remove(&self, root: &Path, name: &str) -> AppResult<()>;
     fn fingerprint(&self, dir: &Path) -> String;
 }

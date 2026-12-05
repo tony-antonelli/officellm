@@ -226,7 +226,7 @@ impl PluginService {
         let lang = crate::shared::language();
         Ok(self
             .market
-            .list(query)?
+            .list(query, &self.platform)?
             .into_iter()
             .filter(|p| {
                 p.languages.is_empty() || p.languages.iter().any(|l| l.eq_ignore_ascii_case(lang))
@@ -298,7 +298,7 @@ impl PluginService {
         project: Option<&Path>,
     ) -> AppResult<InstalledPlugin> {
         let root = self.root(scope, project)?;
-        let name = self.store.install_folder(&root, from)?;
+        let name = self.store.install_folder(&root, from, &self.platform)?;
         self.adopt(&name, scope, project)?;
         Ok(self.one(&name, scope, project)?.info)
     }
@@ -313,7 +313,27 @@ impl PluginService {
         if scope == PluginScope::Project && !f.info.trusted {
             return Err(untrusted(&f.info.title));
         }
+        if f.info.source.is_none() {
+            self.fill_binaries(&f.dir)?;
+            return Ok(self.one(name, scope, project)?.info);
+        }
         self.install(name, scope, project)
+    }
+
+    fn fill_binaries(&self, dir: &Path) -> AppResult<()> {
+        let name = dir
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_default();
+        let archive = self.market.archive(&name, &self.platform)?;
+        if !archive.sha256.is_empty() && hex(&Sha256::digest(&archive.bytes)) != archive.sha256 {
+            return Err(tr!(
+                "Plugin tải về bị lỗi. Hãy thử lại.",
+                "The downloaded plugin does not match its checksum. Please try again."
+            )
+            .into());
+        }
+        self.store.install_bin(dir, &archive.bytes)
     }
 
     pub fn remove(&self, name: &str, scope: PluginScope, project: Option<&Path>) -> AppResult<()> {
@@ -356,6 +376,9 @@ impl PluginService {
         self.update(|st| {
             st.trusted.insert(key.clone(), print);
         })?;
+        if !f.info.missing.is_empty() && f.info.source.is_none() {
+            let _ = self.fill_binaries(&f.dir);
+        }
         Ok(self.one(name, scope, project)?.info)
     }
 
@@ -616,7 +639,7 @@ mod tests {
     struct FakeMarket(Vec<u8>);
 
     impl PluginMarket for FakeMarket {
-        fn list(&self, _: &str) -> AppResult<Vec<MarketPlugin>> {
+        fn list(&self, _: &str, _: &str) -> AppResult<Vec<MarketPlugin>> {
             Ok(vec![
                 MarketPlugin {
                     id: "uml".into(),
@@ -762,6 +785,47 @@ mod tests {
         svc.trust("uml", PluginScope::Project, Some(&project))
             .unwrap();
         assert_eq!(svc.contributions(Some(&project)).menus.len(), 1);
+        let _ = fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn a_synced_plugin_fetches_only_its_own_binaries_when_trusted() {
+        let base = std::env::temp_dir().join(format!("officellm-pluginsvc-{}", new_id()));
+        let manifest = r#"{"name":"uml","version":"1.0.0","api":1,"contributes":{
+            "binaries":[{"id":"tool","platforms":{"any":"bin/tool"}}]}}"#;
+        let zip = zip_of(&[
+            ("plugin.json", manifest.as_bytes()),
+            ("skills/s/SKILL.md", b"---\nname: s\n---\n"),
+            ("bin/tool", b"machine build"),
+        ]);
+        let svc = PluginService::new(
+            Arc::new(FsPluginStore),
+            Arc::new(FakeMarket(zip)),
+            Arc::new(FakeRunner::default()),
+            Arc::new(MemDb::default()),
+            base.join("global"),
+        );
+        let project = base.join("proj");
+        let dir = project.join(".claude/plugins/uml");
+        fs::create_dir_all(dir.join("skills/s")).unwrap();
+        fs::write(dir.join("plugin.json"), manifest).unwrap();
+        fs::write(dir.join("skills/s/SKILL.md"), "cua nhom").unwrap();
+
+        let before = &svc.list(PluginScope::Project, Some(&project)).unwrap()[0];
+        assert!(!before.trusted && before.missing.len() == 1);
+        let after = svc
+            .trust("uml", PluginScope::Project, Some(&project))
+            .unwrap();
+        assert!(after.trusted && after.missing.is_empty(), "{after:?}");
+        assert_eq!(
+            fs::read_to_string(dir.join("bin/tool")).unwrap(),
+            "machine build"
+        );
+        assert_eq!(
+            fs::read_to_string(dir.join("skills/s/SKILL.md")).unwrap(),
+            "cua nhom"
+        );
+        assert!(!dir.join(".officellm-plugin.json").exists());
         let _ = fs::remove_dir_all(base);
     }
 

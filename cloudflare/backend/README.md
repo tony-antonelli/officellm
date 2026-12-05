@@ -71,6 +71,12 @@ Cloudflare Worker (Hono) cho đăng nhập và dữ liệu đám mây của Offi
   `DELETE /admin/market/plugins/<id>/archive?platform=`, `DELETE /admin/market/plugins/<id>`. Đăng phiên bản mới
   sẽ xoá các bản build của phiên bản cũ.
 
+- `GET /v1/app/release/<os-arch>/<phiên bản đang chạy>?channel=stable` (công khai, migration `0009_app_releases.sql`):
+  trả JSON theo định dạng updater của Tauri (`version`, `notes`, `pub_date`, `url`, `signature`) nếu có bản mới hơn cho
+  nền tảng đó, không thì 204. `GET /v1/app/releases/<id>/<tên tệp>` trả tệp cập nhật.
+- `GET|PUT /admin/app/releases` (thân là tệp cập nhật, metadata trong header `x-release-meta`, tối đa 95 MB),
+  `PATCH|DELETE /admin/app/releases/<id>` (`{enabled, notes}`).
+
 Các route `/v1/*` còn lại cần `Authorization: Bearer <token>`.
 
 ## Market skill
@@ -96,6 +102,36 @@ npm run db:migrate:staging
 MARKET_API=https://officellm-api-staging.<subdomain>.workers.dev ADMIN_TOKEN=<token> npm run market:plugins
 npm run market:plugins -- --dry-run --only=uml
 ```
+
+## Cập nhật ứng dụng
+
+App tự kiểm tra bản mới 20 giây sau khi mở rồi cứ 6 giờ một lần, hiện thông báo "Cập nhật và mở lại"; Cài đặt →
+Giới thiệu cũng có nút kiểm tra. Gói cập nhật được ký bằng khóa riêng ở `~/.tauri/officellm-updater.key` (không nằm
+trong repo, mất khóa thì máy đã cài sẽ không nhận được bản mới); khóa công khai nằm trong `src-tauri/tauri.conf.json`.
+Các lệnh `app:build*` tự dùng khóa này và sinh thêm `.app.tar.gz`/`-setup.exe` kèm `.sig`.
+
+Một lệnh làm cả quy trình: tăng phiên bản, build bộ cài (trên macOS là bản mac và bản Windows qua `cargo-xwin`),
+rồi đăng gói cập nhật. Build lỗi thì phiên bản được trả về như cũ. `ADMIN_TOKEN` lấy từ môi trường hoặc
+`cloudflare/backend/.env`; địa chỉ API lấy từ `OFFICELLM_API_STAGING` hoặc `PUBLIC_URL` trong `wrangler.jsonc`.
+
+```bash
+npm run app:ship:stg -- --notes "Sửa lỗi sync plugin"
+npm run app:ship:stg -- minor --notes "..."
+npm run app:ship:stg -- 0.2.0 --targets windows
+npm run app:ship:stg -- --dry-run
+```
+
+Từng bước riêng lẻ khi cần:
+
+```bash
+npm run app:release -- bump 0.1.2
+npm run app:build:stg
+set -a && . cloudflare/backend/.env && set +a && npm run app:release:stg -- publish --notes "..."
+npm run app:release:stg -- list
+```
+
+Máy chỉ nhận bản có phiên bản lớn hơn bản đang chạy, nên mỗi lần đăng phải tăng phiên bản. Tắt một bản lỗi bằng
+`npm run app:release:stg -- disable <id>`; máy chưa cập nhật sẽ nhận bản lớn nhất còn bật.
 
 ## Chạy local
 

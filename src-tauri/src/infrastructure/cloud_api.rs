@@ -271,8 +271,11 @@ impl SkillMarket for HttpCloud {
 }
 
 impl PluginMarket for HttpCloud {
-    fn list(&self, query: &str) -> AppResult<Vec<MarketPlugin>> {
-        let mut req = self.agent.get(self.url("/v1/market/plugins"));
+    fn list(&self, query: &str, platform: &str) -> AppResult<Vec<MarketPlugin>> {
+        let mut req = self
+            .agent
+            .get(self.url("/v1/market/plugins"))
+            .query("platform", platform);
         if !query.trim().is_empty() {
             req = req.query("q", query.trim());
         }

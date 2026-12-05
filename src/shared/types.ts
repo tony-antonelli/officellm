@@ -161,6 +161,9 @@ export type UiBundle = { id: string; version: string };
 export type UiInfo = { enabled: boolean; channel: string; appVersion: string; bundle: UiBundle | null; staged: UiBundle | null; pending: boolean };
 export type UiOutcome = 'disabled' | 'upToDate' | 'skipped' | 'staged' | 'applied';
 export type UiNotice = { version: string | null; message: string; force: boolean };
+export type AppRelease = { version: string; current: string; notes: string };
+export type AppUpdateInfo = { enabled: boolean; current: string; available: AppRelease | null };
+export type AppUpdateProgress = { done: number; total: number | null };
 
 export type PackageOpened = { status: 'ready'; path: string; source: string } | { status: 'locked'; source: string; holder: string };
 export type PackageEvent = { work: string; source: string; state: 'saved' | 'conflict' | 'error'; at: number; message: string };

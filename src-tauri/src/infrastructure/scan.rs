@@ -1,6 +1,8 @@
 use ignore::WalkBuilder;
 use std::path::{Path, PathBuf};
 
+use crate::domain::plugin::per_machine;
+
 pub const MAX_FILE: u64 = 100 * 1024 * 1024;
 const SKIP_ANYWHERE: [&str; 4] = ["node_modules", ".git", "target", "__pycache__"];
 const SKIP_TOP: [&str; 2] = ["build", ".officellm"];
@@ -8,7 +10,6 @@ const MANIFEST: &str = "officellm.json";
 const GENERATED: &str = "AGENTS.md";
 const SKILLS: &str = ".claude/skills";
 const PLUGINS: &str = ".claude/plugins";
-const PLUGIN_BIN: &str = "bin";
 
 fn walker(root: &Path) -> WalkBuilder {
     let mut b = WalkBuilder::new(root);
@@ -62,7 +63,7 @@ pub fn project_files(dir: &Path) -> Vec<(PathBuf, u64)> {
             if SKIP_ANYWHERE.contains(&name.as_ref()) {
                 return false;
             }
-            !(name == PLUGIN_BIN && e.path().parent().and_then(Path::parent) == Some(top.as_path()))
+            !(per_machine(&name) && e.path().parent().and_then(Path::parent) == Some(top.as_path()))
         });
         collect(b, &mut out);
     }
@@ -130,6 +131,10 @@ mod tests {
             (".claude/settings.json", "x"),
             (".claude/plugins/uml/plugin.json", "x"),
             (".claude/plugins/uml/bin/java", "x"),
+            (
+                ".claude/plugins/uml/platforms/windows-x86_64/bin/java.exe",
+                "x",
+            ),
             (".claude/plugins/uml/scripts/bin/keep.sh", "x"),
             ("officellm.json", "{}"),
             ("hinh/a.png", "xx"),

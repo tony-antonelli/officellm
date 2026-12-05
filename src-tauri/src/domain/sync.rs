@@ -41,6 +41,26 @@ pub struct SyncMeta {
     pub resources: Vec<Resource>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub incoming: Vec<Incoming>,
+    pub format: u32,
+}
+
+pub const SYNC_FORMAT: u32 = 2;
+
+pub fn unseen_by_legacy(path: &str) -> bool {
+    path.starts_with(".claude/plugins/")
+}
+
+pub fn shield_from_legacy(remote: &mut CloudVersion, base: &FileMap) {
+    if remote.meta.format >= SYNC_FORMAT {
+        return;
+    }
+    remote.files.retain(|p, _| !unseen_by_legacy(p));
+    for (p, h) in base {
+        if unseen_by_legacy(p) {
+            remote.files.insert(p.clone(), h.clone());
+        }
+    }
+    remote.meta.format = SYNC_FORMAT;
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
@@ -586,6 +606,7 @@ pub fn merge_meta(base: Option<&SyncMeta>, local: &SyncMeta, remote: &SyncMeta) 
         truth: merge_by_id(&b.truth, &local.truth, &remote.truth, |t| &t.id),
         resources: merge_by_id(&b.resources, &local.resources, &remote.resources, |r| &r.id),
         incoming: vec![],
+        format: SYNC_FORMAT,
     }
 }
 

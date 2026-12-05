@@ -393,6 +393,8 @@ export const en: Dict = {
     exported: (name) => `Exported ${name}`,
     region: 'Select region',
     regionTip: 'Select a region to add to the chat (R)',
+    comment: '💬 Comment',
+    pageRef: (p) => `Page ${p}`,
     zoomOut: 'Zoom out',
     fitWidth: 'Fit width',
     zoomIn: 'Zoom in',
@@ -740,6 +742,13 @@ export const en: Dict = {
     staged: 'New version downloaded, reload to use it',
     off: 'Automatic updates are off in development builds',
     failed: 'Could not check for updates. Try again later.',
+    app: 'Application',
+    appReady: (v: string) => `OfficeLLM ${v} is available`,
+    appNotes: 'Updates the core of the app; it reopens by itself when done.',
+    appInstall: 'Update and restart',
+    appInstalling: (pct: number | null) => (pct === null ? 'Downloading the update…' : `Downloading the update… ${pct}%`),
+    appFailed: 'Could not install the update. Try again later.',
+    appAvailable: (v: string) => `Version ${v} available`,
   },
   skills: {
     forTypes: 'For',
@@ -825,7 +834,11 @@ export const en: Dict = {
     addGlobal: 'Add for all projects',
     update: 'Update',
     installing: 'Installing…',
-    platforms: (p) => (p.includes('any') ? 'Any machine' : p.join(', ')),
+    platforms: (p: string[]) => {
+      if (p.includes('any')) return 'Any machine';
+      const names = [...new Set(p.map((x) => (x.startsWith('darwin') ? 'macOS' : x.startsWith('windows') ? 'Windows' : x.startsWith('linux') ? 'Linux' : x)))];
+      return names.join(' · ');
+    },
     by: (a) => `by ${a}`,
     pending: (n) => `${plural(n, 'plugin', 'plugins')} to trust`,
     pendingTip: 'Someone else added these plugins to the project, or their content changed. Click to review and trust them.',

@@ -7,6 +7,11 @@ pub use crate::domain::skill::SkillScope as PluginScope;
 pub const PLUGIN_FILE: &str = "plugin.json";
 pub const SOURCE_FILE: &str = ".officellm-plugin.json";
 pub const BIN_DIR: &str = "bin";
+pub const PLATFORMS_DIR: &str = "platforms";
+
+pub fn per_machine(top: &str) -> bool {
+    top == BIN_DIR || top == PLATFORMS_DIR
+}
 pub const API_VERSION: u32 = 1;
 pub const DEFAULT_TIMEOUT_SECS: u64 = 120;
 pub const MAX_TIMEOUT_SECS: u64 = 1800;

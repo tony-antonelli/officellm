@@ -1225,6 +1225,10 @@ fn rewriting_the_agents_guide_does_not_wake_sync() {
         root,
         Path::new("/p/.claude/plugins/uml/bin/java")
     ));
+    assert!(!super::sync::relevant(
+        root,
+        Path::new("/p/.claude/plugins/uml/platforms/windows-x86_64/bin/java.exe")
+    ));
 }
 
 #[derive(Default)]
@@ -1498,6 +1502,10 @@ fn rich_project() -> (Arc<FakeCloud>, Arc<SyncService>, PathBuf) {
         ),
         (".claude/plugins/uml/scripts/run.mjs", "console.log(1)"),
         (".claude/plugins/uml/bin/tool", "chi o may An"),
+        (
+            ".claude/plugins/uml/platforms/windows-x86_64/bin/tool.exe",
+            "ban Windows",
+        ),
         ("hinh/so-do.png", "png"),
     ] {
         let f = da.join(p);
@@ -1537,6 +1545,7 @@ fn everything_is_there(cloud: &FakeCloud) {
         );
     }
     assert!(!v.files.contains_key(".claude/plugins/uml/bin/tool"));
+    assert!(!v.files.keys().any(|k| k.contains("/platforms/")));
     let ids: Vec<&str> = v.meta.truth.iter().map(|t| t.id.as_str()).collect();
     assert!(ids.contains(&"t-x") && ids.contains(&"t-rieng"), "{ids:?}");
 }
@@ -1725,4 +1734,60 @@ fn marking_a_project_seen_records_the_moment() {
     let _ = (&da, &db);
     assert!(cloud.s.lock().unwrap().seen.contains_key("an"));
     assert!(b.seen(ID).is_ok());
+}
+
+#[test]
+fn an_older_app_that_cannot_see_plugins_does_not_delete_them() {
+    use crate::ports::ProjectCloud;
+    let (cloud, a, da) = rich_project();
+    let plugin = ".claude/plugins/uml/plugin.json";
+    assert!(head_of(&cloud).files.contains_key(plugin));
+    cloud
+        .s
+        .lock()
+        .unwrap()
+        .roles
+        .insert("cu".into(), Role::Editor);
+
+    let head = head_of(&cloud);
+    let mut files = head.files.clone();
+    files.retain(|p, _| !p.starts_with(".claude/plugins/"));
+    let mut meta = head.meta.clone();
+    meta.format = 0;
+    cloud
+        .commit("cu", "", Some(&head.id), "", &meta, &files)
+        .unwrap();
+    let after_old = cloud.s.lock().unwrap().seq;
+
+    assert_eq!(a.sync(&da).phase, SyncPhase::Idle);
+    assert_eq!(read(&da, plugin), "{\"name\":\"uml\",\"api\":1}");
+    assert_eq!(
+        read(&da, ".claude/plugins/uml/scripts/run.mjs"),
+        "console.log(1)"
+    );
+    assert_eq!(a.sync(&da).phase, SyncPhase::Idle);
+    assert_eq!(cloud.s.lock().unwrap().seq, after_old);
+
+    std::fs::write(da.join("main.tex"), "sua tiep").unwrap();
+    assert_eq!(a.sync(&da).phase, SyncPhase::Idle);
+    assert!(head_of(&cloud).files.contains_key(plugin));
+    assert_eq!(
+        head_of(&cloud).meta.format,
+        crate::domain::sync::SYNC_FORMAT
+    );
+}
+
+#[test]
+fn a_current_app_can_still_remove_a_plugin_for_everyone() {
+    let (cloud, a, da) = rich_project();
+    let b = device(&cloud, "binh");
+    let db = b.accept("inv_x", &temp(), "k").unwrap();
+    assert_eq!(
+        read(&db, ".claude/plugins/uml/plugin.json"),
+        "{\"name\":\"uml\",\"api\":1}"
+    );
+    std::fs::remove_dir_all(da.join(".claude/plugins/uml")).unwrap();
+    assert_eq!(a.sync(&da).phase, SyncPhase::Idle);
+    assert_eq!(b.sync(&db).phase, SyncPhase::Idle);
+    assert!(!db.join(".claude/plugins/uml/plugin.json").exists());
 }
