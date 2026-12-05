@@ -33,6 +33,10 @@ fn describe(dir: &Path, scope: SkillScope) -> Option<InstalledSkill> {
 }
 
 pub(crate) fn unpack(archive: &[u8], dest: &Path) -> AppResult<()> {
+    unpack_limited(archive, dest, MAX_UNPACKED)
+}
+
+pub(crate) fn unpack_limited(archive: &[u8], dest: &Path, max: u64) -> AppResult<()> {
     let bad = |e: zip::result::ZipError| {
         AppError::msg(tr!(
             "Gói tải về bị lỗi: {}",
@@ -42,11 +46,7 @@ pub(crate) fn unpack(archive: &[u8], dest: &Path) -> AppResult<()> {
     };
     let mut zip = zip::ZipArchive::new(Cursor::new(archive)).map_err(bad)?;
     if zip.len() > MAX_ENTRIES {
-        return Err(tr!(
-            "Gói có quá nhiều tệp.",
-            "The package has too many files."
-        )
-        .into());
+        return Err(tr!("Gói có quá nhiều tệp.", "The package has too many files.").into());
     }
     let mut total = 0u64;
     for i in 0..zip.len() {
@@ -67,7 +67,7 @@ pub(crate) fn unpack(archive: &[u8], dest: &Path) -> AppResult<()> {
             continue;
         }
         total += entry.size();
-        if total > MAX_UNPACKED {
+        if total > max {
             return Err(tr!("Gói quá lớn.", "The package is too large.").into());
         }
         if let Some(parent) = out.parent() {

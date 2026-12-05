@@ -1073,6 +1073,14 @@ fn rewriting_the_agents_guide_does_not_wake_sync() {
     ));
     assert!(super::sync::relevant(root, Path::new("/p/main.tex")));
     assert!(!super::sync::relevant(root, Path::new("/p/build/main.pdf")));
+    assert!(super::sync::relevant(
+        root,
+        Path::new("/p/.claude/plugins/uml/plugin.json")
+    ));
+    assert!(!super::sync::relevant(
+        root,
+        Path::new("/p/.claude/plugins/uml/bin/java")
+    ));
 }
 
 #[derive(Default)]

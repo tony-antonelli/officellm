@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use super::agents::{AgentService, Legacy, SessionService};
 use super::guide;
 use super::history::{Checkpoint, HistoryService};
+use super::plugins::PluginService;
 use super::registry::{Compilers, Hosts, Llms};
 use super::skills::SkillService;
 use crate::domain::catalog::{LlmInfo, RuntimeChoices, TurnOptions};
@@ -40,6 +41,7 @@ pub struct AgentDeps {
     pub agents: Arc<AgentService>,
     pub sessions: Arc<SessionService>,
     pub skills: Arc<SkillService>,
+    pub plugins: Option<Arc<PluginService>>,
     pub hosts: Hosts,
 }
 
@@ -236,6 +238,14 @@ impl ChatService {
         if !global.brief.is_empty() {
             brief.push_str("\n\n");
             brief.push_str(&global.brief);
+        }
+        if let Some(plugins) = &self.agents.plugins {
+            let p = plugins.skills(Some(&dir));
+            extra_dirs.extend(p.dirs);
+            if !p.brief.is_empty() {
+                brief.push_str("\n\n");
+                brief.push_str(&p.brief);
+            }
         }
         let workspace = match host.prepare(RunSpec {
             session: &session,

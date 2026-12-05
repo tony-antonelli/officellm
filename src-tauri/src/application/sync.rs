@@ -39,6 +39,10 @@ pub(super) fn relevant(root: &Path, p: &Path) -> bool {
         None => false,
         Some(first) if QUIET_DIRS.contains(&first.as_ref()) => false,
         Some(first) if LOCAL_ONLY.contains(&first.as_ref()) && parts.next().is_none() => false,
+        Some(first) if first == ".claude" => {
+            let rest: Vec<_> = parts.collect();
+            !(rest.len() >= 3 && rest[0] == "plugins" && rest[2] == "bin")
+        }
         Some(first) => {
             !first.ends_with(".tmp")
                 && rel
