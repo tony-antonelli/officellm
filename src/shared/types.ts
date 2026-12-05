@@ -75,6 +75,11 @@ export type SyncStatus = {
   project: string; phase: SyncPhase; cloudId: string | null; role: SyncRole | null;
   lastSync: number; conflicts: string[]; message: string; incoming: Incoming[]; joining: boolean;
 };
+export type ProjectEvent = {
+  id: number; at: number; actor: Author | null; kind: string; target: string; title: string;
+  version: string | null; detail: Record<string, unknown>;
+};
+export type EventPage = { events: ProjectEvent[]; more: boolean };
 export type Incoming = { path: string; files: number; bytes: number };
 export type CloudProject = { id: string; name: string; kind: string; head: string | null; role: SyncRole; owner: string | null; updatedAt: number };
 export type Member = { id: string; name: string; email: string | null; avatarUrl: string | null; role: SyncRole; addedAt: number };
@@ -166,7 +171,7 @@ export interface FetchProgress {
   bytes: number;
 }
 
-export type TransferKind = 'copy' | 'upload' | 'download' | 'idle';
+export type TransferKind = 'remove' | 'copy' | 'upload' | 'download' | 'idle';
 
 export interface Transfer {
   project: string;

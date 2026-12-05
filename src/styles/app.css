@@ -1601,3 +1601,23 @@ body:has(.activity-dock) .plugin-toast { bottom: 86px; }
 .viewonly-banner { display: flex; align-items: flex-start; gap: 8px; margin: 8px 12px 0; padding: 8px 12px; border-radius: 8px; background: var(--bg-2); border: 1px solid var(--line); border-left: 3px solid var(--accent); color: var(--text-2); font-size: 12.5px; line-height: 1.45; }
 .viewonly-banner .spinner { margin-top: 2px; }
 .viewonly { display: contents; border: 0; padding: 0; margin: 0; min-width: 0; }
+
+.md .math-block, .msg .math-block { margin: 10px 0; overflow-x: auto; overflow-y: hidden; padding: 2px 0; }
+.md .math-display, .msg .math-display { display: block; overflow-x: auto; overflow-y: hidden; margin: 8px 0; }
+.md .katex, .msg .katex { font-size: 1.08em; }
+.md .katex-display, .msg .katex-display { margin: 0; }
+
+.collab-tabs { margin-left: 6px; }
+.audit { display: flex; flex-direction: column; min-height: 0; }
+.audit-filters { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 12px 8px; }
+.audit-filters .chip-btn { border: 1px solid var(--line); background: var(--card); color: var(--text-2); border-radius: 999px; padding: 2px 9px; font: inherit; font-size: 11.5px; cursor: pointer; }
+.audit-filters .chip-btn.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.audit-list { list-style: none; margin: 0; padding: 0 8px; }
+.audit-row { display: flex; align-items: flex-start; gap: 8px; padding: 7px 6px; border-left: 2px solid transparent; border-radius: 4px; }
+.audit-row + .audit-row { border-top: 1px solid var(--line); }
+.audit-row.add { border-left-color: var(--ok); }
+.audit-row.del { border-left-color: var(--err); }
+.audit-body { flex: 1; min-width: 0; font-size: 12.5px; line-height: 1.45; color: var(--text); }
+.audit-line b { font-weight: 600; }
+.audit-detail { color: var(--muted); font-size: 11.5px; }
+.audit-row .tl-time { flex-shrink: 0; }

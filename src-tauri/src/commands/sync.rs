@@ -7,7 +7,8 @@ use crate::application::sync::SyncService;
 use crate::domain::blame::{BlameRange, TimelineEntry};
 use crate::domain::history::{ChangedFile, FileDiff};
 use crate::domain::sync::{
-    CloudProject, CloudVersionInfo, Invite, Members, Page, Peer, Role, SharePreview, SyncStatus,
+    CloudProject, CloudVersionInfo, EventPage, EventQuery, Invite, Members, Page, Peer, Role,
+    SharePreview, SyncStatus,
 };
 use crate::error::{AppError, AppResult};
 
@@ -191,6 +192,29 @@ pub async fn sync_timeline(
     limit: usize,
 ) -> AppResult<Page<TimelineEntry>> {
     blocking(&s, move |svc| svc.timeline(Path::new(&path), offset, limit)).await
+}
+
+#[tauri::command]
+pub async fn sync_events(
+    s: State<'_, AppState>,
+    path: String,
+    before: Option<i64>,
+    limit: Option<usize>,
+    kind: Option<String>,
+    actor: Option<String>,
+) -> AppResult<EventPage> {
+    blocking(&s, move |svc| {
+        svc.events(
+            Path::new(&path),
+            &EventQuery {
+                before,
+                limit: limit.unwrap_or(50),
+                kind,
+                actor,
+            },
+        )
+    })
+    .await
 }
 
 #[tauri::command]

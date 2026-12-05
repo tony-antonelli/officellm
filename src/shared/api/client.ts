@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import type {
-  Account, AccountState, Agent, AgentDraft, DocType, AgentSession, AuthProvider, BuildState, BlameRange, ChangedFile, CloudProject, CloudVersionInfo, Page, TimelineEntry, Conversation, FileDiff, FileRef, FileStat, InstalledPlugin, InstalledSkill, Invite, MarketPlugin, PluginContributions, PluginOutcome, PluginScope, Llm, LogEntry, Manifest, MarketSkill, Members, Peer, ProjectCommand, Recent, RuntimeChoices, SetupItem, SharePreview, SkillScope, SourceFile, SyncRole, SyncStatus, Template, TurnOptions, PackageOpened, UiInfo, UiOutcome, VersionSummary,
+  Account, AccountState, Agent, AgentDraft, DocType, EventPage, AgentSession, AuthProvider, BuildState, BlameRange, ChangedFile, CloudProject, CloudVersionInfo, Page, TimelineEntry, Conversation, FileDiff, FileRef, FileStat, InstalledPlugin, InstalledSkill, Invite, MarketPlugin, PluginContributions, PluginOutcome, PluginScope, Llm, LogEntry, Manifest, MarketSkill, Members, Peer, ProjectCommand, Recent, RuntimeChoices, SetupItem, SharePreview, SkillScope, SourceFile, SyncRole, SyncStatus, Template, TurnOptions, PackageOpened, UiInfo, UiOutcome, VersionSummary,
 } from '../types';
 
 export const projectsApi = {
@@ -84,6 +84,7 @@ export const syncApi = {
   blame: (path: string, file: string) => invoke<BlameRange[]>('sync_blame', { path, file }),
   timeline: (path: string, offset: number, limit: number) => invoke<Page<TimelineEntry>>('sync_timeline', { path, offset, limit }),
   members: (path: string) => invoke<Members>('sync_members', { path }),
+  events: (path: string, before?: number, kind?: string, limit = 40) => invoke<EventPage>('sync_events', { path, before, kind, limit }),
   invite: (path: string, role: SyncRole) => invoke<Invite>('sync_invite', { path, role }),
   setRole: (path: string, user: string, role: SyncRole) => invoke<Members>('sync_set_role', { path, user, role }),
   removeMember: (path: string, user: string) => invoke<Members>('sync_remove_member', { path, user }),

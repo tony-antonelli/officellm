@@ -2,6 +2,7 @@ import { Hono, type Context } from 'hono';
 import { randomToken, sha256Hex, sha256HexBytes } from '../crypto';
 import type { AppEnv, Bindings } from '../env';
 import { requireUser } from '../sessions';
+import { listEvents, recordEvents, versionEvents } from '../events';
 
 export type Role = 'owner' | 'editor' | 'commenter' | 'viewer';
 
@@ -386,9 +387,26 @@ projects.post('/:id/versions', async (c) => {
     const fresh = await c.env.DB.prepare('SELECT head FROM projects WHERE id = ?').bind(a.project.id).first<{ head: string | null }>();
     return c.json({ error: 'conflict', head: fresh?.head ?? null }, 409);
   }
+  const prev = parent ? await c.env.DB.prepare('SELECT meta, files FROM project_versions WHERE project_id = ? AND id = ?').bind(a.project.id, parent).first<{ meta: string; files: string }>() : null;
+  await recordEvents(c.env, a.project.id, { id: user.id, name: user.name },
+    versionEvents(prev ? { meta: JSON.parse(prev.meta), files: JSON.parse(prev.files) } : null, meta as Record<string, unknown>, JSON.parse(filesJson)), id, now);
   await later(c, tellRoom(c.env, a.project.id, '/notify', { type: 'head', head: id, author: { id: user.id, name: user.name } }));
   await later(c, maybePrune(c.env, a.project.id));
   return c.json(await readVersion(c.env, a.project.id, id, false), 201);
+});
+
+const memberOf = (env: Bindings, projectId: string, uid: string) => env.DB.prepare(
+  'SELECT u.name, m.role FROM project_members m JOIN users u ON u.id = m.user_id WHERE m.project_id = ? AND m.user_id = ?',
+).bind(projectId, uid).first<{ name: string; role: Role }>();
+
+projects.get('/:id/events', async (c) => {
+  const a = await access(c, 'viewer');
+  if (a instanceof Response) return a;
+  const before = Number(c.req.query('before') ?? 0) || undefined;
+  const limit = Math.min(Math.max(Number(c.req.query('limit') ?? 50) || 50, 1), 200);
+  const kind = (c.req.query('kind') ?? '').replace(/[^a-z.]/g, '') || undefined;
+  const actor = c.req.query('actor') || undefined;
+  return c.json(await listEvents(c.env, a.project.id, { before, limit, kind, actor }));
 });
 
 projects.get('/:id/members', async (c) => {
@@ -411,8 +429,11 @@ projects.patch('/:id/members/:uid', async (c) => {
   if (!INVITE_ROLES.includes(role)) return c.json({ error: 'invalid_role' }, 400);
   const uid = c.req.param('uid');
   if (uid === a.project.owner_id) return c.json({ error: 'owner_role_fixed' }, 400);
+  const before = await memberOf(c.env, a.project.id, uid);
   const r = await c.env.DB.prepare('UPDATE project_members SET role = ? WHERE project_id = ? AND user_id = ?').bind(role, a.project.id, uid).run();
-  return r.meta.changes ? c.json({ id: uid, role }) : c.json({ error: 'not_found' }, 404);
+  if (!r.meta.changes) return c.json({ error: 'not_found' }, 404);
+  if (before && before.role !== role) await recordEvents(c.env, a.project.id, c.get('user'), [{ kind: 'member.role', target: uid, title: before.name, detail: { from: before.role, to: role } }]);
+  return c.json({ id: uid, role });
 });
 
 projects.delete('/:id/members/:uid', async (c) => {
@@ -421,7 +442,9 @@ projects.delete('/:id/members/:uid', async (c) => {
   const a = await access(c, self ? 'viewer' : 'owner');
   if (a instanceof Response) return a;
   if (uid === a.project.owner_id) return c.json({ error: 'owner_cannot_leave' }, 400);
+  const gone = await memberOf(c.env, a.project.id, uid);
   await c.env.DB.prepare('DELETE FROM project_members WHERE project_id = ? AND user_id = ?').bind(a.project.id, uid).run();
+  if (gone) await recordEvents(c.env, a.project.id, c.get('user'), [{ kind: self ? 'member.leave' : 'member.remove', target: uid, title: gone.name, detail: { role: gone.role } }]);
   await later(c, tellRoom(c.env, a.project.id, `/kick?user=${encodeURIComponent(uid)}`));
   return c.body(null, 204);
 });
@@ -437,6 +460,7 @@ projects.post('/:id/invites', async (c) => {
   const expiresAt = now + INVITE_DAYS * 86_400_000;
   await c.env.DB.prepare('INSERT INTO project_invites (id, project_id, role, created_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)')
     .bind(await sha256Hex(token), a.project.id, role, c.get('user').id, now, expiresAt).run();
+  await recordEvents(c.env, a.project.id, c.get('user'), [{ kind: 'invite.create', detail: { role, expiresAt } }], null, now);
   return c.json({ token, role, expiresAt }, 201);
 });
 
@@ -460,8 +484,10 @@ invites.post('/accept', async (c) => {
       c.env.DB.prepare('INSERT INTO project_members (project_id, user_id, role, added_at) VALUES (?, ?, ?, ?)').bind(invite.project_id, user.id, invite.role, now),
       c.env.DB.prepare('UPDATE project_invites SET uses = uses + 1 WHERE id = ?').bind(invite.id),
     ]);
+    await recordEvents(c.env, invite.project_id, user, [{ kind: 'member.join', target: user.id, title: user.name, detail: { role: invite.role } }], null, now);
   } else if (RANK[invite.role] > RANK[existing.role]) {
     await c.env.DB.prepare('UPDATE project_members SET role = ? WHERE project_id = ? AND user_id = ?').bind(invite.role, invite.project_id, user.id).run();
+    await recordEvents(c.env, invite.project_id, user, [{ kind: 'member.role', target: user.id, title: user.name, detail: { from: existing.role, to: invite.role } }], null, now);
   }
   const project = await c.env.DB.prepare('SELECT * FROM projects WHERE id = ?').bind(invite.project_id).first<ProjectRow>();
   if (!project) return c.json({ error: 'invite_expired' }, 410);

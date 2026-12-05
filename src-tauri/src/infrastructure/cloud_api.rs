@@ -6,7 +6,9 @@ use crate::domain::account::Account;
 use crate::domain::history::FileMap;
 use crate::domain::plugin::MarketPlugin;
 use crate::domain::skill::MarketSkill;
-use crate::domain::sync::{CloudProject, CloudVersion, Invite, Members, Role, SyncMeta};
+use crate::domain::sync::{
+    CloudProject, CloudVersion, EventPage, EventQuery, Invite, Members, Role, SyncMeta,
+};
 use crate::error::{AppError, AppResult};
 use crate::ports::{
     CloudAuth, CloudFail, CloudResult, Exchanged, LiveConn, PluginArchive, PluginMarket,
@@ -512,6 +514,23 @@ impl ProjectCloud for HttpCloud {
 
     fn members(&self, token: &str, id: &str) -> CloudResult<Members> {
         self.get_json(token, &format!("/v1/projects/{id}/members"))
+    }
+
+    fn events(&self, token: &str, id: &str, q: &EventQuery) -> CloudResult<EventPage> {
+        let mut path = format!("/v1/projects/{id}/events?limit={}", q.limit.clamp(1, 200));
+        if let Some(b) = q.before {
+            path.push_str(&format!("&before={b}"));
+        }
+        for (k, v) in [("kind", &q.kind), ("actor", &q.actor)] {
+            if let Some(v) = v.as_deref().filter(|v| !v.is_empty()) {
+                let safe: String = v
+                    .chars()
+                    .filter(|c| c.is_ascii_alphanumeric() || "-_.".contains(*c))
+                    .collect();
+                path.push_str(&format!("&{k}={safe}"));
+            }
+        }
+        self.get_json(token, &path)
     }
 
     fn set_role(&self, token: &str, id: &str, user: &str, role: Role) -> CloudResult<()> {

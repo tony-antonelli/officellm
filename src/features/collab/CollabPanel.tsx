@@ -8,11 +8,13 @@ import { IClose, IUsers } from '../../shared/ui/Icons';
 import { pageOf, pageTexts } from '../pdf/pageText';
 import { usePaged } from '../../shared/paged';
 import { LoadMore } from '../../shared/ui/LoadMore';
+import AuditLog from './AuditLog';
 
 type Row = { col: number; before: (string | null)[]; after: (string | null)[] };
 
 const LANE = 14;
 const SHOW_KEY = 'officellm.collab.show';
+const TAB_KEY = 'officellm.collab.tab';
 const MIN_SHOWN = 8;
 
 type Show = 'edit' | 'sync' | 'all';
@@ -88,6 +90,8 @@ export default function CollabPanel({ path, build, syncedAt, onOpen, onClose }: 
     return v === 'sync' || v === 'all' ? v : 'edit';
   });
   const setShow = (v: Show) => { setShowRaw(v); localStorage.setItem(SHOW_KEY, v); };
+  const [tab, setTabRaw] = useState<'timeline' | 'audit'>(() => (localStorage.getItem(TAB_KEY) === 'audit' ? 'audit' : 'timeline'));
+  const setTab = (v: 'timeline' | 'audit') => { setTabRaw(v); localStorage.setItem(TAB_KEY, v); };
   const shown = useMemo(() => (entries ?? []).filter(keep(show)), [entries, show]);
   useEffect(() => {
     if (entries && more && !busy && shown.length < MIN_SHOWN) loadMore();
@@ -108,9 +112,15 @@ export default function CollabPanel({ path, build, syncedAt, onOpen, onClose }: 
   return (
     <aside className="collab" aria-label={t.collab.title}>
       <header className="collab-bar">
-        <IUsers /><span className="ellipsis">{t.collab.title}</span>
+        <IUsers />
+        <div className="seg collab-tabs" role="tablist">
+          {(['timeline', 'audit'] as const).map((k) => (
+            <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{t.collab.tabs[k]}</button>
+          ))}
+        </div>
         <button className="icon-btn sm bar-end" title={t.collab.hide} onClick={onClose}><IClose /></button>
       </header>
+      {tab === 'audit' ? <AuditLog path={path} refresh={syncedAt} /> : <>
       <p className="collab-intro">{t.collab.intro}</p>
       <div className="collab-show">
         <span className="collab-show-label">{t.collab.show}</span>
@@ -154,6 +164,7 @@ export default function CollabPanel({ path, build, syncedAt, onOpen, onClose }: 
         </ol>
       )}
       <LoadMore more={more} busy={busy && entries !== null} onMore={loadMore} label={t.common.loading} />
+      </>}
     </aside>
   );
 }

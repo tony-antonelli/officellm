@@ -1472,3 +1472,32 @@ fn an_emptied_folder_is_refused_instead_of_pushed() {
     assert_eq!(cloud.s.lock().unwrap().seq, before);
     everything_is_there(&cloud);
 }
+
+#[test]
+fn removed_knowledge_leaves_the_cloud_and_every_member() {
+    let (cloud, a, da) = rich_project();
+    let b = device(&cloud, "binh");
+    let db = b.accept("inv_x", &temp(), "k").unwrap();
+    assert_eq!(read(&db, "tri-thuc/Kho/1.md"), "tep 1");
+
+    let store = FsProjectStore::default();
+    let mut m = store.load(&da).unwrap();
+    let kho = m.truth.iter().find(|t| t.id == "t-x").unwrap().path.clone();
+    std::fs::remove_dir_all(&kho).unwrap();
+    m.truth.retain(|t| t.id != "t-x");
+    store.save(&da, &m).unwrap();
+    assert_eq!(a.sync(&da).phase, SyncPhase::Idle);
+    let head = head_of(&cloud);
+    assert!(
+        head.files.keys().all(|p| !p.starts_with("tri-thuc/Kho/")),
+        "{:?}",
+        head.files.keys()
+    );
+    assert!(head.meta.truth.iter().all(|t| t.id != "t-x"));
+
+    assert_eq!(b.sync(&db).phase, SyncPhase::Idle);
+    assert!(!db.join("tri-thuc/Kho").exists());
+    let mb = store.load(&db).unwrap();
+    assert!(mb.truth.iter().all(|t| t.id != "t-x"));
+    assert_eq!(read(&db, "main.tex"), DOC);
+}

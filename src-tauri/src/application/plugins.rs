@@ -803,6 +803,27 @@ mod tests {
     }
 
     #[test]
+    fn the_market_uml_plugin_is_valid() {
+        let (svc, _, base) = setup();
+        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../resources/plugins/uml");
+        let p = svc.install_local(&src, PluginScope::Global, None).unwrap();
+        assert!(p.problems.is_empty(), "{:?}", p.problems);
+        let jar = src.join("bin/plantuml.jar").exists();
+        assert!(
+            p.missing
+                .iter()
+                .all(|m| m.contains("java") || (!jar && m.contains("plantuml"))),
+            "{:?}",
+            p.missing
+        );
+        assert_eq!(p.counts.skills, 1);
+        let c = svc.contributions(None);
+        assert_eq!(c.menus[0].items.len(), 5);
+        assert!(svc.skills(None).brief.contains("uml-vp"));
+        let _ = fs::remove_dir_all(base);
+    }
+
+    #[test]
     fn installs_a_local_folder_for_plugin_authors() {
         let (svc, _, base) = setup();
         let src = base.join("src/hello");

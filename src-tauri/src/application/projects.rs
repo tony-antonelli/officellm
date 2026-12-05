@@ -364,6 +364,14 @@ impl ProjectService {
     }
 
     pub fn apply(&self, dir: &Path, cmd: ProjectCommand) -> AppResult<Manifest> {
+        let copy = match &cmd {
+            ProjectCommand::RemoveTruth { id } | ProjectCommand::RemoveResource { id } => self
+                .store
+                .load(dir)
+                .ok()
+                .and_then(|m| shared_copy(dir, &m, id)),
+            _ => None,
+        };
         let change = self.resolve(dir, cmd)?;
         let mut change = Some(change);
         let m = self.store.update(dir, &mut |m| {
@@ -372,6 +380,13 @@ impl ProjectService {
             }
             Ok(())
         })?;
+        if let Some(p) = copy {
+            if p.is_dir() {
+                std::fs::remove_dir_all(&p)?;
+            } else if p.is_file() {
+                std::fs::remove_file(&p)?;
+            }
+        }
         self.refresh_guide(dir, &m)?;
         self.touch_recent(dir, &m);
         Ok(m)
@@ -483,5 +498,75 @@ impl ProjectService {
             .filter(|p| seen.insert(p.clone()))
             .collect();
         self.store.stat(&resolved)
+    }
+}
+
+fn shared_copy(dir: &Path, m: &Manifest, id: &str) -> Option<PathBuf> {
+    let raw = m
+        .truth
+        .iter()
+        .find(|t| t.id == id)
+        .map(|t| t.path.clone())
+        .or_else(|| {
+            m.resources
+                .iter()
+                .find(|r| r.id == id)
+                .map(|r| r.path.clone())
+        })?;
+    let p = Path::new(&raw);
+    let abs = if p.is_absolute() {
+        p.to_path_buf()
+    } else {
+        dir.join(p)
+    };
+    let base = dir.join(crate::domain::sync::SHARED_DIR);
+    let rel = abs.strip_prefix(&base).ok()?;
+    let safe = rel.components().count() > 0
+        && rel
+            .components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)));
+    safe.then_some(abs)
+}
+
+#[cfg(test)]
+mod shared_copy_tests {
+    use super::*;
+    use crate::domain::project::{EntryKind, Truth};
+
+    #[test]
+    fn only_copies_inside_the_shared_folder_are_deleted() {
+        let dir = std::env::temp_dir().join(format!("oflm-copy-{}", std::process::id()));
+        let mut m = Manifest::new(
+            "x".into(),
+            "docs".into(),
+            String::new(),
+            String::new(),
+            String::new(),
+            "p".into(),
+            0,
+        );
+        for (id, path) in [
+            ("in", dir.join("tri-thuc/Kho").to_string_lossy().to_string()),
+            ("root", dir.join("tri-thuc").to_string_lossy().to_string()),
+            ("out", "/Users/someone/Kho".to_string()),
+            (
+                "up",
+                dir.join("tri-thuc/../main.tex")
+                    .to_string_lossy()
+                    .to_string(),
+            ),
+        ] {
+            m.truth.push(Truth {
+                id: id.into(),
+                path,
+                kind: EntryKind::Folder,
+                ..Default::default()
+            });
+        }
+        assert_eq!(shared_copy(&dir, &m, "in"), Some(dir.join("tri-thuc/Kho")));
+        assert_eq!(shared_copy(&dir, &m, "root"), None);
+        assert_eq!(shared_copy(&dir, &m, "out"), None);
+        assert_eq!(shared_copy(&dir, &m, "up"), None);
+        assert_eq!(shared_copy(&dir, &m, "missing"), None);
     }
 }
