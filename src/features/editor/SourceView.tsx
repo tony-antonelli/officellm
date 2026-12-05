@@ -47,9 +47,9 @@ const theme = EditorView.theme({
 
 const errText = (e: unknown) => String((e as { message?: string })?.message ?? e);
 
-export default function SourceView({ path, m, build, target, showSwitcher, shared = false, syncedAt = 0, readOnly = false, onState }: {
+export default function SourceView({ path, m, build, target, showSwitcher, shared = false, syncedAt = 0, readOnly = false, comments = 0, onState }: {
   path: string; m: Manifest; build: BuildState | null; target: SourceTarget; showSwitcher: boolean;
-  shared?: boolean; syncedAt?: number; readOnly?: boolean; onState: (s: SourceState) => void;
+  shared?: boolean; syncedAt?: number; readOnly?: boolean; comments?: number; onState: (s: SourceState) => void;
 }) {
   const lock = useRef(new Compartment());
   const lockedRef = useRef(readOnly);
@@ -228,7 +228,7 @@ export default function SourceView({ path, m, build, target, showSwitcher, share
       })
       .catch(() => markComments(v, []));
     return () => { live = false; };
-  }, [path, file, shared, syncedAt, status]);
+  }, [path, file, shared, syncedAt, status, comments]);
 
   useEffect(() => {
     blameRanges.current = [];
