@@ -75,6 +75,9 @@ pub trait HistoryStore: Send + Sync {
     fn capture(&self, dir: &Path, pdf: Option<&Path>) -> AppResult<Capture>;
     fn read_blob(&self, dir: &Path, hash: &str) -> AppResult<Vec<u8>>;
     fn put_blob(&self, dir: &Path, bytes: &[u8]) -> AppResult<String>;
+    fn has_blob(&self, dir: &Path, hash: &str) -> bool {
+        self.read_blob(dir, hash).is_ok()
+    }
     fn project_files(&self, dir: &Path) -> Vec<(PathBuf, u64)>;
     fn tree_files(&self, root: &Path) -> Vec<(PathBuf, u64)>;
     fn save(&self, dir: &Path, v: &Version) -> AppResult<()>;
@@ -127,6 +130,8 @@ pub trait EventSink: Send + Sync {
     fn build(&self, state: &BuildState);
     fn sync(&self, _status: &SyncStatus) {}
     fn presence(&self, _presence: &Presence) {}
+    fn fetch(&self, _progress: &crate::domain::sync::FetchProgress) {}
+    fn transfer(&self, _transfer: &crate::domain::sync::Transfer) {}
 }
 
 pub struct TurnRequest {

@@ -1,8 +1,8 @@
 import { open } from '@tauri-apps/plugin-dialog';
 import { revealItemInDir } from '@tauri-apps/plugin-opener';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { filesApi, projectsApi } from '../../shared/api/client';
-import { baseName, timeAgo } from '../../shared/format';
+import { baseName, fmtSize, timeAgo } from '../../shared/format';
 import { useT } from '../../shared/i18n';
 import type { Manifest, Recent, Truth } from '../../shared/types';
 import EditableText from '../../shared/ui/EditableText';
@@ -10,6 +10,7 @@ import { IClose, IDoc, IFile, IFolder, IInfo, ILink, IRefresh, IReveal, ISlides,
 import { DOC_KINDS } from '../home/docKinds';
 import AddDialog, { type Pending } from './AddDialog';
 import PathsDialog from './PathsDialog';
+import { SHARED_DIR, TransferLine, relTo, touches, useIncoming, useTransfer, waitingFor } from '../sync/Transfer';
 
 export default function TruthView({ path, m, setM, pending, setPending }: { path: string; m: Manifest; setM: (m: Manifest) => void; pending: Pending | null; setPending: (p: Pending | null) => void }) {
   const tr = useT();
@@ -17,6 +18,16 @@ export default function TruthView({ path, m, setM, pending, setPending }: { path
   const [missing, setMissing] = useState<Set<string>>(new Set());
   const [linking, setLinking] = useState(false);
   const [recent, setRecent] = useState<Recent[]>([]);
+  const transfer = useTransfer(path);
+  const { incoming: waiting, tick } = useIncoming(path);
+  const copied = useRef<string | null>(null);
+  if (transfer?.item) copied.current = transfer.item;
+  if (!transfer) copied.current = null;
+  const anyRow = !!transfer && m.truth.some((t) => touches(transfer, path, t.id, t.path));
+  const onRow = (t: Truth) => touches(transfer, path, t.id, t.path)
+    || (!anyRow && transfer?.kind === 'upload' && copied.current === t.id);
+  const incoming = !!transfer && transfer.kind === 'download' && transfer.path.startsWith(`${SHARED_DIR}/`)
+    && !m.truth.some((t) => { const rel = relTo(path, t.path); return !!rel && transfer.path.startsWith(`${rel}/`); });
   useEffect(() => { projectsApi.listRecent().then(setRecent).catch(() => {}); }, [m.truth.length, linking]);
   const known = (p: string) => recent.find((r) => r.path === p);
   const kindName = (k: string) => DOC_KINDS.find((d) => d.id === (k || 'docs'))?.name || k;
@@ -36,7 +47,7 @@ export default function TruthView({ path, m, setM, pending, setPending }: { path
     void check();
     window.addEventListener('focus', check);
     return () => { live = false; window.removeEventListener('focus', check); };
-  }, [m.truth]);
+  }, [m.truth, tick]);
 
   const add = async (directory: boolean) => {
     const r = await open({ directory, multiple: true, title: directory ? tr.library.attachFolder : tr.library.attachFile });
@@ -65,13 +76,21 @@ export default function TruthView({ path, m, setM, pending, setPending }: { path
           <button className="btn primary" onClick={() => add(true)}><IFolder /> {tr.library.attachFolder}</button>
         </div>
       </div>
+      {incoming && transfer && (
+        <div className="lib-incoming">
+          <div className="lib-incoming-title">{tr.sync.transferIncoming}</div>
+          <TransferLine transfer={transfer} />
+        </div>
+      )}
       {m.truth.length === 0 ? (
         <div className="empty-state"><ITruth size={28} /><div>{tr.library.truthEmpty}</div></div>
       ) : (
         <div className="lib-list">
           {m.truth.map((t) => {
             const off = !!t.inactive;
-            const gone = !off && missing.has(t.path);
+            const wait = off ? null : waitingFor(waiting, path, t.path);
+            const moving = !!transfer && onRow(t);
+            const gone = !off && !wait && !moving && missing.has(t.path);
             const name = off ? t.label || tr.library.unshared : t.kind === 'project' ? known(t.path)?.name || baseName(t.path) : baseName(t.path);
             return (
               <div key={t.id} className={`lib-row ${gone ? 'gone' : ''} ${off ? 'off' : ''}`}>
@@ -81,11 +100,14 @@ export default function TruthView({ path, m, setM, pending, setPending }: { path
                     {name}{' '}
                     <span className="tag">{t.kind === 'project' ? tr.library.projectTag(kindName(known(t.path)?.kind || '')) : t.kind === 'folder' ? tr.library.folder : tr.library.file}</span>
                     {off && <span className="tag unshared" title={tr.library.unsharedTip}><IInfo size={11} /> {tr.library.unshared}</span>}
+                    {wait && !moving && <span className="tag waiting" title={tr.sync.waitingTip}><span className="spin" /> {tr.sync.waiting}</span>}
                     {gone && <span className="tag missing" title={tr.library.missingTip}><IInfo size={11} /> {tr.library.missing}</span>}
                   </div>
                   {off
                     ? <div className="lib-path unshared-hint">{tr.library.unsharedPath}</div>
                     : <code className="lib-path ellipsis" title={t.path}>{t.path}</code>}
+                  {moving && transfer && <TransferLine transfer={transfer} compact />}
+                  {wait && !moving && <div className="lib-waiting">{tr.sync.waitingDetail(wait.files, fmtSize(wait.bytes))}</div>}
                   <EditableText multiline value={t.description} placeholder={tr.library.truthDescPlaceholder} onSave={(v) => upd(t, v)} />
                 </div>
                 <div className="lib-side">

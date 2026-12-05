@@ -51,6 +51,9 @@
       "../resources/templates": "templates",
       "../resources/doc-types.json": "doc-types.json"
     },
+    "macOS": {
+      "signingIdentity": "-"
+    },
     "fileAssociations": [
       {
         "ext": [

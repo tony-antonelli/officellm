@@ -90,8 +90,21 @@ pub async fn sync_cloud_list(s: State<'_, AppState>) -> AppResult<Vec<CloudProje
 }
 
 #[tauri::command]
-pub async fn sync_clone(s: State<'_, AppState>, id: String, parent: String) -> AppResult<PathBuf> {
-    blocking(&s, move |svc| svc.clone_project(&id, Path::new(&parent))).await
+pub async fn sync_fork(s: State<'_, AppState>, path: String) -> AppResult<PathBuf> {
+    blocking(&s, move |svc| svc.fork(Path::new(&path))).await
+}
+
+#[tauri::command]
+pub async fn sync_clone(
+    s: State<'_, AppState>,
+    id: String,
+    parent: String,
+    key: String,
+) -> AppResult<PathBuf> {
+    blocking(&s, move |svc| {
+        svc.clone_project(&id, Path::new(&parent), &key)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -99,8 +112,9 @@ pub async fn sync_accept(
     s: State<'_, AppState>,
     token: String,
     parent: String,
+    key: String,
 ) -> AppResult<PathBuf> {
-    blocking(&s, move |svc| svc.accept(&token, Path::new(&parent))).await
+    blocking(&s, move |svc| svc.accept(&token, Path::new(&parent), &key)).await
 }
 
 #[tauri::command]

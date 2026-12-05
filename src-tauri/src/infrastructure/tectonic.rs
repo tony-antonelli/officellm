@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use super::system::which;
 use crate::domain::build::CompileOutput;
@@ -66,7 +66,7 @@ impl DocumentCompiler for TectonicCompiler {
             };
         };
         let _ = std::fs::create_dir_all(dir.join(OUT_DIR));
-        let out = Command::new(bin)
+        let out = super::system::command(&bin)
             .args([
                 "-X",
                 "compile",

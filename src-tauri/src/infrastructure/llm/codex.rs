@@ -87,7 +87,7 @@ fn models(bin: &std::path::Path) -> Vec<ModelChoice> {
     if let Some(v) = seen.lock().unwrap().clone() {
         return v;
     }
-    let found = std::process::Command::new(bin)
+    let found = super::super::system::command(bin)
         .args(["debug", "models"])
         .stdin(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())

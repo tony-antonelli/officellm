@@ -1,10 +1,11 @@
 use ignore::WalkBuilder;
 use std::path::{Path, PathBuf};
 
-pub const MAX_FILE: u64 = 25 * 1024 * 1024;
+pub const MAX_FILE: u64 = 100 * 1024 * 1024;
 const SKIP_ANYWHERE: [&str; 4] = ["node_modules", ".git", "target", "__pycache__"];
 const SKIP_TOP: [&str; 2] = ["build", ".officellm"];
 const MANIFEST: &str = "officellm.json";
+const GENERATED: &str = "AGENTS.md";
 const SKILLS: &str = ".claude/skills";
 
 fn walker(root: &Path) -> WalkBuilder {
@@ -50,7 +51,11 @@ pub fn project_files(dir: &Path) -> Vec<(PathBuf, u64)> {
     if skills.is_dir() {
         collect(walker(&skills), &mut out);
     }
-    out.retain(|(p, _)| p.parent() != Some(dir) || p.file_name().is_none_or(|n| n != MANIFEST));
+    out.retain(|(p, _)| {
+        p.parent() != Some(dir)
+            || p.file_name()
+                .is_none_or(|n| n != MANIFEST && n != GENERATED)
+    });
     out.sort();
     out.dedup();
     out

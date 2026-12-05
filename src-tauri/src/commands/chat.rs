@@ -9,12 +9,13 @@ use crate::domain::chat::FileRef;
 use crate::error::AppResult;
 
 #[tauri::command]
-pub fn detect_llms(s: State<'_, AppState>) -> Vec<LlmInfo> {
-    s.chats.detect()
+pub async fn detect_llms(s: State<'_, AppState>) -> AppResult<Vec<LlmInfo>> {
+    let s = s.inner().clone();
+    super::off_ui(move || Ok(s.chats.detect())).await
 }
 
 #[tauri::command]
-pub fn chat_send(
+pub async fn chat_send(
     s: State<'_, AppState>,
     path: String,
     conv: String,
@@ -23,19 +24,24 @@ pub fn chat_send(
     display: Value,
     options: Option<TurnOptions>,
 ) -> AppResult<()> {
-    s.chats.send(SendTurn {
-        dir: PathBuf::from(path),
-        conv,
-        prompt,
-        files,
-        display,
-        options: options.unwrap_or_default(),
+    let s = s.inner().clone();
+    super::off_ui(move || {
+        s.chats.send(SendTurn {
+            dir: PathBuf::from(path),
+            conv,
+            prompt,
+            files,
+            display,
+            options: options.unwrap_or_default(),
+        })
     })
+    .await
 }
 
 #[tauri::command]
-pub fn llm_choices(s: State<'_, AppState>, llm: String) -> AppResult<RuntimeChoices> {
-    s.chats.choices(&llm)
+pub async fn llm_choices(s: State<'_, AppState>, llm: String) -> AppResult<RuntimeChoices> {
+    let s = s.inner().clone();
+    super::off_ui(move || s.chats.choices(&llm)).await
 }
 
 #[tauri::command]

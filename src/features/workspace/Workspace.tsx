@@ -237,6 +237,7 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore 
   const chatDocked = view.kind === 'chat' && !floating;
   const showCenter = view.kind !== 'chat' || !floating;
   const showPanel = panel.open && (chatDocked || view.kind === 'source');
+  const covering = collab && shared;
   const chatTitle = conv ? conv.title : t.panel.newConversation;
   const chatView = (
     <ChatView
@@ -261,7 +262,7 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore 
         />
       )}
     >
-      {showPanel && (
+      {(showPanel || covering) && (
         <ProjectPanel
           path={path} m={m} view={view} mode={mode} source={source} onSource={openSource} onView={(v) => (v.kind === 'chat' ? openChat(v.conv) : setView(v))} llms={llms} active={activeConv} draftActive={view.kind === 'chat' && !activeConv}
           running={chat.running} waiting={chat.waiting} unread={chat.unread}
@@ -269,6 +270,7 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore 
           onOpen={openChat} onNew={newConversation}
           onUpdate={updateConversation} onDelete={deleteConversation}
           onCollapse={panel.toggle} onResizeStart={panel.startResize} pkg={pkg}
+          cover={covering && <CollabPanel path={path} build={build} syncedAt={sync?.lastSync ?? 0} onOpen={(f, l) => openSource(f, l)} onClose={() => setCollab(false)} />}
         />
       )}
       <div className="work">
@@ -297,9 +299,6 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore 
           ? <SlidesPanel path={path} m={m} build={build} onAttach={attachFromPdf} onSource={openSource} />
           : <PdfPanel ref={pdf} path={path} name={m.name} build={build} onAttach={attachFromPdf}
             onSource={(s) => openSource(s.file, s.line)} />}
-        {collab && shared && (
-          <CollabPanel path={path} build={build} syncedAt={sync?.lastSync ?? 0} onOpen={(f, l) => openSource(f, l)} onClose={() => setCollab(false)} />
-        )}
         {float.state === 'open' && (
           <div className="chat-float chat-vt" role="dialog" aria-label={chatTitle}>
             <header className="chat-float-bar">

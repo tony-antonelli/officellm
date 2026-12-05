@@ -341,6 +341,7 @@ pub fn run() {
             commands::sync::sync_people,
             commands::sync::sync_cloud_list,
             commands::sync::sync_clone,
+            commands::sync::sync_fork,
             commands::sync::sync_accept,
             commands::sync::sync_members,
             commands::sync::sync_versions,

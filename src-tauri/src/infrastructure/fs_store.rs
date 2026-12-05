@@ -239,7 +239,7 @@ impl ProjectStore for FsProjectStore {
         let rdir = dir.join(RESOURCES);
         let rel = |p: &Path| {
             p.strip_prefix(dir)
-                .map(|r| r.to_string_lossy().to_string())
+                .map(|r| r.to_string_lossy().replace('\\', "/"))
                 .map_err(AppError::from)
         };
         if src.starts_with(&rdir) {
@@ -286,7 +286,11 @@ impl ProjectStore for FsProjectStore {
             .into_iter()
             .filter_map(|f| {
                 Some(SourceFile {
-                    file: f.strip_prefix(dir).ok()?.to_string_lossy().to_string(),
+                    file: f
+                        .strip_prefix(dir)
+                        .ok()?
+                        .to_string_lossy()
+                        .replace('\\', "/"),
                     text: fs::read_to_string(&f).ok()?,
                 })
             })
@@ -678,6 +682,19 @@ mod tests {
         assert_eq!(store.read_truth_seen(&dir, "c1"), Some(seen));
         store.delete_log(&dir, "c1");
         assert!(store.read_truth_seen(&dir, "c1").is_none());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn nested_sources_are_named_with_forward_slashes() {
+        let dir = tmp("nested");
+        fs::create_dir_all(dir.join("slides")).unwrap();
+        fs::write(dir.join("slides").join("01.html"), "<h1>A</h1>").unwrap();
+        let files = FsProjectStore::default().source_files(&dir, &["html"]);
+        assert_eq!(
+            files.iter().map(|f| f.file.as_str()).collect::<Vec<_>>(),
+            ["slides/01.html"]
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 

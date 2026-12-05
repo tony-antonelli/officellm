@@ -1,6 +1,7 @@
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use super::history::HistoryService;
@@ -32,6 +33,10 @@ struct Server {
 #[derive(Default)]
 struct FakeCloud {
     s: Mutex<Server>,
+    uploads_down: AtomicBool,
+    slow: AtomicBool,
+    flying: AtomicUsize,
+    peak: AtomicUsize,
 }
 
 const ID: &str = "p1";
@@ -81,11 +86,20 @@ impl ProjectCloud for FakeCloud {
         if !self.project(token)?.role.can_write() {
             return Err(CloudFail::Forbidden);
         }
+        if self.uploads_down.load(Ordering::SeqCst) {
+            return Err(CloudFail::Offline("down".into()));
+        }
+        let now = self.flying.fetch_add(1, Ordering::SeqCst) + 1;
+        self.peak.fetch_max(now, Ordering::SeqCst);
+        if self.slow.load(Ordering::SeqCst) {
+            std::thread::sleep(std::time::Duration::from_millis(30));
+        }
         self.s
             .lock()
             .unwrap()
             .blobs
             .insert(hash.into(), bytes.to_vec());
+        self.flying.fetch_sub(1, Ordering::SeqCst);
         Ok(())
     }
     fn download(&self, _: &str, _: &str, hash: &str) -> CloudResult<Vec<u8>> {
@@ -203,7 +217,21 @@ impl EventSink for Quiet {
     fn build(&self, _: &BuildState) {}
 }
 
+#[derive(Default)]
+struct Steps(Mutex<Vec<crate::domain::sync::FetchProgress>>);
+impl EventSink for Steps {
+    fn chat(&self, _: &str, _: &ChatEvent) {}
+    fn build(&self, _: &BuildState) {}
+    fn fetch(&self, p: &crate::domain::sync::FetchProgress) {
+        self.0.lock().unwrap().push(p.clone());
+    }
+}
+
 fn device(cloud: &Arc<FakeCloud>, user: &str) -> Arc<SyncService> {
+    device_with(cloud, user, Arc::new(Quiet))
+}
+
+fn device_with(cloud: &Arc<FakeCloud>, user: &str, sink: Arc<dyn EventSink>) -> Arc<SyncService> {
     let store: Arc<dyn ProjectStore> = Arc::new(FsProjectStore::default());
     let history = Arc::new(HistoryService::new(
         store.clone(),
@@ -216,7 +244,7 @@ fn device(cloud: &Arc<FakeCloud>, user: &str) -> Arc<SyncService> {
         Arc::new(FsHistoryStore),
         history,
         cloud.clone(),
-        Arc::new(Quiet),
+        sink,
         Arc::new(move || Some(user.clone())),
         Arc::new(|_: &Path| false),
         Arc::new(NoWatch),
@@ -264,7 +292,7 @@ fn pair() -> (
     let da = project(DOC);
     assert_eq!(a.link(&da).unwrap().phase, SyncPhase::Idle);
     let b = device(&cloud, "binh");
-    let db = b.accept("inv_x", &temp()).unwrap();
+    let db = b.accept("inv_x", &temp(), "t").unwrap();
     (cloud, a, da, b, db)
 }
 
@@ -276,6 +304,59 @@ fn link_then_clone_reproduces_files_and_name() {
     let m = FsProjectStore::default().load(&db).unwrap();
     assert_eq!(m.name, "Đồ án");
     assert_eq!(cloud.s.lock().unwrap().seq, 1);
+}
+
+#[test]
+fn joining_by_invite_reports_each_step_and_file() {
+    use crate::domain::sync::FetchStage;
+    let cloud = Arc::new(FakeCloud::default());
+    let a = device(&cloud, "an");
+    let da = project(DOC);
+    std::fs::write(da.join("ref.bib"), "@book{x}\n").unwrap();
+    std::fs::write(da.join("copy.tex"), DOC).unwrap();
+    a.link(&da).unwrap();
+    let steps = Arc::new(Steps::default());
+    let b = device_with(&cloud, "binh", steps.clone());
+    let db = b.accept("inv_x", &temp(), "k1").unwrap();
+    assert_eq!(read(&db, "ref.bib"), "@book{x}\n");
+    let got = steps.0.lock().unwrap().clone();
+    assert!(got.iter().all(|p| p.key == "k1"));
+    let stages: Vec<FetchStage> = got.iter().map(|p| p.stage).collect();
+    let mut order = stages.clone();
+    order.dedup();
+    assert_eq!(
+        order,
+        [
+            FetchStage::Invite,
+            FetchStage::Project,
+            FetchStage::Files,
+            FetchStage::Prepare,
+            FetchStage::Done
+        ]
+    );
+    let files: Vec<(usize, usize)> = got
+        .iter()
+        .filter(|p| p.stage == FetchStage::Files)
+        .map(|p| (p.done, p.total))
+        .collect();
+    let total = files[0].1;
+    assert!(total >= 2);
+    assert_eq!(files.first(), Some(&(0, total)));
+    assert_eq!(files.last(), Some(&(total, total)));
+    assert!(got.last().unwrap().stage == FetchStage::Done);
+}
+
+#[test]
+fn a_failed_download_leaves_no_half_folder() {
+    let cloud = Arc::new(FakeCloud::default());
+    let a = device(&cloud, "an");
+    let da = project(DOC);
+    a.link(&da).unwrap();
+    let b = device(&cloud, "binh");
+    cloud.s.lock().unwrap().blobs.clear();
+    let parent = temp();
+    assert!(b.accept("inv_x", &parent, "k").is_err());
+    assert_eq!(std::fs::read_dir(&parent).unwrap().count(), 0);
 }
 
 #[test]
@@ -380,7 +461,7 @@ fn viewer_does_not_push() {
         .insert("an".into(), Role::Viewer);
     std::fs::write(da.join("main.tex"), "doi\n").unwrap();
     let st = a.sync(&da);
-    assert_eq!(st.phase, SyncPhase::Idle);
+    assert_eq!(st.phase, SyncPhase::ReadOnly);
     assert_eq!(st.role, Some(Role::Viewer));
     assert!(!st.message.is_empty());
     assert_eq!(cloud.s.lock().unwrap().seq, 1);
@@ -448,7 +529,7 @@ fn share_copies_picked_external_truth_and_keeps_paths_portable() {
         .any(|t| t.id == "t-note" && t.path == note.to_string_lossy()));
 
     let b = device(&cloud, "binh");
-    let db = b.accept("inv_x", &temp()).unwrap();
+    let db = b.accept("inv_x", &temp(), "t").unwrap();
     let mb = store.load(&db).unwrap();
     assert_eq!(mb.truth.len(), 2);
     let shared = mb.truth.iter().find(|t| t.id == "t-code").unwrap();
@@ -532,7 +613,7 @@ fn shared_knowledge_can_change_after_sharing() {
     );
 
     let b = device(&cloud, "binh");
-    let db = b.accept("inv_x", &temp()).unwrap();
+    let db = b.accept("inv_x", &temp(), "t").unwrap();
     assert!(store
         .load(&db)
         .unwrap()
@@ -566,28 +647,83 @@ fn shared_knowledge_can_change_after_sharing() {
     );
 }
 
+fn sized(name: &str, bytes: u64) -> PathBuf {
+    let p = temp().join(name);
+    std::fs::File::create(&p).unwrap().set_len(bytes).unwrap();
+    p
+}
+
+fn attach(da: &Path, id: &str, path: &Path) {
+    let store = FsProjectStore::default();
+    let mut m = store.load(da).unwrap();
+    m.truth.push(crate::domain::project::Truth {
+        id: id.into(),
+        path: path.to_string_lossy().to_string(),
+        ..Default::default()
+    });
+    store.save(da, &m).unwrap();
+}
+
 #[test]
 fn share_refuses_over_the_limit() {
+    use crate::domain::sync::{RESOURCE_LIMIT, SHARE_LIMIT};
+    assert_eq!(SHARE_LIMIT, 200 * 1024 * 1024);
+    assert_eq!(RESOURCE_LIMIT, 100 * 1024 * 1024);
     let cloud = Arc::new(FakeCloud::default());
     let a = device(&cloud, "an");
     let da = project(DOC);
-    let big = temp().join("lon.dat");
-    std::fs::write(
-        &big,
-        vec![1u8; (crate::domain::sync::SHARE_LIMIT - 10) as usize],
-    )
-    .unwrap();
-    let store = FsProjectStore::default();
-    let mut m = store.load(&da).unwrap();
-    m.truth.push(crate::domain::project::Truth {
-        id: "t-big".into(),
-        path: big.to_string_lossy().to_string(),
-        ..Default::default()
-    });
-    store.save(&da, &m).unwrap();
+    let folder = temp().join("tai-lieu");
+    std::fs::create_dir_all(&folder).unwrap();
+    for name in ["a.dat", "b.dat"] {
+        std::fs::File::create(folder.join(name))
+            .unwrap()
+            .set_len(RESOURCE_LIMIT / 2 + 1024)
+            .unwrap();
+    }
+    attach(&da, "t-big", &folder);
+    let ok_a = temp().join("vua-a");
+    let ok_b = temp().join("vua-b");
+    for d in [&ok_a, &ok_b] {
+        std::fs::create_dir_all(d).unwrap();
+        std::fs::File::create(d.join("x.dat"))
+            .unwrap()
+            .set_len(RESOURCE_LIMIT * 3 / 5)
+            .unwrap();
+    }
+    attach(&da, "t-ok-a", &ok_a);
+    attach(&da, "t-ok-b", &ok_b);
+    let preview = a.preview(&da).unwrap();
+    assert_eq!(
+        (preview.limit, preview.resource_limit),
+        (SHARE_LIMIT, RESOURCE_LIMIT)
+    );
     assert!(a.share(&da, &["t-big".into()]).is_err());
-    assert!(store.read_sync_state(&da).is_none());
+    assert!(FsProjectStore::default().read_sync_state(&da).is_none());
+    assert_eq!(
+        a.share(&da, &["t-ok-a".into(), "t-ok-b".into()])
+            .unwrap()
+            .phase,
+        SyncPhase::Idle
+    );
+    let da = project(DOC);
     assert_eq!(a.share(&da, &[]).unwrap().phase, SyncPhase::Idle);
+}
+
+#[test]
+fn own_files_and_resources_together_stay_under_the_project_limit() {
+    use crate::domain::sync::{RESOURCE_LIMIT, SHARE_LIMIT};
+    let cloud = Arc::new(FakeCloud::default());
+    let a = device(&cloud, "an");
+    let da = project(DOC);
+    for name in ["video-1.dat", "video-2.dat"] {
+        std::fs::File::create(da.join(name))
+            .unwrap()
+            .set_len((SHARE_LIMIT - RESOURCE_LIMIT) / 2 + 1024)
+            .unwrap();
+    }
+    attach(&da, "t-mid", &sized("vua.dat", RESOURCE_LIMIT - 1024));
+    let err = a.share(&da, &["t-mid".into()]).unwrap_err().to_string();
+    assert!(err.contains("200"), "{err}");
 }
 
 #[test]
@@ -629,7 +765,7 @@ fn e2e_against_local_worker() {
     assert_eq!(st.role, Some(Role::Owner));
     let id = st.cloud_id.clone().unwrap();
     let inv = a.invite(&da, Role::Editor).unwrap();
-    let db = b.accept(&inv.token, &temp()).unwrap();
+    let db = b.accept(&inv.token, &temp(), "t").unwrap();
     let mut la = cloud.live(&tokens[0], &id, "an").unwrap();
     let mut lb = cloud.live(&tokens[1], &id, "binh").unwrap();
     let until = |c: &mut Box<dyn LiveConn>, hit: &dyn Fn(&LiveEvent) -> bool| {
@@ -875,4 +1011,271 @@ fn blame_skips_versions_the_server_pruned() {
     assert_eq!(version(5).as_deref(), Some("v3"));
     assert_eq!(version(1).as_deref(), Some("v3"));
     assert_eq!(version(2).as_deref(), Some("v1"));
+}
+
+const PNG_1X1: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+#[test]
+fn a_cloned_project_builds_its_pdf() {
+    use crate::ports::DocumentCompiler;
+    use base64::Engine;
+    if crate::infrastructure::system::which("tectonic").is_none() {
+        return;
+    }
+    let cloud = Arc::new(FakeCloud::default());
+    let a = device(&cloud, "an");
+    let da = project("\\documentclass{article}\n\\usepackage{graphicx}\n\\graphicspath{{hinh/}}\n\\begin{document}\n\\input{chuong/mot}\n\\includegraphics[width=1cm]{cham}\n\\end{document}\n");
+    std::fs::create_dir_all(da.join("chuong")).unwrap();
+    std::fs::write(da.join("chuong/mot.tex"), "Xin chao.\n").unwrap();
+    std::fs::create_dir_all(da.join("hinh")).unwrap();
+    let png = base64::engine::general_purpose::STANDARD
+        .decode(PNG_1X1)
+        .unwrap();
+    std::fs::write(da.join("hinh/cham.png"), &png).unwrap();
+    a.link(&da).unwrap();
+    let b = device(&cloud, "binh");
+    let db = b.accept("inv_x", &temp(), "k").unwrap();
+    assert_eq!(std::fs::read(db.join("hinh/cham.png")).unwrap(), png);
+    let m = FsProjectStore::default().load(&db).unwrap();
+    let compiler = crate::infrastructure::tectonic::TectonicCompiler;
+    let out = compiler.compile(&db, &m);
+    assert!(out.ok, "{:?}\n{}", out.errors, out.log);
+    assert!(compiler.output(&db, &m).is_file());
+}
+
+#[test]
+fn each_machine_keeps_its_own_agents_guide() {
+    let cloud = Arc::new(FakeCloud::default());
+    let a = device(&cloud, "an");
+    let da = project(DOC);
+    std::fs::write(da.join("AGENTS.md"), "guide of an: C:\\Users\\an\\src\n").unwrap();
+    a.link(&da).unwrap();
+    let b = device(&cloud, "binh");
+    let db = b.accept("inv_x", &temp(), "k").unwrap();
+    assert!(!db.join("AGENTS.md").exists());
+    let seq = cloud.s.lock().unwrap().seq;
+    std::fs::write(db.join("AGENTS.md"), "guide of binh: /Users/binh/src\n").unwrap();
+    assert_eq!(b.sync(&db).phase, SyncPhase::Idle);
+    std::fs::write(da.join("AGENTS.md"), "guide of an, rewritten\n").unwrap();
+    assert_eq!(a.sync(&da).phase, SyncPhase::Idle);
+    assert_eq!(cloud.s.lock().unwrap().seq, seq);
+    assert_eq!(read(&da, "AGENTS.md"), "guide of an, rewritten\n");
+    assert_eq!(read(&db, "AGENTS.md"), "guide of binh: /Users/binh/src\n");
+}
+
+#[test]
+fn rewriting_the_agents_guide_does_not_wake_sync() {
+    let root = Path::new("/p");
+    assert!(!super::sync::relevant(root, Path::new("/p/AGENTS.md")));
+    assert!(super::sync::relevant(
+        root,
+        Path::new("/p/chuong/AGENTS.md")
+    ));
+    assert!(super::sync::relevant(root, Path::new("/p/main.tex")));
+    assert!(!super::sync::relevant(root, Path::new("/p/build/main.pdf")));
+}
+
+#[derive(Default)]
+struct Moves(Mutex<Vec<crate::domain::sync::Transfer>>);
+impl EventSink for Moves {
+    fn chat(&self, _: &str, _: &ChatEvent) {}
+    fn build(&self, _: &BuildState) {}
+    fn transfer(&self, t: &crate::domain::sync::Transfer) {
+        self.0.lock().unwrap().push(t.clone());
+    }
+}
+
+#[test]
+fn adding_knowledge_to_a_shared_project_reports_what_moves() {
+    use crate::domain::sync::TransferKind;
+    let cloud = Arc::new(FakeCloud::default());
+    let up = Arc::new(Moves::default());
+    let a = device_with(&cloud, "an", up.clone());
+    let da = project(DOC);
+    a.link(&da).unwrap();
+    let down = Arc::new(Moves::default());
+    let b = device_with(&cloud, "binh", down.clone());
+    let db = b.accept("inv_x", &temp(), "k").unwrap();
+    down.0.lock().unwrap().clear();
+
+    let folder = temp().join("Tai lieu");
+    std::fs::create_dir_all(&folder).unwrap();
+    for (name, body) in [("a.md", "mot"), ("b.md", "hai"), ("c.md", "ba")] {
+        std::fs::write(folder.join(name), body).unwrap();
+    }
+    attach(&da, "t-new", &folder);
+    up.0.lock().unwrap().clear();
+    a.update_shared(&da, &["t-new".into()]).unwrap();
+    let sent = up.0.lock().unwrap().clone();
+    let copies: Vec<&crate::domain::sync::Transfer> = sent
+        .iter()
+        .filter(|t| t.kind == TransferKind::Copy)
+        .collect();
+    assert_eq!(copies.len(), 3);
+    assert!(copies
+        .iter()
+        .all(|t| t.item.as_deref() == Some("t-new") && t.total == 3));
+    let uploads: Vec<&str> = sent
+        .iter()
+        .filter(|t| t.kind == TransferKind::Upload && !t.path.is_empty())
+        .map(|t| t.path.as_str())
+        .collect();
+    assert!(
+        uploads.iter().any(|p| p.starts_with("tri-thuc/Tai lieu/")),
+        "{uploads:?}"
+    );
+    assert_eq!(sent.last().unwrap().kind, TransferKind::Idle);
+    assert!(sent.iter().all(|t| t.project == da.to_string_lossy()));
+
+    b.sync(&db);
+    let got = down.0.lock().unwrap().clone();
+    let downloads: Vec<(&str, usize, usize)> = got
+        .iter()
+        .filter(|t| t.kind == TransferKind::Download)
+        .map(|t| (t.path.as_str(), t.done, t.total))
+        .collect();
+    assert!(downloads.len() >= 3, "{downloads:?}");
+    assert!(
+        downloads
+            .iter()
+            .filter(|(p, _, _)| p.starts_with("tri-thuc/Tai lieu/"))
+            .count()
+            >= 3
+    );
+    assert_eq!(got.last().unwrap().kind, TransferKind::Idle);
+    assert_eq!(read(&db, "tri-thuc/Tai lieu/b.md"), "hai");
+}
+
+fn folder_of(n: usize) -> PathBuf {
+    let folder = temp().join("Kho");
+    std::fs::create_dir_all(&folder).unwrap();
+    for i in 0..n {
+        std::fs::write(folder.join(format!("{i}.md")), format!("tep {i}")).unwrap();
+    }
+    folder
+}
+
+#[test]
+fn heavy_knowledge_is_announced_before_its_files_arrive() {
+    let (cloud, a, da, b, db) = pair();
+    attach(&da, "t-kho", &folder_of(14));
+    cloud.uploads_down.store(true, Ordering::SeqCst);
+    assert_eq!(
+        a.update_shared(&da, &["t-kho".into()]).unwrap().phase,
+        SyncPhase::Offline
+    );
+    let announced = {
+        let s = cloud.s.lock().unwrap();
+        s.versions[s.head.as_ref().unwrap()].clone()
+    };
+    assert_eq!(announced.meta.incoming.len(), 1);
+    assert_eq!(announced.meta.incoming[0].path, "tri-thuc/Kho");
+    assert_eq!(announced.meta.incoming[0].files, 14);
+    assert!(announced.files.keys().all(|p| !p.starts_with("tri-thuc/")));
+    assert!(announced.meta.truth.iter().any(|t| t.id == "t-kho"));
+
+    let waiting = b.sync(&db);
+    assert_eq!(waiting.incoming.len(), 1);
+    assert_eq!(waiting.incoming[0].files, 14);
+    let mb = FsProjectStore::default().load(&db).unwrap();
+    assert!(mb.truth.iter().any(|t| t.id == "t-kho"));
+    assert!(!db.join("tri-thuc/Kho/0.md").exists());
+
+    cloud.uploads_down.store(false, Ordering::SeqCst);
+    cloud.slow.store(true, Ordering::SeqCst);
+    assert_eq!(a.sync(&da).phase, SyncPhase::Idle);
+    assert!(cloud.peak.load(Ordering::SeqCst) > 1);
+    let done = b.sync(&db);
+    assert!(done.incoming.is_empty());
+    assert_eq!(read(&db, "tri-thuc/Kho/13.md"), "tep 13");
+    let s = cloud.s.lock().unwrap();
+    assert!(s.versions[s.head.as_ref().unwrap()]
+        .meta
+        .incoming
+        .is_empty());
+}
+
+#[test]
+fn small_changes_go_up_in_one_version() {
+    let (cloud, a, da, _, _) = pair();
+    let before = cloud.s.lock().unwrap().seq;
+    std::fs::write(da.join("main.tex"), "moi\n").unwrap();
+    a.sync(&da);
+    let s = cloud.s.lock().unwrap();
+    assert_eq!(s.seq, before + 1);
+    assert!(s.versions[s.head.as_ref().unwrap()]
+        .meta
+        .incoming
+        .is_empty());
+}
+
+#[test]
+fn knowledge_an_editor_adds_is_shared_automatically() {
+    let (_, a, da, b, db) = pair();
+    let folder = folder_of(3);
+    attach(&db, "t-binh", &folder);
+    assert_eq!(b.sync(&db).phase, SyncPhase::Idle);
+    assert_eq!(read(&db, "tri-thuc/Kho/2.md"), "tep 2");
+    let mb = FsProjectStore::default().load(&db).unwrap();
+    let t = mb.truth.iter().find(|t| t.id == "t-binh").unwrap();
+    assert_eq!(Path::new(&t.path), db.join("tri-thuc/Kho").as_path());
+    assert_eq!(t.origin, folder.to_string_lossy());
+    a.sync(&da);
+    assert_eq!(read(&da, "tri-thuc/Kho/0.md"), "tep 0");
+    let ma = FsProjectStore::default().load(&da).unwrap();
+    assert!(ma.truth.iter().any(|t| t.id == "t-binh" && !t.inactive));
+}
+
+#[test]
+fn knowledge_left_out_on_purpose_stays_out() {
+    let (cloud, a, da, _, _) = pair();
+    attach(&da, "t-kho", &folder_of(2));
+    a.update_shared(&da, &[]).unwrap();
+    a.sync(&da);
+    assert!(!da.join("tri-thuc").exists());
+    let s = cloud.s.lock().unwrap();
+    assert!(s.versions[s.head.as_ref().unwrap()]
+        .files
+        .keys()
+        .all(|p| !p.starts_with("tri-thuc/")));
+}
+
+#[test]
+fn a_viewer_without_changes_stays_in_sync() {
+    let (cloud, _, _, b, db) = pair();
+    cloud.s.lock().unwrap().roles.insert("binh".into(), Role::Viewer);
+    assert_eq!(b.sync(&db).phase, SyncPhase::Idle);
+}
+
+#[test]
+fn an_editor_cut_to_viewer_sees_edits_blocked_and_can_fork() {
+    let (cloud, a, da, b, db) = pair();
+    let note = temp().join("ghi-chu.md");
+    std::fs::write(&note, "ngoai").unwrap();
+    attach(&db, "t-own", &note);
+    b.sync(&db);
+    cloud.s.lock().unwrap().roles.insert("binh".into(), Role::Viewer);
+    std::fs::write(db.join("main.tex"), "ban cua binh\n").unwrap();
+    let st = b.sync(&db);
+    assert_eq!(st.phase, SyncPhase::ReadOnly);
+    assert!(!st.message.is_empty());
+    let before = cloud.s.lock().unwrap().seq;
+
+    let mine = b.fork(&db).unwrap();
+    assert_ne!(mine, db);
+    assert_eq!(read(&mine, "main.tex"), "ban cua binh\n");
+    assert_eq!(read(&mine, "tri-thuc/ghi-chu.md"), "ngoai");
+    assert!(!mine.join(".officellm/sync.json").exists());
+    assert!(!mine.join(".officellm/history").exists());
+    let store = FsProjectStore::default();
+    let (old, new) = (store.load(&db).unwrap(), store.load(&mine).unwrap());
+    assert_ne!(old.id, new.id);
+    assert_ne!(old.name, new.name);
+    let t = new.truth.iter().find(|t| t.id == "t-own").unwrap();
+    assert_eq!(Path::new(&t.path), mine.join("tri-thuc/ghi-chu.md").as_path());
+    assert_eq!(b.status(&mine).phase, SyncPhase::Off);
+    assert_eq!(read(&db, "main.tex"), "ban cua binh\n");
+    assert_eq!(cloud.s.lock().unwrap().seq, before);
+    a.sync(&da);
+    assert_eq!(read(&da, "main.tex"), DOC);
 }

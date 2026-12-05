@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { timeAgo } from '../../shared/format';
 import { useT } from '../../shared/i18n';
 import { llmName } from '../../shared/llm';
@@ -41,6 +41,7 @@ export default function ProjectPanel(props: {
   onCollapse: () => void;
   onResizeStart: (e: React.MouseEvent) => void;
   pkg: PackageInfo | null;
+  cover?: ReactNode;
 }) {
   const { m, running, waiting, unread } = props;
   const t = useT();
@@ -177,6 +178,7 @@ export default function ProjectPanel(props: {
         )}
         </>}
       </div>
+      {props.cover && <div className="panel-cover">{props.cover}</div>}
       <div className="panel-resize" title={t.panel.resize} onMouseDown={props.onResizeStart} />
     </aside>
   );

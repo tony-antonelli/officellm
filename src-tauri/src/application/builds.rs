@@ -161,7 +161,7 @@ impl BuildService {
                             Ok(p) => {
                                 if let Ok(rel) = p.strip_prefix(&dir) {
                                     if compiler.is_source(rel) {
-                                        changed = Some(rel.to_string_lossy().to_string());
+                                        changed = Some(rel.to_string_lossy().replace('\\', "/"));
                                     }
                                 }
                             }

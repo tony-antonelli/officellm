@@ -167,6 +167,12 @@ impl HistoryStore for FsHistoryStore {
         })
     }
 
+    fn has_blob(&self, dir: &Path, hash: &str) -> bool {
+        hash.len() >= 3
+            && hash.chars().all(|c| c.is_ascii_hexdigit())
+            && blob_path(dir, hash).is_file()
+    }
+
     fn put_blob(&self, dir: &Path, bytes: &[u8]) -> AppResult<String> {
         let h = hash(bytes);
         let p = blob_path(dir, &h);

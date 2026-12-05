@@ -17,13 +17,19 @@ pub struct Created {
 }
 
 #[tauri::command]
-pub fn list_recent(s: State<'_, AppState>) -> Vec<Recent> {
-    s.projects.list_recent()
+pub async fn list_recent(s: State<'_, AppState>) -> AppResult<Vec<Recent>> {
+    let s = s.inner().clone();
+    super::off_ui(move || Ok(s.projects.list_recent())).await
 }
 
 #[tauri::command]
-pub fn remove_recent(s: State<'_, AppState>, path: String) {
-    s.projects.remove_recent(&path)
+pub async fn remove_recent(s: State<'_, AppState>, path: String) -> AppResult<()> {
+    let s = s.inner().clone();
+    super::off_ui(move || {
+        s.projects.remove_recent(&path);
+        Ok(())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -42,7 +48,7 @@ pub fn default_parent_dir() -> String {
 }
 
 #[tauri::command]
-pub fn create_project(
+pub async fn create_project(
     s: State<'_, AppState>,
     name: String,
     parent: String,
@@ -51,106 +57,146 @@ pub fn create_project(
     kind: String,
     doc_type: Option<String>,
 ) -> AppResult<Created> {
-    let (dir, manifest) = s.projects.create(NewProject {
-        name,
-        parent: PathBuf::from(parent),
-        llm,
-        template,
-        kind,
-        doc_type: doc_type.unwrap_or_default(),
-    })?;
-    Ok(Created {
-        path: dir.to_string_lossy().to_string(),
-        manifest,
+    let s = s.inner().clone();
+    super::off_ui(move || {
+        let (dir, manifest) = s.projects.create(NewProject {
+            name,
+            parent: PathBuf::from(parent),
+            llm,
+            template,
+            kind,
+            doc_type: doc_type.unwrap_or_default(),
+        })?;
+        Ok(Created {
+            path: dir.to_string_lossy().to_string(),
+            manifest,
+        })
     })
+    .await
 }
 
 #[tauri::command]
-pub fn open_project(s: State<'_, AppState>, path: String) -> AppResult<Manifest> {
-    s.projects.open(Path::new(&path))
+pub async fn open_project(s: State<'_, AppState>, path: String) -> AppResult<Manifest> {
+    let s = s.inner().clone();
+    super::off_ui(move || s.projects.open(Path::new(&path))).await
 }
 
 #[tauri::command]
-pub fn project_op(s: State<'_, AppState>, path: String, op: ProjectCommand) -> AppResult<Manifest> {
-    let deleted = match &op {
-        ProjectCommand::DeleteConversation { id } => Some(id.clone()),
-        _ => None,
-    };
-    let m = s.projects.apply(Path::new(&path), op)?;
-    if let Some(conv) = deleted {
-        s.chats.forget(Path::new(&path), &conv);
-    }
-    Ok(m)
+pub async fn project_op(
+    s: State<'_, AppState>,
+    path: String,
+    op: ProjectCommand,
+) -> AppResult<Manifest> {
+    let s = s.inner().clone();
+    super::off_ui(move || {
+        let deleted = match &op {
+            ProjectCommand::DeleteConversation { id } => Some(id.clone()),
+            _ => None,
+        };
+        let m = s.projects.apply(Path::new(&path), op)?;
+        if let Some(conv) = deleted {
+            s.chats.forget(Path::new(&path), &conv);
+        }
+        Ok(m)
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn create_conversation(
+pub async fn create_conversation(
     s: State<'_, AppState>,
     path: String,
     llm: String,
     purpose: String,
 ) -> AppResult<Conversation> {
-    s.projects
-        .create_conversation(Path::new(&path), llm, purpose)
+    let s = s.inner().clone();
+    super::off_ui(move || {
+        s.projects
+            .create_conversation(Path::new(&path), llm, purpose)
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn read_history(s: State<'_, AppState>, path: String, conv: String) -> Vec<serde_json::Value> {
-    s.projects.history(Path::new(&path), &conv)
+pub async fn read_history(
+    s: State<'_, AppState>,
+    path: String,
+    conv: String,
+) -> AppResult<Vec<serde_json::Value>> {
+    let s = s.inner().clone();
+    super::off_ui(move || Ok(s.projects.history(Path::new(&path), &conv))).await
 }
 
 #[tauri::command]
-pub fn read_pdf(s: State<'_, AppState>, path: String) -> AppResult<tauri::ipc::Response> {
-    Ok(tauri::ipc::Response::new(
-        s.projects.pdf_bytes(Path::new(&path))?,
-    ))
+pub async fn read_pdf(s: State<'_, AppState>, path: String) -> AppResult<tauri::ipc::Response> {
+    let s = s.inner().clone();
+    super::off_ui(move || {
+        Ok(tauri::ipc::Response::new(
+            s.projects.pdf_bytes(Path::new(&path))?,
+        ))
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn read_tex_files(s: State<'_, AppState>, path: String) -> AppResult<Vec<SourceFile>> {
-    s.projects.source_files(Path::new(&path))
+pub async fn read_tex_files(s: State<'_, AppState>, path: String) -> AppResult<Vec<SourceFile>> {
+    let s = s.inner().clone();
+    super::off_ui(move || s.projects.source_files(Path::new(&path))).await
 }
 
 #[tauri::command]
-pub fn read_source(s: State<'_, AppState>, path: String, file: String) -> AppResult<String> {
-    s.projects.read_source(Path::new(&path), &file)
+pub async fn read_source(s: State<'_, AppState>, path: String, file: String) -> AppResult<String> {
+    let s = s.inner().clone();
+    super::off_ui(move || s.projects.read_source(Path::new(&path), &file)).await
 }
 
 #[tauri::command]
-pub fn write_source(
+pub async fn write_source(
     s: State<'_, AppState>,
     path: String,
     file: String,
     text: String,
 ) -> AppResult<()> {
-    s.projects.write_source(Path::new(&path), &file, &text)
+    let s = s.inner().clone();
+    super::off_ui(move || s.projects.write_source(Path::new(&path), &file, &text)).await
 }
 
 #[tauri::command]
-pub fn save_attachment(
+pub async fn save_attachment(
     s: State<'_, AppState>,
     path: String,
     name: String,
     base64: String,
 ) -> AppResult<String> {
-    let bytes = base64::engine::general_purpose::STANDARD.decode(base64.trim())?;
-    Ok(s.projects
-        .save_attachment(Path::new(&path), &name, &bytes)?
-        .to_string_lossy()
-        .to_string())
+    let s = s.inner().clone();
+    super::off_ui(move || {
+        let bytes = base64::engine::general_purpose::STANDARD.decode(base64.trim())?;
+        Ok(s.projects
+            .save_attachment(Path::new(&path), &name, &bytes)?
+            .to_string_lossy()
+            .to_string())
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn export_pdf(s: State<'_, AppState>, path: String, dest: String) -> AppResult<()> {
-    s.projects.export_pdf(Path::new(&path), Path::new(&dest))
+pub async fn export_pdf(s: State<'_, AppState>, path: String, dest: String) -> AppResult<()> {
+    let s = s.inner().clone();
+    super::off_ui(move || s.projects.export_pdf(Path::new(&path), Path::new(&dest))).await
 }
 
 #[tauri::command]
-pub fn file_info(s: State<'_, AppState>, paths: Vec<String>) -> Vec<FileStat> {
-    s.projects.stat(&paths)
+pub async fn file_info(s: State<'_, AppState>, paths: Vec<String>) -> AppResult<Vec<FileStat>> {
+    let s = s.inner().clone();
+    super::off_ui(move || Ok(s.projects.stat(&paths))).await
 }
 
 #[tauri::command]
-pub fn inspect_paths(s: State<'_, AppState>, path: String, inputs: Vec<String>) -> Vec<FileStat> {
-    s.projects.inspect_paths(Path::new(&path), &inputs)
+pub async fn inspect_paths(
+    s: State<'_, AppState>,
+    path: String,
+    inputs: Vec<String>,
+) -> AppResult<Vec<FileStat>> {
+    let s = s.inner().clone();
+    super::off_ui(move || Ok(s.projects.inspect_paths(Path::new(&path), &inputs))).await
 }
