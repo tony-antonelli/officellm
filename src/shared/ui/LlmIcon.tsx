@@ -29,7 +29,16 @@ export const IGemini = ({ size = 16, ...p }: P) => (
   </svg>
 );
 
-const BRANDS: Record<string, (p: P) => ReactNode> = { claude: IClaude, codex: ICodex, gemini: IGemini };
+export const ICopilot = ({ size = 16, ...p }: P) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" {...p}>
+    <rect x="1" y="1" width="22" height="22" rx="6" fill="#24292f" />
+    <path d="M6 13.5c0-3.6 2.7-6 6-6s6 2.4 6 6v1.5c0 1.4-2.7 2.5-6 2.5s-6-1.1-6-2.5z" fill="#fff" />
+    <rect x="8.4" y="11.6" width="2.2" height="3" rx="1.1" fill="#24292f" />
+    <rect x="13.4" y="11.6" width="2.2" height="3" rx="1.1" fill="#24292f" />
+  </svg>
+);
+
+const BRANDS: Record<string, (p: P) => ReactNode> = { claude: IClaude, codex: ICodex, gemini: IGemini, copilot: ICopilot };
 
 export function LlmIcon({ id, size = 16, className }: { id: string; size?: number; className?: string }) {
   const Brand = BRANDS[id] ?? ITerminal;

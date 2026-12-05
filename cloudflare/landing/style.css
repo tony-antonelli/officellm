@@ -57,11 +57,6 @@ h1, h2, h3, h4, p { margin: 0; }
 .nav-in { width: var(--container); margin: 0 auto; display: flex; align-items: center; gap: 36px; }
 .brand { display: flex; align-items: center; gap: 9px; font-weight: 500; letter-spacing: -.01em; font-size: 16px; }
 .brand img { border-radius: 6px; }
-.nav-links { display: flex; gap: 26px; font-size: 14px; color: var(--ink-2); }
-.nav-links a { position: relative; transition: color .2s; }
-.nav-links a::after { content: ""; position: absolute; left: 0; right: 0; bottom: -4px; height: 1px; background: var(--accent); transform: scaleX(0); transform-origin: 0 50%; transition: transform .35s var(--ease); }
-.nav-links a:hover { color: var(--ink); }
-.nav-links a:hover::after { transform: scaleX(1); }
 .nav-end { margin-left: auto; display: flex; align-items: center; gap: 10px; }
 
 .btn { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 42px; padding: 0 20px; border-radius: 9999px; font-size: 15px; font-weight: 500; white-space: nowrap; transition: transform .35s var(--ease), background .2s, box-shadow .3s, border-color .2s; }
@@ -376,7 +371,6 @@ h1, h2, h3, h4, p { margin: 0; }
 @media (max-width: 1024px) {
   :root { --container: calc(100% - 40px); --gutter: 1.25rem; }
   .rails::before, .rails > section::before, .rails > section::after { display: none; }
-  .nav-links { display: none; }
   .uses .grid4 { grid-template-columns: repeat(2, 1fr); }
   .all { grid-template-columns: repeat(2, 1fr); }
   .group:nth-child(3) { padding-left: 0; border-left: 0; }
@@ -562,3 +556,7 @@ h1, h2, h3, h4, p { margin: 0; }
 .lang-sw a { padding: 5px 9px; border-radius: 9999px; color: var(--muted); transition: color .25s, background .25s; }
 .lang-sw a:hover { color: var(--ink); }
 .lang-sw a.on { background: var(--accent-soft); color: var(--accent); }
+.dl-alt { margin-top: 14px; font-size: 13.5px; color: var(--muted); }
+.dl-alt a { color: var(--accent-deep); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.dl-alt.inv { margin-top: 18px; color: rgba(255, 255, 255, .72); }
+.dl-alt.inv a { color: #fff; }

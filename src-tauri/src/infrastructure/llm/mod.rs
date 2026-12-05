@@ -1,6 +1,7 @@
 mod claude;
 mod codex;
-mod placeholder;
+mod copilot;
+mod gemini;
 mod process;
 
 use serde_json::Value;
@@ -77,9 +78,32 @@ fn bundled(id: &str) -> Vec<PathBuf> {
                 out.push(h.join(".local").join("bin").join(exe));
             }
         }
+        "copilot" => {
+            if let Some(h) = &home {
+                out.push(h.join(".local").join("bin").join(if cfg!(windows) {
+                    "copilot.exe"
+                } else {
+                    "copilot"
+                }));
+            }
+        }
         _ => {}
     }
     out
+}
+
+pub(crate) fn tool_configs(t: &crate::ports::ToolServer) -> [(std::path::PathBuf, Value); 2] {
+    let auth = format!("Bearer {}", t.token);
+    [
+        (
+            gemini::settings_path(t),
+            serde_json::json!({ "mcpServers": { crate::ports::TOOL_SERVER_NAME: { "httpUrl": t.url, "headers": { "Authorization": auth }, "trust": true } }, "context": { "fileName": ["AGENTS.md", "GEMINI.md"] } }),
+        ),
+        (
+            copilot::mcp_path(t),
+            serde_json::json!({ "mcpServers": { crate::ports::TOOL_SERVER_NAME: { "type": "http", "url": t.url, "headers": { "Authorization": auth }, "tools": ["*"] } } }),
+        ),
+    ]
 }
 
 pub(crate) fn forget(id: &str) {
@@ -158,10 +182,8 @@ pub fn registry() -> Llms {
     Llms::default()
         .with(Arc::new(claude::ClaudeCode))
         .with(Arc::new(codex::Codex))
-        .with(Arc::new(placeholder::NotYetSupported {
-            id: "gemini",
-            name: "Gemini CLI",
-        }))
+        .with(Arc::new(gemini::Gemini))
+        .with(Arc::new(copilot::Copilot))
 }
 
 #[cfg(test)]

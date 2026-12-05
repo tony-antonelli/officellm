@@ -5,6 +5,8 @@ import { useT } from '../../shared/i18n';
 import type { RuntimeProgress, RuntimeStatus } from '../../shared/types';
 import { ICheck } from '../../shared/ui/Icons';
 
+export const CONNECTABLE = new Set(['claude', 'codex', 'copilot']);
+
 type Phase = { kind: 'idle' } | { kind: 'install'; p: RuntimeProgress | null } | { kind: 'login' };
 
 export default function ConnectRuntime({ id, installed, primary, showDone, onDone, onError }: {

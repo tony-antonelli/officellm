@@ -1,6 +1,6 @@
 import type { Llm } from './types';
 
-const SHORT: Record<string, string> = { claude: 'Claude', codex: 'Codex', gemini: 'Gemini' };
+const SHORT: Record<string, string> = { claude: 'Claude', codex: 'Codex', gemini: 'Gemini', copilot: 'Copilot' };
 
 export const llmName = (id: string, llms?: Llm[]) => SHORT[id] || llms?.find((l) => l.id === id)?.name || id;
 

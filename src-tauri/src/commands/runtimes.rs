@@ -15,8 +15,12 @@ pub struct RuntimeStatus {
     pub logged_in: Option<bool>,
 }
 
+fn can_install(id: &str) -> bool {
+    matches!(id, "codex" | "claude" | "copilot")
+}
+
 fn supported(id: &str) -> AppResult<()> {
-    if id == "codex" || id == "claude" {
+    if can_install(id) {
         Ok(())
     } else {
         Err(AppError::msg(tr!(
@@ -36,7 +40,7 @@ fn status(id: &str) -> RuntimeStatus {
         id: id.into(),
         path: path.map(|p| p.display().to_string()),
         managed,
-        can_install: id == "codex" || id == "claude",
+        can_install: can_install(id),
         logged_in,
     }
 }
@@ -65,8 +69,9 @@ pub async fn runtime_login(app: AppHandle, id: String) -> AppResult<RuntimeStatu
         llm::forget(&id);
         let bin = llm::locate(&id).ok_or_else(|| {
             AppError::msg(tr!(
-                "Chưa có Codex trên máy.",
-                "Codex is not on this computer."
+                "Chưa có {} trên máy.",
+                "{} is not on this computer.",
+                id
             ))
         })?;
         runtimes::login(&id, &bin, &|url| {

@@ -324,8 +324,10 @@
   if (!win) return;
   const WIN = 'https://download.officellm.vn/OfficeLLM_0.1.1_x64-setup.exe';
   document.querySelectorAll('[data-dl]').forEach((a) => { a.href = WIN; });
+  const en = document.documentElement.lang === 'en';
+  document.querySelectorAll('[data-alt]').forEach((x) => { x.href = 'https://download.officellm.vn/OfficeLLM_0.1.1_aarch64.dmg'; x.textContent = en ? 'Download for macOS (Apple Silicon)' : 'Tải bản macOS (Apple Silicon)'; });
+  document.querySelectorAll('[data-alt-q]').forEach((x) => { x.textContent = en ? 'On a Mac?' : 'Dùng Mac?'; });
   const hero = document.getElementById('heroDl');
   if (!hero) return;
-  const en = document.documentElement.lang === 'en';
   hero.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M3 5.1 10.4 4v7.2H3zm8.3-1.2L21 2.5v8.7h-9.7zM3 12.8h7.4V20L3 18.9zm8.3 0H21v8.7l-9.7-1.4z"/></svg>' + (en ? 'Download free for Windows' : 'Tải miễn phí cho Windows');
 })();

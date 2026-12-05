@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import ConnectRuntime from '../runtimes/ConnectRuntime';
+import ConnectRuntime, { CONNECTABLE } from '../runtimes/ConnectRuntime';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import appMark from '../../assets/app-mark.svg';
 import { finishOnboarding, useAccount } from '../../shared/account';
@@ -33,6 +33,8 @@ const stepLabel = (o: Dict['onboarding'], s: SetupStep) =>
 const INSTALL: Record<string, { cmd: string; url: string }> = {
   claude: { cmd: 'npm install -g @anthropic-ai/claude-code', url: 'https://docs.anthropic.com/en/docs/claude-code/setup' },
   codex: { cmd: 'npm install -g @openai/codex', url: 'https://github.com/openai/codex' },
+  gemini: { cmd: 'npm install -g @google/gemini-cli', url: 'https://github.com/google-gemini/gemini-cli' },
+  copilot: { cmd: 'npm install -g @github/copilot', url: 'https://github.com/github/copilot-cli' },
 };
 
 const USES = ['thesis', 'report', 'paper', 'slides', 'study', 'other'] as const;
@@ -207,7 +209,7 @@ function ProviderStep({ llms, detecting, picked, setPicked, onRedetect, onNext }
                   <span className="ob-option-title">{l.name}</span>
                   <span className="ob-option-sub">{l.supported ? o.notInstalled : t.llm.soon}</span>
                 </span>
-                {(l.id === 'codex' || l.id === 'claude') && <ConnectRuntime id={l.id} installed={false} primary onDone={onRedetect} />}
+                {CONNECTABLE.has(l.id) && <ConnectRuntime id={l.id} installed={false} primary onDone={onRedetect} />}
                 {l.supported && guide && (
                   <button className="btn sm" onClick={() => setOpen(open === l.id ? null : l.id)}>
                     <IDownload size={13} /> {o.install}

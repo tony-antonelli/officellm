@@ -21,6 +21,14 @@ pub fn start(host: Arc<dyn ToolHost>, data_dir: &Path) -> io::Result<ToolServer>
     let config = data_dir.join("mcp.json");
     std::fs::create_dir_all(data_dir)?;
     write_private(&config, &client_config(&url, &token).to_string())?;
+    let server = ToolServer {
+        url: url.clone(),
+        token: token.clone(),
+        config: config.clone(),
+    };
+    for (path, value) in crate::infrastructure::llm::tool_configs(&server) {
+        write_private(&path, &value.to_string())?;
+    }
     let expected = token.clone();
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {

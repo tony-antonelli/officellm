@@ -1,5 +1,5 @@
 import { getVersion } from '@tauri-apps/api/app';
-import ConnectRuntime from '../runtimes/ConnectRuntime';
+import ConnectRuntime, { CONNECTABLE } from '../runtimes/ConnectRuntime';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { signOut, useAccount } from '../../shared/account';
 import { LlmIcon } from '../../shared/ui/LlmIcon';
@@ -39,7 +39,7 @@ const nav = (t: Dict): NavGroup[] => [
       { id: 'agents', label: t.settings.pageAgents, icon: <ISpark size={16} />, keywords: 'agent instructions hướng dẫn vai trò trợ lý', scope: 'all' },
       { id: 'skills', label: t.settings.pageSkills, icon: <ISkill size={16} />, keywords: 'skill market kỹ năng global dùng chung', scope: 'all' },
       { id: 'plugins', label: t.settings.pagePlugins, icon: <IPlug size={16} />, keywords: 'plugin extension tiện ích menu market', scope: 'all' },
-      { id: 'llms', label: t.settings.pageLlms, icon: <ICpu size={16} />, keywords: 'llm claude codex gemini cli', scope: 'device' },
+      { id: 'llms', label: t.settings.pageLlms, icon: <ICpu size={16} />, keywords: 'llm claude codex gemini copilot github cli', scope: 'device' },
     ],
   },
   {
@@ -172,7 +172,7 @@ function LlmsPage({ llms, detecting, onRedetect }: { llms: Llm[]; detecting: boo
           const status = !l.supported ? s.soon : !l.available ? s.notInstalled : version ? `v${version}` : s.installed;
           return (
             <Row key={l.id} icon={<LlmIcon id={l.id} size={16} />} label={l.name} hint={l.available ? <code>{l.path}</code> : l.hint}>
-              {(l.id === 'codex' || l.id === 'claude') && onRedetect && <ConnectRuntime id={l.id} installed={l.available} onDone={onRedetect} />}
+              {CONNECTABLE.has(l.id) && onRedetect && <ConnectRuntime id={l.id} installed={l.available} onDone={onRedetect} />}
               <span className={`st-pill ${ok ? 'ok' : ''}`}>{ok ? <ICheck size={11} /> : <IInfo size={11} />} {status}</span>
             </Row>
           );

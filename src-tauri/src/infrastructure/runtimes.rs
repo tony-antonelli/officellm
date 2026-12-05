@@ -12,6 +12,12 @@ use crate::error::{AppError, AppResult};
 static ROOT: OnceLock<PathBuf> = OnceLock::new();
 
 const RELEASES: &str = "https://api.github.com/repos/openai/codex/releases/latest";
+const LOGIN_HOSTS: [&str; 4] = [
+    "https://auth.openai.com/",
+    "https://claude.ai/",
+    "https://claude.com/",
+    "https://console.anthropic.com/",
+];
 const LOGIN_TIMEOUT: Duration = Duration::from_secs(600);
 
 pub fn init(dir: PathBuf) {
@@ -130,6 +136,57 @@ fn codex_source(http: &ureq::Agent) -> AppResult<Source> {
     })
 }
 
+const COPILOT_RELEASES: &str = "https://api.github.com/repos/github/copilot-cli/releases/latest";
+
+fn copilot_source(http: &ureq::Agent) -> AppResult<Source> {
+    let arch = match std::env::consts::ARCH {
+        "aarch64" => "arm64",
+        "x86_64" => "x64",
+        _ => return Err(unsupported()),
+    };
+    let musl = Path::new("/lib/libc.musl-x86_64.so.1").exists()
+        || Path::new("/lib/libc.musl-aarch64.so.1").exists();
+    let (os, ext) = match std::env::consts::OS {
+        "macos" => ("darwin", ".tar.gz"),
+        "linux" if musl => ("linuxmusl", ".tar.gz"),
+        "linux" => ("linux", ".tar.gz"),
+        "windows" => ("win32", ".zip"),
+        _ => return Err(unsupported()),
+    };
+    let release: Release = http
+        .get(COPILOT_RELEASES)
+        .header("user-agent", "OfficeLLM")
+        .header("accept", "application/vnd.github+json")
+        .call()
+        .map_err(fail)?
+        .body_mut()
+        .read_json()
+        .map_err(fail)?;
+    let want = format!("copilot-{os}-{arch}{ext}");
+    let asset = release
+        .assets
+        .into_iter()
+        .find(|a| a.name == want)
+        .ok_or_else(|| fail(format!("{want} not in {}", release.tag_name)))?;
+    let sha256 = asset
+        .digest
+        .as_deref()
+        .and_then(|d| d.strip_prefix("sha256:"))
+        .map(str::to_lowercase)
+        .ok_or_else(|| fail("release has no checksum"))?;
+    Ok(Source {
+        version: release.tag_name,
+        url: asset.browser_download_url,
+        sha256,
+        size: asset.size,
+        pack: if ext == ".zip" {
+            Pack::Zip(exe("copilot"))
+        } else {
+            Pack::TarGz("copilot".into())
+        },
+    })
+}
+
 const CLAUDE_BASE: &str = "https://downloads.claude.ai/claude-code-releases";
 
 fn claude_platform() -> Option<String> {
@@ -220,6 +277,7 @@ pub fn install(id: &str, progress: &dyn Fn(Progress)) -> AppResult<PathBuf> {
     let src = match id {
         "codex" => codex_source(&http)?,
         "claude" => claude_source(&http)?,
+        "copilot" => copilot_source(&http)?,
         _ => return Err(unsupported()),
     };
     std::fs::create_dir_all(&root).map_err(fail)?;
@@ -319,7 +377,33 @@ fn extract_zip(archive: &Path, name: &str, to: &Path) -> AppResult<()> {
     Err(fail("binary not found in archive"))
 }
 
+fn copilot_logged_in() -> bool {
+    if ["COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"]
+        .iter()
+        .any(|k| std::env::var(k).is_ok_and(|v| !v.is_empty()))
+    {
+        return true;
+    }
+    let home = std::env::var_os("COPILOT_HOME")
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME")
+                .or_else(|| std::env::var_os("USERPROFILE"))
+                .map(|h| PathBuf::from(h).join(".copilot"))
+        });
+    let Some(text) = home.and_then(|h| std::fs::read_to_string(h.join("config.json")).ok()) else {
+        return false;
+    };
+    text.find("\"loggedInUsers\"")
+        .and_then(|at| text[at..].find('[').map(|b| at + b + 1))
+        .and_then(|from| text[from..].trim_start().chars().next())
+        .is_some_and(|c| c != ']')
+}
+
 pub fn logged_in(id: &str, bin: &Path) -> bool {
+    if id == "copilot" {
+        return copilot_logged_in();
+    }
     let args: &[&str] = if id == "claude" {
         &["auth", "status", "--json"]
     } else {
@@ -341,10 +425,10 @@ pub fn logged_in(id: &str, bin: &Path) -> bool {
 }
 
 pub fn login(id: &str, bin: &Path, open: &dyn Fn(&str)) -> AppResult<()> {
-    let args: &[&str] = if id == "claude" {
-        &["auth", "login", "--claudeai"]
-    } else {
-        &["login"]
+    let args: &[&str] = match id {
+        "claude" => &["auth", "login", "--claudeai"],
+        "copilot" => &["login", "--web-flow"],
+        _ => &["login"],
     };
     let mut child = super::system::command(bin)
         .args(args)
@@ -382,7 +466,7 @@ pub fn login(id: &str, bin: &Path, open: &dyn Fn(&str)) -> AppResult<()> {
             if !opened {
                 if let Some(url) = line
                     .split_whitespace()
-                    .find(|w| w.starts_with("https://auth.openai.com/"))
+                    .find(|w| LOGIN_HOSTS.iter().any(|h| w.starts_with(h)))
                 {
                     open(url);
                     opened = true;
@@ -435,7 +519,10 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("officellm-rtc-{}", std::process::id()));
         init(dir.clone());
         let bin = install("claude", &|_| {}).unwrap();
-        let out = std::process::Command::new(&bin).arg("--version").output().unwrap();
+        let out = std::process::Command::new(&bin)
+            .arg("--version")
+            .output()
+            .unwrap();
         assert!(String::from_utf8_lossy(&out.stdout).contains("Claude Code"));
         let _ = std::fs::remove_dir_all(dir);
     }
