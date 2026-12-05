@@ -130,10 +130,11 @@ fn compose(app: &tauri::AppHandle) -> AppState {
     let me_src = accounts.clone();
     let linked_src = store.clone();
     history.set_author(Arc::new(move |dir: &std::path::Path| {
-        linked_src.read_sync_state(dir)?;
-        me_src
-            .me()
-            .map(|a| domain::sync::Author { id: a.id, name: a.name })
+        ports::ProjectStore::read_sync_state(linked_src.as_ref(), dir)?;
+        me_src.me().map(|a| domain::sync::Author {
+            id: a.id,
+            name: a.name,
+        })
     }));
     let token_src = accounts.clone();
     let busy_src = chats.clone();
@@ -342,6 +343,10 @@ pub fn run() {
             commands::sync::sync_clone,
             commands::sync::sync_accept,
             commands::sync::sync_members,
+            commands::sync::sync_versions,
+            commands::sync::sync_version_files,
+            commands::sync::sync_version_diff,
+            commands::sync::sync_version_restore,
             commands::sync::sync_invite,
             commands::sync::sync_set_role,
             commands::sync::sync_remove_member,

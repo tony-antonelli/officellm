@@ -6,12 +6,12 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use super::history::{Checkpoint, HistoryService};
-use crate::domain::history::{as_text, FileMap, Origin};
+use crate::domain::history::{as_text, compare, file_diff, ChangedFile, FileDiff, FileMap, Origin};
 use crate::domain::project::{EntryKind, Manifest, Resource, Truth};
 use crate::domain::sync::{
-    has_markers, merge_meta, merge_with, plan_path, CloudProject, CloudVersion, ExternalItem,
-    ExternalSource, Invite, Members, Overlap, PathPlan, Peer, Presence, Role, SharePreview,
-    SyncMeta, SyncPhase, SyncState, SyncStatus, SHARED_DIR, SHARE_LIMIT,
+    has_markers, merge_meta, merge_with, plan_path, CloudProject, CloudVersion, CloudVersionInfo,
+    ExternalItem, ExternalSource, Invite, Members, Overlap, PathPlan, Peer, Presence, Role,
+    SharePreview, SyncMeta, SyncPhase, SyncState, SyncStatus, SHARED_DIR, SHARE_LIMIT,
 };
 use crate::error::{AppError, AppResult};
 use crate::ports::{
@@ -1065,11 +1065,18 @@ impl SyncService {
                 .get(p)
                 .map(|h| vec![(p.to_string(), h.clone())])
                 .unwrap_or_default(),
-            None => v.files.iter().map(|(p, h)| (p.clone(), h.clone())).collect(),
+            None => v
+                .files
+                .iter()
+                .map(|(p, h)| (p.clone(), h.clone()))
+                .collect(),
         };
         let mut blobs = Vec::with_capacity(wanted.len());
         for (p, h) in &wanted {
-            blobs.push((p.clone(), self.ensure_blob(&token, dir, &id, h).map_err(app)?));
+            blobs.push((
+                p.clone(),
+                self.ensure_blob(&token, dir, &id, h).map_err(app)?,
+            ));
         }
         self.history.checkpoint(
             dir,
@@ -1082,7 +1089,10 @@ impl SyncService {
         )?;
         let now = self.files.capture(dir, None)?.files;
         let gone: Vec<&String> = match file {
-            Some(p) => now.keys().filter(|k| k.as_str() == p && !v.files.contains_key(p)).collect(),
+            Some(p) => now
+                .keys()
+                .filter(|k| k.as_str() == p && !v.files.contains_key(p))
+                .collect(),
             None => now.keys().filter(|k| !v.files.contains_key(*k)).collect(),
         };
         for p in gone {
@@ -1093,10 +1103,23 @@ impl SyncService {
                 self.files.write_file(dir, &p, &bytes)?;
             }
         }
-        let who = v.author.as_ref().map(|a| a.name.clone()).unwrap_or_default();
+        let who = v
+            .author
+            .as_ref()
+            .map(|a| a.name.clone())
+            .unwrap_or_default();
         let label = match file {
-            Some(p) => tr!("Lấy lại {} từ bản của {}", "Restored {} from {}'s cloud version", p, who),
-            None => tr!("Lấy lại bản trên đám mây của {}", "Restored {}'s cloud version", who),
+            Some(p) => tr!(
+                "Lấy lại {} từ bản của {}",
+                "Restored {} from {}'s cloud version",
+                p,
+                who
+            ),
+            None => tr!(
+                "Lấy lại bản trên đám mây của {}",
+                "Restored {}'s cloud version",
+                who
+            ),
         };
         self.history.checkpoint(
             dir,

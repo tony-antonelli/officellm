@@ -283,7 +283,7 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore 
           {error && <div className="banner err" onClick={() => setError('')}>{error}</div>}
           {chatDocked && chatView}
           {view.kind === 'truth' && <TruthView path={path} m={m} setM={setManifest} pending={pending} setPending={setPending} />}
-          {view.kind === 'history' && <HistoryView path={path} m={m} build={build} busy={ownBusy !== ''} onError={setError} />}
+          {view.kind === 'history' && <HistoryView path={path} m={m} build={build} busy={ownBusy !== ''} cloud={!!sync?.cloudId} onError={setError} />}
           {view.kind === 'skills' && <div className="skills-view"><SkillsManager project={path} docTypes={projectDocTypes(m, docTypes)} onOpenGlobal={() => openSettings('skills')} /></div>}
           {view.kind === 'source' && <SourceView path={path} m={m} build={build} target={view} showSwitcher={!panel.open} onState={setSource} />}
           {view.kind === 'resources' && <ResourcesView path={path} m={m} setM={setManifest} pending={pending} setPending={setPending} onUse={attachResource} />}

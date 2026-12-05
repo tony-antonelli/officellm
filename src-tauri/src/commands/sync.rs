@@ -4,7 +4,10 @@ use tauri::State;
 
 use super::AppState;
 use crate::application::sync::SyncService;
-use crate::domain::sync::{CloudProject, Invite, Members, Peer, Role, SharePreview, SyncStatus};
+use crate::domain::history::{ChangedFile, FileDiff};
+use crate::domain::sync::{
+    CloudProject, CloudVersionInfo, Invite, Members, Peer, Role, SharePreview, SyncStatus,
+};
 use crate::error::{AppError, AppResult};
 
 async fn blocking<T: Send + 'static>(
@@ -97,6 +100,46 @@ pub async fn sync_accept(
     parent: String,
 ) -> AppResult<PathBuf> {
     blocking(&s, move |svc| svc.accept(&token, Path::new(&parent))).await
+}
+
+#[tauri::command]
+pub async fn sync_versions(
+    s: State<'_, AppState>,
+    path: String,
+) -> AppResult<Vec<CloudVersionInfo>> {
+    blocking(&s, move |svc| svc.cloud_versions(Path::new(&path))).await
+}
+
+#[tauri::command]
+pub async fn sync_version_files(
+    s: State<'_, AppState>,
+    path: String,
+    id: String,
+) -> AppResult<Vec<ChangedFile>> {
+    blocking(&s, move |svc| svc.cloud_files(Path::new(&path), &id)).await
+}
+
+#[tauri::command]
+pub async fn sync_version_diff(
+    s: State<'_, AppState>,
+    path: String,
+    id: String,
+    file: String,
+) -> AppResult<FileDiff> {
+    blocking(&s, move |svc| svc.cloud_diff(Path::new(&path), &id, &file)).await
+}
+
+#[tauri::command]
+pub async fn sync_version_restore(
+    s: State<'_, AppState>,
+    path: String,
+    id: String,
+    file: Option<String>,
+) -> AppResult<()> {
+    blocking(&s, move |svc| {
+        svc.cloud_restore(Path::new(&path), &id, file.as_deref())
+    })
+    .await
 }
 
 #[tauri::command]

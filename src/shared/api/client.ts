@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import type {
-  Account, AccountState, Agent, AgentDraft, DocType, AgentSession, AuthProvider, BuildState, ChangedFile, CloudProject, Conversation, FileDiff, FileRef, FileStat, InstalledSkill, Invite, Llm, LogEntry, Manifest, MarketSkill, Members, Peer, ProjectCommand, Recent, RuntimeChoices, SetupItem, SharePreview, SkillScope, SourceFile, SyncRole, SyncStatus, Template, TurnOptions, PackageOpened, UiInfo, UiOutcome, VersionSummary,
+  Account, AccountState, Agent, AgentDraft, DocType, AgentSession, AuthProvider, BuildState, ChangedFile, CloudProject, CloudVersionInfo, Conversation, FileDiff, FileRef, FileStat, InstalledSkill, Invite, Llm, LogEntry, Manifest, MarketSkill, Members, Peer, ProjectCommand, Recent, RuntimeChoices, SetupItem, SharePreview, SkillScope, SourceFile, SyncRole, SyncStatus, Template, TurnOptions, PackageOpened, UiInfo, UiOutcome, VersionSummary,
 } from '../types';
 
 export const projectsApi = {
@@ -76,6 +76,10 @@ export const syncApi = {
   cloud: () => invoke<CloudProject[]>('sync_cloud_list'),
   clone: (id: string, parent: string) => invoke<string>('sync_clone', { id, parent }),
   accept: (token: string, parent: string) => invoke<string>('sync_accept', { token, parent }),
+  versions: (path: string) => invoke<CloudVersionInfo[]>('sync_versions', { path }),
+  versionFiles: (path: string, id: string) => invoke<ChangedFile[]>('sync_version_files', { path, id }),
+  versionDiff: (path: string, id: string, file: string) => invoke<FileDiff>('sync_version_diff', { path, id, file }),
+  versionRestore: (path: string, id: string, file?: string) => invoke<void>('sync_version_restore', { path, id, file: file ?? null }),
   members: (path: string) => invoke<Members>('sync_members', { path }),
   invite: (path: string, role: SyncRole) => invoke<Invite>('sync_invite', { path, role }),
   setRole: (path: string, user: string, role: SyncRole) => invoke<Members>('sync_set_role', { path, user, role }),
