@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 
 use super::registry::Compilers;
 use crate::domain::history::{
-    as_text, Author, compare, line_diff, summarize, ChangedFile, FileDiff, FileMap, Origin, Version,
+    compare, file_diff, summarize, Author, ChangedFile, FileDiff, FileMap, Origin, Version,
     VersionSummary,
 };
 use crate::error::AppResult;

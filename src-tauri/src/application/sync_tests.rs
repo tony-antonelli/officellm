@@ -8,7 +8,7 @@ use super::registry::Compilers;
 use super::sync::SyncService;
 use crate::domain::build::BuildState;
 use crate::domain::chat::ChatEvent;
-use crate::domain::history::FileMap;
+use crate::domain::history::{FileChange, FileMap, Origin};
 use crate::domain::project::Manifest;
 use crate::domain::sync::{
     Author, CloudProject, CloudVersion, Invite, Members, Role, SyncMeta, SyncPhase, MARK_LOCAL,
@@ -125,11 +125,38 @@ impl ProjectCloud for FakeCloud {
             message: message.into(),
             meta: meta.clone(),
             files: files.clone(),
+            file_count: 0,
             created_at: s.seq,
         };
         s.versions.insert(v.id.clone(), v.clone());
         s.head = Some(v.id.clone());
         Ok(v)
+    }
+    fn versions(&self, token: &str, _: &str, limit: usize) -> CloudResult<Vec<CloudVersion>> {
+        self.project(token)?;
+        let s = self.s.lock().unwrap();
+        let mut all: Vec<CloudVersion> = s
+            .versions
+            .values()
+            .map(|v| CloudVersion {
+                files: FileMap::new(),
+                file_count: v.files.len(),
+                ..v.clone()
+            })
+            .collect();
+        all.sort_by_key(|v| std::cmp::Reverse(v.created_at));
+        all.truncate(limit);
+        Ok(all)
+    }
+    fn version(&self, token: &str, _: &str, vid: &str) -> CloudResult<CloudVersion> {
+        self.project(token)?;
+        self.s
+            .lock()
+            .unwrap()
+            .versions
+            .get(vid)
+            .cloned()
+            .ok_or(CloudFail::NotFound)
     }
     fn members(&self, _: &str, _: &str) -> CloudResult<Members> {
         Err(CloudFail::Other("n/a".into()))
@@ -659,4 +686,89 @@ fn e2e_against_local_worker() {
         .any(|p| Some(&p.id) == st.cloud_id.as_ref()));
     a.unlink(&da).unwrap();
     assert_eq!(a.status(&da).phase, SyncPhase::Off);
+}
+
+fn local_history(dir: &Path) -> Vec<crate::domain::history::VersionSummary> {
+    HistoryService::new(
+        Arc::new(FsProjectStore::default()),
+        Arc::new(FsHistoryStore),
+        Compilers::default(),
+    )
+    .list(dir)
+}
+
+#[test]
+fn pulled_changes_are_credited_to_their_author() {
+    let (_cloud, a, da, b, db) = pair();
+    std::fs::write(da.join("main.tex"), DOC.replace("dong 2", "dong 2 A")).unwrap();
+    a.sync(&da);
+    b.sync(&db);
+    let pulled = local_history(&db)
+        .into_iter()
+        .find(|v| v.origin == Origin::Sync)
+        .unwrap();
+    assert_eq!(pulled.author.unwrap().name, "an");
+}
+
+#[test]
+fn checkpoints_name_the_signed_in_author_only_for_shared_projects() {
+    let (_cloud, _a, da, _b, _db) = pair();
+    let alone = project(DOC);
+    let store: Arc<dyn ProjectStore> = Arc::new(FsProjectStore::default());
+    let h = HistoryService::new(
+        store.clone(),
+        Arc::new(FsHistoryStore),
+        Compilers::default(),
+    );
+    h.set_author(Arc::new(move |dir: &Path| {
+        store.read_sync_state(dir)?;
+        Some(Author {
+            id: "u1".into(),
+            name: "An".into(),
+        })
+    }));
+    let cp = |label: &'static str| super::history::Checkpoint {
+        origin: Origin::Manual,
+        label,
+        conv: None,
+        author: None,
+    };
+    let shared = h.checkpoint(&da, cp("chia sẻ")).unwrap().unwrap();
+    assert_eq!(shared.author.unwrap().name, "An");
+    let own = h.checkpoint(&alone, cp("riêng")).unwrap().unwrap();
+    assert!(own.author.is_none());
+}
+
+#[test]
+fn an_overlapped_edit_can_be_taken_back_from_cloud_history() {
+    let (_cloud, a, da, b, db) = pair();
+    let theirs = DOC.replace("dong 3", "dong 3 A");
+    std::fs::write(da.join("main.tex"), &theirs).unwrap();
+    a.sync(&da);
+    std::fs::write(db.join("main.tex"), DOC.replace("dong 3", "dong 3 B")).unwrap();
+    b.sync(&db);
+    assert!(read(&db, "main.tex").contains("dong 3 B"));
+
+    let versions = b.cloud_versions(&db).unwrap();
+    assert!(versions[0].current);
+    assert_eq!(versions[0].author.as_ref().unwrap().name, "binh");
+    let other = versions
+        .iter()
+        .find(|v| {
+            v.author.as_ref().is_some_and(|x| x.name == "an") && v.file_count > 0 && !v.current
+        })
+        .unwrap();
+    let files = b.cloud_files(&db, &other.id).unwrap();
+    assert!(files
+        .iter()
+        .any(|f| f.path == "main.tex" && f.change == FileChange::Modified));
+    let d = b.cloud_diff(&db, &other.id, "main.tex").unwrap();
+    assert_eq!((d.added, d.removed), (1, 1));
+
+    b.cloud_restore(&db, &other.id, Some("main.tex")).unwrap();
+    assert_eq!(read(&db, "main.tex"), theirs);
+    let last = local_history(&db).into_iter().next().unwrap();
+    assert_eq!(last.origin, Origin::Restore);
+    assert!(last.label.contains("an"));
+    assert!(b.cloud_files(&db, "nope").is_err());
 }

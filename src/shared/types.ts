@@ -87,9 +87,11 @@ export type Peer = { id: string; name: string; avatarUrl: string | null; device:
 export type Presence = { project: string; people: Peer[] };
 export type Invite = { token: string; role: SyncRole; expiresAt: number };
 export type VersionSummary = {
-  id: string; at: number; origin: Origin; label: string; conv: string | null;
+  id: string; at: number; origin: Origin; label: string; conv: string | null; author: Author | null;
   fileCount: number; hasPdf: boolean; changes: { added: number; modified: number; removed: number };
 };
+export type Author = { id: string; name: string };
+export type CloudVersionInfo = { id: string; at: number; author: Author | null; message: string; fileCount: number; current: boolean };
 export type ChangedFile = { path: string; change: 'added' | 'modified' | 'removed' };
 export type DiffLine = { kind: 'same' | 'add' | 'del' | 'gap'; old: number | null; new: number | null; text: string };
 export type FileDiff = { path: string; binary: boolean; lines: DiffLine[]; added: number; removed: number };
