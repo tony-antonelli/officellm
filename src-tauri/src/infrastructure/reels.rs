@@ -528,29 +528,31 @@ mod tests {
 
     #[test]
     #[ignore]
-    fn exports_template_to_mp4() {
-        let src =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../content/resources/templates/reels-co-ban/files");
-        let d = std::env::temp_dir().join(format!("reels-export-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(d.join("scenes")).unwrap();
-        for f in [
-            "reel.json",
-            "theme.css",
-            "scenes/01-hook.html",
-            "scenes/02-point.html",
-            "scenes/03-outro.html",
-        ] {
-            std::fs::copy(src.join(f), d.join(f)).unwrap();
+    fn exports_templates_to_mp4() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../content/resources/templates");
+        let mut ids: Vec<String> = std::fs::read_dir(&root)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .filter(|n| n.starts_with("reels-"))
+            .collect();
+        ids.sort();
+        assert!(!ids.is_empty());
+        for id in ids {
+            let src = root.join(&id).join("files");
+            let d = std::env::temp_dir().join(format!("reels-export-{}", uuid::Uuid::new_v4()));
+            std::fs::create_dir_all(d.join("scenes")).unwrap();
+            std::fs::copy(src.join("reel.json"), d.join("reel.json")).unwrap();
+            std::fs::copy(src.join("theme.css"), d.join("theme.css")).unwrap();
+            for e in std::fs::read_dir(src.join("scenes")).unwrap().flatten() {
+                std::fs::copy(e.path(), d.join("scenes").join(e.file_name())).unwrap();
+            }
+            let out = export(&d, &manifest(), &|_| {}).unwrap();
+            let size = std::fs::metadata(&out).unwrap().len();
+            eprintln!("{id} {size}");
+            assert!(size > 10_000, "{id}");
+            std::fs::copy(&out, std::env::temp_dir().join(format!("{id}.mp4"))).unwrap();
+            let _ = std::fs::remove_dir_all(&d);
         }
-        let out = export(&d, &manifest(), &|p| {
-            eprintln!("{} {}/{}", p.stage, p.done, p.total)
-        })
-        .unwrap();
-        let size = std::fs::metadata(&out).unwrap().len();
-        eprintln!("{} {size}", out.display());
-        assert!(size > 10_000);
-        let keep = std::env::temp_dir().join("reels-export-sample.mp4");
-        std::fs::copy(&out, keep).unwrap();
-        let _ = std::fs::remove_dir_all(&d);
     }
 }

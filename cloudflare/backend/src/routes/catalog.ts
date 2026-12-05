@@ -3,7 +3,7 @@ import { sha256HexBytes } from '../crypto';
 import type { AppEnv } from '../env';
 import { docTypeList, ID, MAX_ARCHIVE, requireAdmin, text, VERSION, ZIP_MAGIC } from './market';
 
-const KINDS = new Set(['docs', 'slides']);
+const KINDS = new Set(['docs', 'slides', 'reels']);
 
 type DocTypeRow = { id: string; kind: string; label_vi: string; label_en: string; hint_vi: string; hint_en: string; position: number };
 

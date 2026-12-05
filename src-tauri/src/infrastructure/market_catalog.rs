@@ -142,9 +142,18 @@ impl TemplateCatalog for MarketCatalog {
     }
 
     fn doc_types(&self) -> Vec<DocType> {
+        let bundled = self.bundled.doc_types();
         match self.remote() {
-            Some(c) if !c.doc_types.is_empty() => c.doc_types,
-            _ => self.bundled.doc_types(),
+            Some(c) if !c.doc_types.is_empty() => {
+                let mut list = c.doc_types;
+                for d in bundled {
+                    if !list.iter().any(|x| x.id == d.id) {
+                        list.push(d);
+                    }
+                }
+                list
+            }
+            _ => bundled,
         }
     }
 
@@ -175,7 +184,7 @@ impl TemplateCatalog for MarketCatalog {
         let Some(remote) = found else {
             return self.bundled.preview(id);
         };
-        if remote.kind != "slides" || !safe_segment(&remote.id) || !safe_segment(&remote.version) {
+        if !matches!(remote.kind.as_str(), "slides" | "reels") || !safe_segment(&remote.id) || !safe_segment(&remote.version) {
             return Ok(None);
         }
         let file = self

@@ -107,7 +107,7 @@ fn read_small(base: &Path, rel: &str) -> Option<String> {
 }
 
 pub(crate) fn preview_dir(dir: &Path, tpl: &Template) -> Option<TemplatePreview> {
-    if tpl.kind != "slides" {
+    if tpl.kind != "slides" && tpl.kind != "reels" {
         return None;
     }
     let files = dir.join("files");
@@ -119,11 +119,11 @@ pub(crate) fn preview_dir(dir: &Path, tpl: &Template) -> Option<TemplatePreview>
         .and_then(|v| v.as_str())
         .and_then(read)
         .unwrap_or_default();
-    let slides: Vec<String> = deck
-        .get("slides")?
+    let list = deck.get(if tpl.kind == "reels" { "scenes" } else { "slides" })?;
+    let slides: Vec<String> = list
         .as_array()?
         .iter()
-        .filter_map(|v| v.as_str())
+        .filter_map(|v| v.as_str().or_else(|| v.get("file").and_then(|f| f.as_str())))
         .filter_map(read)
         .take(PREVIEW_SLIDES)
         .collect();

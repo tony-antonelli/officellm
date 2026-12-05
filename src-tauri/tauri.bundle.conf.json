@@ -6,7 +6,11 @@
     "createUpdaterArtifacts": true,
     "resources": {
       "../content/resources/skills": "skills",
-      "../content/resources/templates/reels-co-ban": "templates/reels-co-ban"
+      "../content/resources/templates/reels-co-ban": "templates/reels-co-ban",
+      "../content/resources/templates/reels-top-danh-sach": "templates/reels-top-danh-sach",
+      "../content/resources/templates/reels-meo-nhanh": "templates/reels-meo-nhanh",
+      "../content/resources/templates/reels-trich-dan": "templates/reels-trich-dan",
+      "../content/resources/templates/reels-ban-tin": "templates/reels-ban-tin"
     }
   }
 }

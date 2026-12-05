@@ -140,7 +140,7 @@ export default function NewProjectDialog({ kind, llms, onClose, onCreated }: {
 
   return (
     <div className="np-overlay" role="dialog" aria-modal="true" aria-label={title}>
-      <div className={`ob np np-${slides ? 'slides' : 'docs'}`}>
+      <div className={`ob np np-${kind === 'reels' ? 'reels' : slides ? 'slides' : 'docs'}`}>
         <div className="ob-drag" data-tauri-drag-region />
         <div className="ob-shell">
           <aside className="ob-rail">
@@ -213,7 +213,7 @@ export default function NewProjectDialog({ kind, llms, onClose, onCreated }: {
                   <>
                     <div className="ob-heading"><h1>{f.templateTitle}</h1><p>{none ? f.noTemplates : f.templateSub}</p></div>
                     {slides && templates !== null ? (
-                      <div className="np-gallery" role="radiogroup" aria-label={f.stepTemplate}>
+                      <div className={`np-gallery ${kind === 'reels' ? 'reels' : ''}`} role="radiogroup" aria-label={f.stepTemplate}>
                         {shown.map((tp) => (
                           <TemplateCard key={tp.id} tp={tp} on={template === tp.id} title={f.previewTitle} onClick={() => setTemplate(tp.id)} />
                         ))}
@@ -252,14 +252,14 @@ export default function NewProjectDialog({ kind, llms, onClose, onCreated }: {
                       <label className="np-field">
                         <span>{t.newProject.name}</span>
                         <input className="ob-input" autoFocus value={name} onChange={(e) => setName(e.target.value)}
-                          placeholder={slides ? t.newProject.namePlaceholderSlides : t.newProject.namePlaceholder}
+                          placeholder={kind === 'reels' ? t.newProject.namePlaceholderReels : slides ? t.newProject.namePlaceholderSlides : t.newProject.namePlaceholder}
                           onKeyDown={(e) => { if (e.key === 'Enter' && !slides) void create(); }} />
                       </label>
                       {slides && (
                         <label className="np-field">
-                          <span>{t.newProject.brief}</span>
-                          <textarea className="ob-input np-brief" rows={3} value={brief} onChange={(e) => setBrief(e.target.value)} placeholder={t.newProject.briefPlaceholder} />
-                          <em>{t.newProject.briefHint}</em>
+                          <span>{kind === 'reels' ? t.newProject.briefReels : t.newProject.brief}</span>
+                          <textarea className="ob-input np-brief" rows={3} value={brief} onChange={(e) => setBrief(e.target.value)} placeholder={kind === 'reels' ? t.newProject.briefPlaceholderReels : t.newProject.briefPlaceholder} />
+                          <em>{kind === 'reels' ? t.newProject.briefHintReels : t.newProject.briefHint}</em>
                         </label>
                       )}
                       {slides && docs.length > 0 && (

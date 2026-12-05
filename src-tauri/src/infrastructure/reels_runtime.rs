@@ -57,6 +57,24 @@ fn on_path(name: &str) -> Option<PathBuf> {
         .map(|p| std::env::split_paths(&p).collect())
         .unwrap_or_default();
     dirs.extend(["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"].map(PathBuf::from));
+    if cfg!(windows) {
+        if let Some(home) = std::env::var_os("USERPROFILE").map(PathBuf::from) {
+            dirs.push(home.join("scoop").join("shims"));
+        }
+        if let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
+            dirs.push(local.join("Microsoft").join("WinGet").join("Links"));
+            let pkgs = local.join("Microsoft").join("WinGet").join("Packages");
+            for e in std::fs::read_dir(&pkgs).into_iter().flatten().flatten() {
+                if e.file_name().to_string_lossy().to_lowercase().contains("ffmpeg") {
+                    if let Some(parent) = find_named(&e.path(), &exe(name), 3)
+                        .and_then(|f| f.parent().map(Path::to_path_buf))
+                    {
+                        dirs.push(parent);
+                    }
+                }
+            }
+        }
+    }
     dirs.into_iter()
         .map(|d| d.join(exe(name)))
         .find(|p| p.is_file())
@@ -67,10 +85,17 @@ fn system_chrome() -> Option<PathBuf> {
     if cfg!(target_os = "macos") {
         list.push("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome".into());
         list.push("/Applications/Chromium.app/Contents/MacOS/Chromium".into());
+        list.push("/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge".into());
+        list.push("/Applications/Brave Browser.app/Contents/MacOS/Brave Browser".into());
+        list.push("/Applications/Google Chrome Beta.app/Contents/MacOS/Google Chrome Beta".into());
+        list.push("/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary".into());
     } else if cfg!(windows) {
         for v in ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"] {
             if let Some(b) = std::env::var_os(v) {
-                list.push(PathBuf::from(b).join("Google\\Chrome\\Application\\chrome.exe"));
+                let b = PathBuf::from(b);
+                list.push(b.join("Google\\Chrome\\Application\\chrome.exe"));
+                list.push(b.join("Microsoft\\Edge\\Application\\msedge.exe"));
+                list.push(b.join("BraveSoftware\\Brave-Browser\\Application\\brave.exe"));
             }
         }
     } else {
@@ -79,6 +104,8 @@ fn system_chrome() -> Option<PathBuf> {
             "google-chrome-stable",
             "chromium",
             "chromium-browser",
+            "microsoft-edge",
+            "brave-browser",
         ] {
             if let Some(p) = on_path(n) {
                 list.push(p);

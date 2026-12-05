@@ -66,11 +66,16 @@ const buildKit = (kit, root) => {
 const PREVIEW_SLIDES = 6;
 
 const previewOf = (dir, spec) => {
-  if (spec.kind !== 'slides') return null;
+  if (spec.kind !== 'slides' && spec.kind !== 'reels') return null;
   const files = join(dir, 'files');
   const deck = JSON.parse(readFileSync(join(files, spec.main), 'utf8'));
   const theme = deck.theme ? readFileSync(join(files, deck.theme), 'utf8') : '';
-  const slides = (deck.slides ?? []).slice(0, PREVIEW_SLIDES).map((f) => readFileSync(join(files, f), 'utf8'));
+  const list = (spec.kind === 'reels' ? deck.scenes : deck.slides) ?? [];
+  const slides = list
+    .map((v) => (typeof v === 'string' ? v : v?.file))
+    .filter((f) => typeof f === 'string')
+    .slice(0, PREVIEW_SLIDES)
+    .map((f) => readFileSync(join(files, f), 'utf8'));
   return slides.length ? { theme, slides } : null;
 };
 

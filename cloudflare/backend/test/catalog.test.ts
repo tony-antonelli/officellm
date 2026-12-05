@@ -31,9 +31,11 @@ describe('catalog', () => {
     expect((await put('do-an-ptit', zip(), tmeta({ main: '../x.tex' }))).status).toBe(400);
     expect((await put('do-an-ptit', zip('-1'))).status).toBe(200);
     expect((await put('trinh-chieu', zip(), tmeta({ title: 'Trình chiếu', kind: 'slides', docTypes: ['defense', 'talk', 'Bad Tag'], main: 'deck.json', position: 5 }))).status).toBe(200);
+    expect((await put('reels-co-ban', zip(), tmeta({ title: 'Reels', kind: 'reels', docTypes: ['short'], main: 'reel.json', position: 9 }))).status).toBe(200);
 
     const body = (await (await call('/v1/market/catalog')).json()) as Catalog;
-    expect(body.templates.map((t) => t.id)).toEqual(['do-an-ptit', 'trinh-chieu']);
+    expect(body.templates.map((t) => t.id)).toEqual(['do-an-ptit', 'trinh-chieu', 'reels-co-ban']);
+    expect(body.templates[2].kind).toBe('reels');
     expect(body.templates[1].docTypes).toEqual(['defense', 'talk']);
 
     const archive = await call('/v1/market/templates/do-an-ptit/archive');

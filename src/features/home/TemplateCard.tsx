@@ -3,6 +3,7 @@ import { projectsApi } from '../../shared/api/client';
 import type { Template, TemplatePreview } from '../../shared/types';
 import SlideFrame from '../slides/SlideFrame';
 import type { Slide } from '../slides/deck';
+import ReelThumb from '../reels/ReelThumb';
 
 const EVERY = 1700;
 const cache = new Map<string, Promise<TemplatePreview | null>>();
@@ -56,10 +57,11 @@ export default function TemplateCard({ tp, on, title, onClick }: {
       onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)} onFocus={() => setHover(true)} onBlur={() => setHover(false)}>
       <div className="np-tpl-shot" ref={box}>
         {preview === undefined && <span className="np-tpl-wait" />}
-        {preview && width > 0 && (
+        {preview && width > 0 && tp.kind === 'reels' && <ReelThumb preview={preview} title={title} playing={hover} />}
+        {preview && width > 0 && tp.kind !== 'reels' && (
           <SlideFrame key={at} slide={slide} theme={preview.theme} dir="" width={width} mode={hover ? 'stage' : 'thumb'} className="np-tpl-frame" />
         )}
-        {preview && count > 1 && hover && (
+        {preview && count > 1 && hover && tp.kind !== 'reels' && (
           <span className="np-tpl-dots">{preview.slides.map((_, i) => <i key={i} className={i === at ? 'on' : ''} />)}</span>
         )}
       </div>
