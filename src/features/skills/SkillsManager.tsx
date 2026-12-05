@@ -2,7 +2,10 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import { skillsApi } from '../../shared/api/client';
 import { fmtSize } from '../../shared/format';
 import { useT } from '../../shared/i18n';
+import { docLabel, fitsDocTypes, useDocTypes } from '../../shared/docTypes';
+import { useSettings } from '../../shared/settings';
 import type { InstalledSkill, MarketSkill, SkillScope } from '../../shared/types';
+import { onAppSignal } from '../../shared/appActions';
 import {
   IBox, ICheck, IFiles, IFolder, IGlobe, IRefresh, ISearch, ISkill, IStore, ITag, ITrash, IVerified, IVersion,
 } from '../../shared/ui/Icons';
@@ -47,6 +50,7 @@ function useInstalled(scope: SkillScope, project?: string) {
     }
   }, [scope, project, enabled]);
   useEffect(() => { void reload(); }, [reload]);
+  useEffect(() => onAppSignal((a) => { if (a.type === 'skills') void reload(); }), [reload]);
   return { items: enabled ? items : [], error, reload };
 }
 
@@ -115,9 +119,9 @@ function InstalledList({ items, scope, project, onChanged, onMarket }: {
   );
 }
 
-function MarketCard({ m, project, globals, locals, busy, onInstall }: {
+function MarketCard({ m, project, globals, locals, busy, onInstall, typeName }: {
   m: MarketSkill; project?: string; globals: InstalledSkill[] | null; locals: InstalledSkill[] | null;
-  busy: string; onInstall: (m: MarketSkill, scope: SkillScope) => void;
+  busy: string; onInstall: (m: MarketSkill, scope: SkillScope) => void; typeName: (id: string) => string;
 }) {
   const s = useT().skills;
 
@@ -152,6 +156,12 @@ function MarketCard({ m, project, globals, locals, busy, onInstall }: {
         </div>
       </header>
       <p className="skill-card-sum">{m.summary || m.description}</p>
+      <div className="skill-for">
+        <span className="skill-for-label">{s.forTypes}</span>
+        {m.docTypes?.length
+          ? m.docTypes.map((d) => <span key={d} className="skill-for-chip">{typeName(d)}</span>)
+          : <span className="skill-for-chip any">{s.anyType}</span>}
+      </div>
       {m.tags.length > 0 && (
         <div className="skill-tags">{m.tags.map((g) => <span key={g} className="skill-tag"><ITag size={11} />{g}</span>)}</div>
       )}
@@ -159,6 +169,7 @@ function MarketCard({ m, project, globals, locals, busy, onInstall }: {
         <Meta icon={<IVersion size={12} />} title={m.version}>{shortVersion(m.version)}</Meta>
         <Meta icon={<IBox size={12} />}>{fmtSize(m.size)}</Meta>
         <Meta icon={<IFiles size={12} />}>{s.files(m.files)}</Meta>
+        <Meta icon={<IGlobe size={12} />} title={s.languages}>{m.languages?.length ? m.languages.map((l) => l.toUpperCase()).join(' · ') : s.anyLanguage}</Meta>
       </div>
       <footer className="skill-card-foot">
         {project && action('project')}
@@ -168,10 +179,15 @@ function MarketCard({ m, project, globals, locals, busy, onInstall }: {
   );
 }
 
-function Market({ project, globals, locals, onInstalled }: {
-  project?: string; globals: InstalledSkill[] | null; locals: InstalledSkill[] | null; onInstalled: (scope: SkillScope) => void;
+function Market({ project, docTypes, globals, locals, onInstalled }: {
+  project?: string; docTypes?: string[]; globals: InstalledSkill[] | null; locals: InstalledSkill[] | null; onInstalled: (scope: SkillScope) => void;
 }) {
   const s = useT().skills;
+  const { lang } = useSettings();
+  const allTypes = useDocTypes();
+  const typeName = (id: string) => docLabel(allTypes.find((d) => d.id === id), lang, id);
+  const allowed = project ? docTypes ?? [] : allTypes.map((d) => d.id);
+  const [filter, setFilter] = useState('');
   const [query, setQuery] = useState('');
   const [items, setItems] = useState<MarketSkill[] | null>(null);
   const [error, setError] = useState('');
@@ -191,7 +207,7 @@ function Market({ project, globals, locals, onInstalled }: {
   useEffect(() => {
     const h = setTimeout(() => void load(query.trim()), query ? 250 : 0);
     return () => clearTimeout(h);
-  }, [query, load]);
+  }, [query, load, lang]);
 
   const install = async (m: MarketSkill, scope: SkillScope) => {
     setBusy(`${scope}:${m.id}`);
@@ -206,17 +222,31 @@ function Market({ project, globals, locals, onInstalled }: {
     }
   };
 
+  const wanted = filter ? [filter] : project ? allowed : [];
+  const visible = items?.filter((m) => fitsDocTypes(m.docTypes, wanted)) ?? null;
+  const chips = project ? (allowed.length > 1 ? allowed : []) : allowed;
+
   return (
     <>
+      {(chips.length > 0 || project) && (
+        <div className="skills-filter" role="tablist" aria-label={s.forTypes}>
+          <button role="tab" aria-selected={!filter} className={`skills-chip ${!filter ? 'on' : ''}`} onClick={() => setFilter('')}>
+            {project ? s.fitsProject : s.filterAll}
+          </button>
+          {chips.map((d) => (
+            <button key={d} role="tab" aria-selected={filter === d} className={`skills-chip ${filter === d ? 'on' : ''}`} onClick={() => setFilter(d)}>{typeName(d)}</button>
+          ))}
+        </div>
+      )}
       <div className="skills-bar">
         <label className="prefs-search skills-search">
           <ISearch size={14} />
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={s.search} aria-label={s.search} />
         </label>
-        {items && !error && <span className="skills-found"><IStore size={13} /> {s.results(items.length)}</span>}
+        {visible && !error && <span className="skills-found"><IStore size={13} /> {s.results(visible.length)}</span>}
       </div>
       {actionError && <div className="agent-error" role="alert">{actionError}</div>}
-      {items === null ? (
+      {visible === null ? (
         <div className="skill-cards">{[0, 1, 2, 3].map((i) => <div key={i} className="skill-card skeleton" />)}</div>
       ) : error ? (
         <div className="skills-empty">
@@ -225,15 +255,15 @@ function Market({ project, globals, locals, onInstalled }: {
           <p className="skills-empty-text">{error}</p>
           <button className="btn sm" onClick={() => load(query.trim())}><IRefresh size={13} /> {s.retry}</button>
         </div>
-      ) : !items.length ? (
+      ) : !visible.length ? (
         <div className="skills-empty">
           <span className="skill-tile blue lg" aria-hidden="true"><ISearch size={18} /></span>
           <div className="skills-empty-title">{s.marketEmpty}</div>
         </div>
       ) : (
         <div className="skill-cards">
-          {items.map((m) => (
-            <MarketCard key={m.id} m={m} project={project} globals={globals} locals={locals} busy={busy} onInstall={install} />
+          {visible.map((m) => (
+            <MarketCard key={m.id} m={m} project={project} globals={globals} locals={locals} busy={busy} onInstall={install} typeName={typeName} />
           ))}
         </div>
       )}
@@ -241,7 +271,7 @@ function Market({ project, globals, locals, onInstalled }: {
   );
 }
 
-export default function SkillsManager({ project, onOpenGlobal }: { project?: string; onOpenGlobal?: () => void }) {
+export default function SkillsManager({ project, docTypes, onOpenGlobal }: { project?: string; docTypes?: string[]; onOpenGlobal?: () => void }) {
   const s = useT().skills;
   const [tab, setTab] = useState<Tab>(project ? 'project' : 'global');
   const globals = useInstalled('global');
@@ -282,7 +312,7 @@ export default function SkillsManager({ project, onOpenGlobal }: { project?: str
           <InstalledList items={state.items} scope={scope} project={project} onChanged={() => reload(scope)} onMarket={toMarket} />
         </>
       )}
-      {tab === 'market' && <Market project={project} globals={globals.items} locals={locals.items} onInstalled={reload} />}
+      {tab === 'market' && <Market project={project} docTypes={docTypes} globals={globals.items} locals={locals.items} onInstalled={reload} />}
     </div>
   );
 }

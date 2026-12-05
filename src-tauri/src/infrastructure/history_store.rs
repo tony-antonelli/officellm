@@ -154,13 +154,13 @@ impl HistoryStore for FsHistoryStore {
     fn read_blob(&self, dir: &Path, hash: &str) -> AppResult<Vec<u8>> {
         if hash.len() < 3 || !hash.chars().all(|c| c.is_ascii_hexdigit()) {
             return Err(AppError::msg(tr!(
-                "Mã nội dung không hợp lệ.",
+                "Phiên bản này bị lỗi.",
                 "Invalid content hash."
             )));
         }
         fs::read(blob_path(dir, hash)).map_err(|e| {
             AppError::msg(tr!(
-                "Không đọc được bản lưu: {}",
+                "Không đọc được phiên bản đã lưu: {}",
                 "Could not read the saved copy: {}",
                 e
             ))

@@ -13,6 +13,7 @@
     "windows": [
       {
         "title": "OfficeLLM",
+        "devtools": false,
         "width": 1440,
         "height": 900,
         "minWidth": 980,
@@ -47,8 +48,21 @@
     ],
     "resources": {
       "../resources/skills": "skills",
-      "../resources/templates": "templates"
-    }
+      "../resources/templates": "templates",
+      "../resources/doc-types.json": "doc-types.json"
+    },
+    "fileAssociations": [
+      {
+        "ext": [
+          "oflm"
+        ],
+        "name": "OfficeLLM Project",
+        "description": "OfficeLLM Project",
+        "role": "Editor",
+        "mimeType": "application/vnd.officellm.project+sqlite3",
+        "rank": "Owner"
+      }
+    ]
   },
   "plugins": {
     "deep-link": {

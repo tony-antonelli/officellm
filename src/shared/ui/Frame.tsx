@@ -1,15 +1,30 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useT } from '../i18n';
 import { IGear } from './Icons';
 import { useOpenSettings } from './SettingsContext';
+import { useTabActive } from './TabContext';
 
 export type RailBadge = { kind: 'count'; value: number } | { kind: 'dot'; tone: 'run' | 'wait' };
 
-export function AppFrame({ rail, children }: { rail: ReactNode; children: ReactNode }) {
+let lastWide: boolean | null = null;
+
+export function AppFrame({ rail, wide = false, children }: { rail: ReactNode; wide?: boolean; children: ReactNode }) {
   const t = useT();
+  const active = useTabActive();
+  const [motion, setMotion] = useState('');
+  useLayoutEffect(() => {
+    if (!active) return;
+    const changed = lastWide !== wide;
+    const resize = lastWide !== null && changed ? (wide ? 'growing' : 'shrinking') : '';
+    lastWide = wide;
+    if (!changed) { setMotion(''); return; }
+    setMotion(`enter ${resize}`);
+    const done = window.setTimeout(() => setMotion(''), 900);
+    return () => window.clearTimeout(done);
+  }, [active, wide]);
   return (
     <div className="frame-body">
-      <nav className="rail" aria-label={t.common.nav}>{rail}</nav>
+      <nav className={`rail ${wide ? 'wide' : ''} ${motion}`} aria-label={t.common.nav}>{rail}</nav>
       <main className="card">{children}</main>
     </div>
   );
@@ -19,8 +34,8 @@ export function RailGroup({ kind, children }: { kind: 'top' | 'actions' | 'space
   return <div className={`rail-group ${kind}`}>{children}</div>;
 }
 
-export function RailButton({ tip, active, expanded, onClick, children }: {
-  tip: string; active?: boolean; expanded?: boolean; onClick?: () => void; children: ReactNode;
+export function RailButton({ tip, label, active, expanded, onClick, children }: {
+  tip: string; label?: string; active?: boolean; expanded?: boolean; onClick?: () => void; children: ReactNode;
 }) {
   return (
     <button
@@ -29,6 +44,7 @@ export function RailButton({ tip, active, expanded, onClick, children }: {
       onClick={onClick}
     >
       {children}
+      {label && <span className="rail-label">{label}</span>}
     </button>
   );
 }
@@ -71,8 +87,8 @@ export function RailPopover({ align, trigger, children }: {
   );
 }
 
-export function SettingsButton() {
+export function SettingsButton({ labeled }: { labeled?: boolean }) {
   const t = useT();
   const open = useOpenSettings();
-  return <RailButton tip={t.rail.settings} onClick={() => open()}><IGear /></RailButton>;
+  return <RailButton tip={t.rail.settings} label={labeled ? t.settings.title : undefined} onClick={() => open()}><IGear /></RailButton>;
 }

@@ -1,6 +1,7 @@
 ---
 name: bachelor-thesis-writing
 description: Use when a student asks to write, draft, finish or rewrite any section or chapter of a bachelor or engineering graduation thesis, or to turn project results into thesis text, in any format such as Word, LaTeX, Typst or Markdown, or asks how to sign a thesis version or to merge, tag or send it, even when the request looks like a simple writing task or a deadline is close. Triggers in Vietnamese include viết đồ án, khóa luận tốt nghiệp, viết nháp mục, viết chương, viết cả chương, viết hộ, viết lại chương, soạn đồ án, ký xác nhận, ký sign-off, gộp vào main, gửi thầy.
+languages: [vi, en]
 license: CC-BY-4.0
 compatibility: Needs to read and write files in the student's project folder.
 metadata:

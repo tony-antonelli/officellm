@@ -28,13 +28,14 @@ fn describe(dir: &Path, scope: SkillScope) -> Option<InstalledSkill> {
         scope,
         path: skill_md.to_string_lossy().to_string(),
         source: read_source(dir),
+        languages: fm.languages,
     })
 }
 
-fn unpack(archive: &[u8], dest: &Path) -> AppResult<()> {
+pub(crate) fn unpack(archive: &[u8], dest: &Path) -> AppResult<()> {
     let bad = |e: zip::result::ZipError| {
         AppError::msg(tr!(
-            "Gói skill bị hỏng: {}",
+            "Kỹ năng bị lỗi: {}",
             "The skill package is damaged: {}",
             e
         ))
@@ -42,7 +43,7 @@ fn unpack(archive: &[u8], dest: &Path) -> AppResult<()> {
     let mut zip = zip::ZipArchive::new(Cursor::new(archive)).map_err(bad)?;
     if zip.len() > MAX_ENTRIES {
         return Err(tr!(
-            "Gói skill có quá nhiều tệp.",
+            "Kỹ năng có quá nhiều tệp.",
             "The skill package has too many files."
         )
         .into());
@@ -52,7 +53,7 @@ fn unpack(archive: &[u8], dest: &Path) -> AppResult<()> {
         let mut entry = zip.by_index(i).map_err(bad)?;
         let Some(rel) = entry.enclosed_name() else {
             return Err(tr!(
-                "Gói skill có đường dẫn không an toàn.",
+                "Kỹ năng có tệp không an toàn nên không được thêm.",
                 "The skill package contains an unsafe path."
             )
             .into());
@@ -67,7 +68,7 @@ fn unpack(archive: &[u8], dest: &Path) -> AppResult<()> {
         }
         total += entry.size();
         if total > MAX_UNPACKED {
-            return Err(tr!("Gói skill quá lớn.", "The skill package is too large.").into());
+            return Err(tr!("Kỹ năng quá lớn.", "The skill package is too large.").into());
         }
         if let Some(parent) = out.parent() {
             fs::create_dir_all(parent)?;
@@ -105,7 +106,7 @@ impl SkillStore for FsSkillStore {
         source: &SkillSource,
     ) -> AppResult<()> {
         if !valid_name(name) {
-            return Err(tr!("Tên skill không hợp lệ.", "Invalid skill name.").into());
+            return Err(tr!("Tên kỹ năng không hợp lệ.", "Invalid skill name.").into());
         }
         fs::create_dir_all(root)?;
         let tmp = staging(root, name);
@@ -114,7 +115,7 @@ impl SkillStore for FsSkillStore {
             unpack(archive, &tmp)?;
             if !tmp.join(SKILL_FILE).is_file() {
                 return Err(AppError::msg(tr!(
-                    "Gói skill thiếu SKILL.md.",
+                    "Kỹ năng bị thiếu tệp SKILL.md.",
                     "The skill package has no SKILL.md."
                 )));
             }
@@ -134,7 +135,7 @@ impl SkillStore for FsSkillStore {
 
     fn remove(&self, root: &Path, name: &str) -> AppResult<()> {
         if !valid_name(name) {
-            return Err(tr!("Tên skill không hợp lệ.", "Invalid skill name.").into());
+            return Err(tr!("Tên kỹ năng không hợp lệ.", "Invalid skill name.").into());
         }
         let target = root.join(name);
         if target.join(SKILL_FILE).is_file() {

@@ -2,7 +2,8 @@ import { invoke } from '@tauri-apps/api/core';
 import { useSyncExternalStore } from 'react';
 
 export type Lang = 'vi' | 'en';
-export type Settings = { lang: Lang; llm?: string; useCases?: string[]; useOther?: string };
+export type Theme = 'system' | 'light' | 'dark';
+export type Settings = { lang: Lang; theme?: Theme; llm?: string; useCases?: string[]; useOther?: string };
 
 const KEY = 'officellm.settings';
 const DEFAULTS: Settings = { lang: 'vi' };
@@ -29,6 +30,16 @@ function applyLanguage() {
   invoke('set_language', { lang: state.lang }).catch(() => {});
 }
 
+const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
+
+function applyTheme() {
+  const theme = state.theme || 'system';
+  const dark = theme === 'dark' || (theme === 'system' && darkQuery.matches);
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+}
+
+darkQuery.addEventListener('change', applyTheme);
+
 export const getSettings = () => state;
 
 export function updateSettings(patch: Partial<Settings>) {
@@ -37,9 +48,13 @@ export function updateSettings(patch: Partial<Settings>) {
   state = next;
   localStorage.setItem(KEY, JSON.stringify(state));
   if (langChanged) applyLanguage();
+  applyTheme();
   subscribers.forEach((f) => f());
 }
 
 export const useSettings = () => useSyncExternalStore(subscribe, getSettings);
 
-export const initSettings = applyLanguage;
+export function initSettings() {
+  applyTheme();
+  applyLanguage();
+}

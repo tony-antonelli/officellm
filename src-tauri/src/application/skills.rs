@@ -2,7 +2,9 @@ use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use crate::domain::skill::{brief_section, InstalledSkill, MarketSkill, SkillScope, SkillSource};
+use crate::domain::skill::{
+    brief_section, fits_language, InstalledSkill, MarketSkill, SkillScope, SkillSource,
+};
 use crate::error::AppResult;
 use crate::ports::{SkillMarket, SkillStore};
 use crate::shared::now_ms;
@@ -44,7 +46,7 @@ impl SkillService {
             (SkillScope::Global, _) => Ok(skills_dir(&self.global_home)),
             (SkillScope::Project, Some(dir)) => Ok(skills_dir(dir)),
             (SkillScope::Project, None) => Err(tr!(
-                "Cần mở một dự án để quản lý skill của dự án.",
+                "Hãy mở một dự án để quản lý kỹ năng của dự án đó.",
                 "Open a project to manage its skills."
             )
             .into()),
@@ -60,7 +62,13 @@ impl SkillService {
     }
 
     pub fn market(&self, query: &str) -> AppResult<Vec<MarketSkill>> {
-        self.market.list(query)
+        let lang = crate::shared::language();
+        Ok(self
+            .market
+            .list(query)?
+            .into_iter()
+            .filter(|s| fits_language(&s.languages, lang))
+            .collect())
     }
 
     pub fn install(
@@ -73,7 +81,7 @@ impl SkillService {
         let archive = self.market.archive(id)?;
         if !archive.sha256.is_empty() && hex(&Sha256::digest(&archive.bytes)) != archive.sha256 {
             return Err(tr!(
-                "Gói skill tải về không khớp chữ ký. Hãy thử lại.",
+                "Kỹ năng tải về bị lỗi. Hãy thử lại.",
                 "The downloaded skill package does not match its checksum. Please try again."
             )
             .into());
@@ -88,7 +96,13 @@ impl SkillService {
             .list(&root, scope)
             .into_iter()
             .find(|s| s.name == id)
-            .ok_or_else(|| tr!("Không cài được skill.", "The skill could not be installed.").into())
+            .ok_or_else(|| {
+                tr!(
+                    "Chưa thêm được kỹ năng. Hãy thử lại.",
+                    "The skill could not be installed."
+                )
+                .into()
+            })
     }
 
     pub fn remove(&self, name: &str, scope: SkillScope, project: Option<&Path>) -> AppResult<()> {

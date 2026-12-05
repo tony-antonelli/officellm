@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use super::history::{Checkpoint, HistoryService};
 use crate::domain::history::{as_text, FileMap, Origin};
-use crate::domain::project::{Manifest, Resource, Truth};
+use crate::domain::project::{EntryKind, Manifest, Resource, Truth};
 use crate::domain::sync::{
     has_markers, merge_meta, merge_with, plan_path, CloudProject, CloudVersion, ExternalItem,
     ExternalSource, Invite, Members, Overlap, PathPlan, Peer, Presence, Role, SharePreview,
@@ -138,9 +138,13 @@ pub fn meta_of(dir: &Path, m: &Manifest) -> SyncMeta {
         truth: m
             .truth
             .iter()
-            .filter_map(|t| {
-                let path = inside(dir, &t.path)?;
-                Some(Truth { path, ..t.clone() })
+            .map(|t| match inside(dir, &t.path) {
+                Some(path) => Truth {
+                    path,
+                    origin: String::new(),
+                    ..t.clone()
+                },
+                None => t.unshared(),
             })
             .collect(),
         resources: m
@@ -148,7 +152,11 @@ pub fn meta_of(dir: &Path, m: &Manifest) -> SyncMeta {
             .iter()
             .filter_map(|r| {
                 let path = inside(dir, &r.path)?;
-                Some(Resource { path, ..r.clone() })
+                Some(Resource {
+                    path,
+                    origin: String::new(),
+                    ..r.clone()
+                })
             })
             .collect(),
     }
@@ -177,12 +185,26 @@ fn apply_meta(dir: &Path, m: &mut Manifest, meta: &SyncMeta) {
         .filter(|r| inside(dir, &r.path).is_none())
         .cloned()
         .collect();
+    let origins: HashMap<String, String> = m
+        .truth
+        .iter()
+        .map(|t| (t.id.clone(), t.origin.clone()))
+        .chain(m.resources.iter().map(|r| (r.id.clone(), r.origin.clone())))
+        .filter(|(_, o)| !o.is_empty())
+        .collect();
+    let origin_of = |id: &str| origins.get(id).cloned().unwrap_or_default();
+    let own_ids: Vec<String> = own_truth.iter().map(|t| t.id.clone()).collect();
     m.truth = meta
         .truth
         .iter()
+        .filter(|t| !own_ids.contains(&t.id))
         .filter_map(|t| {
             let path = local_path(dir, &t.path)?;
-            Some(Truth { path, ..t.clone() })
+            Some(Truth {
+                path,
+                origin: origin_of(&t.id),
+                ..t.clone()
+            })
         })
         .chain(own_truth)
         .collect();
@@ -190,7 +212,10 @@ fn apply_meta(dir: &Path, m: &mut Manifest, meta: &SyncMeta) {
         .resources
         .iter()
         .filter(|r| safe_rel(&r.path) || r.path.is_empty())
-        .cloned()
+        .map(|r| Resource {
+            origin: origin_of(&r.id),
+            ..r.clone()
+        })
         .chain(own_res)
         .collect();
 }
@@ -249,7 +274,7 @@ impl SyncService {
     fn token(&self) -> AppResult<String> {
         (self.token)().ok_or_else(|| {
             AppError::msg(tr!(
-                "Hãy đăng nhập để đồng bộ dự án lên cloud.",
+                "Hãy đăng nhập để đồng bộ dự án lên đám mây.",
                 "Sign in to sync projects to the cloud."
             ))
         })
@@ -316,47 +341,97 @@ impl SyncService {
         Ok(status)
     }
 
+    fn item(
+        &self,
+        id: &str,
+        source: ExternalSource,
+        origin: &str,
+        copy: Option<&Path>,
+        kind: EntryKind,
+    ) -> ExternalItem {
+        let p = Path::new(origin);
+        let files = self.files.tree_files(copy.unwrap_or(p));
+        ExternalItem {
+            id: id.to_string(),
+            source,
+            name: p
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_else(|| origin.to_string()),
+            path: origin.to_string(),
+            kind,
+            exists: p.exists(),
+            files: files.len() as u64,
+            bytes: files.iter().map(|(_, n)| n).sum(),
+            shared: copy.is_some(),
+        }
+    }
+
+    fn copies(dir: &Path, m: &Manifest) -> Vec<(String, ExternalSource, String, PathBuf)> {
+        let base = dir.join(SHARED_DIR);
+        let truth = m.truth.iter().filter(|t| !t.origin.is_empty()).map(|t| {
+            (
+                t.id.clone(),
+                ExternalSource::Truth,
+                t.origin.clone(),
+                PathBuf::from(&t.path),
+            )
+        });
+        let res = m
+            .resources
+            .iter()
+            .filter(|r| !r.origin.is_empty() && safe_rel(&r.path))
+            .map(|r| {
+                (
+                    r.id.clone(),
+                    ExternalSource::Resource,
+                    r.origin.clone(),
+                    dir.join(&r.path),
+                )
+            });
+        truth
+            .chain(res)
+            .filter(|(_, _, _, copy)| copy.starts_with(&base) && copy != &base)
+            .collect()
+    }
+
     fn externals(&self, dir: &Path, m: &Manifest) -> Vec<ExternalItem> {
-        let item = |id: &str, source: ExternalSource, path: &str, kind| {
-            let p = Path::new(path);
-            let files = self.files.tree_files(p);
-            ExternalItem {
-                id: id.to_string(),
-                source,
-                name: p
-                    .file_name()
-                    .map(|n| n.to_string_lossy().to_string())
-                    .unwrap_or_else(|| path.to_string()),
-                path: path.to_string(),
-                kind,
-                exists: p.exists(),
-                files: files.len() as u64,
-                bytes: files.iter().map(|(_, n)| n).sum(),
-            }
-        };
         let truth = m
             .truth
             .iter()
             .filter(|t| inside(dir, &t.path).is_none())
-            .map(|t| item(&t.id, ExternalSource::Truth, &t.path, t.kind));
+            .map(|t| self.item(&t.id, ExternalSource::Truth, &t.path, None, t.kind));
         let res = m
             .resources
             .iter()
             .filter(|r| inside(dir, &r.path).is_none())
             .map(|r| {
-                item(
+                self.item(
                     &r.id,
                     ExternalSource::Resource,
                     &r.path,
+                    None,
                     self.store.entry_kind(Path::new(&r.path)),
                 )
             });
-        truth.chain(res).collect()
+        let shared = Self::copies(dir, m)
+            .into_iter()
+            .map(|(id, src, origin, copy)| {
+                let kind = self.store.entry_kind(&copy);
+                self.item(&id, src, &origin, Some(&copy), kind)
+            });
+        shared.chain(truth).chain(res).collect()
     }
 
     pub fn preview(&self, dir: &Path) -> AppResult<SharePreview> {
         let m = self.store.load(dir)?;
-        let own = self.files.project_files(dir);
+        let copies: Vec<PathBuf> = Self::copies(dir, &m).into_iter().map(|c| c.3).collect();
+        let own: Vec<(PathBuf, u64)> = self
+            .files
+            .project_files(dir)
+            .into_iter()
+            .filter(|(f, _)| !copies.iter().any(|c| f.starts_with(c)))
+            .collect();
         Ok(SharePreview {
             files: own.len() as u64,
             bytes: own.iter().map(|(_, n)| n).sum(),
@@ -367,7 +442,7 @@ impl SyncService {
 
     fn too_big(bytes: u64) -> AppError {
         AppError::msg(tr!(
-            "Dự án chia sẻ tối đa {} MB, phần đã chọn là {:.1} MB. Bỏ bớt tài nguyên hoặc thêm tệp nặng vào .gitignore.",
+            "Dự án chia sẻ được tối đa {} MB, phần bạn chọn là {:.1} MB. Hãy bỏ chọn bớt.",
             "Shared projects can hold at most {} MB; the selection is {:.1} MB. Untick some resources or add heavy files to .gitignore.",
             SHARE_LIMIT / 1024 / 1024,
             bytes as f64 / 1024.0 / 1024.0
@@ -407,41 +482,79 @@ impl SyncService {
         Ok(dest)
     }
 
-    pub fn share(&self, dir: &Path, include: &[String]) -> AppResult<SyncStatus> {
-        if self.store.read_sync_state(dir).is_none() {
-            self.token()?;
-            let preview = self.preview(dir)?;
-            let picked: Vec<&ExternalItem> = preview
+    fn select(&self, dir: &Path, include: &[String]) -> AppResult<()> {
+        let preview = self.preview(dir)?;
+        let wanted = |e: &&ExternalItem| include.contains(&e.id) && (e.shared || e.exists);
+        let total = preview.bytes
+            + preview
                 .external
                 .iter()
-                .filter(|e| e.exists && include.contains(&e.id))
-                .collect();
-            let total = preview.bytes + picked.iter().map(|e| e.bytes).sum::<u64>();
-            if total > SHARE_LIMIT {
-                return Err(Self::too_big(total));
-            }
-            if !picked.is_empty() {
-                let mut m = self.store.load(dir)?;
-                for e in picked {
-                    let dest = self.copy_in(dir, Path::new(&e.path))?;
-                    let dest = dest.to_string_lossy().to_string();
-                    match e.source {
-                        ExternalSource::Truth => {
-                            if let Some(t) = m.truth.iter_mut().find(|t| t.id == e.id) {
-                                t.path = dest;
-                            }
+                .filter(wanted)
+                .map(|e| e.bytes)
+                .sum::<u64>();
+        if total > SHARE_LIMIT {
+            return Err(Self::too_big(total));
+        }
+        let mut m = self.store.load(dir)?;
+        let copies = Self::copies(dir, &m);
+        let mut changed = false;
+        for e in &preview.external {
+            let keep = include.contains(&e.id);
+            if !e.shared && keep && e.exists {
+                let dest = self.copy_in(dir, Path::new(&e.path))?;
+                let dest = dest.to_string_lossy().to_string();
+                match e.source {
+                    ExternalSource::Truth => {
+                        if let Some(t) = m.truth.iter_mut().find(|t| t.id == e.id) {
+                            t.path = dest;
+                            t.origin = e.path.clone();
                         }
-                        ExternalSource::Resource => {
-                            if let Some(r) = m.resources.iter_mut().find(|r| r.id == e.id) {
-                                r.path = inside(dir, &dest).unwrap_or(dest);
-                            }
+                    }
+                    ExternalSource::Resource => {
+                        if let Some(r) = m.resources.iter_mut().find(|r| r.id == e.id) {
+                            r.path = inside(dir, &dest).unwrap_or(dest);
+                            r.origin = e.path.clone();
                         }
                     }
                 }
-                self.store.save(dir, &m)?;
+                changed = true;
+            } else if e.shared && !keep && e.exists {
+                if let Some((_, _, _, copy)) = copies.iter().find(|c| c.0 == e.id) {
+                    if copy.is_dir() {
+                        std::fs::remove_dir_all(copy)?;
+                    } else if copy.exists() {
+                        std::fs::remove_file(copy)?;
+                    }
+                }
+                if let Some(t) = m.truth.iter_mut().find(|t| t.id == e.id) {
+                    t.path = std::mem::take(&mut t.origin);
+                }
+                if let Some(r) = m.resources.iter_mut().find(|r| r.id == e.id) {
+                    r.path = std::mem::take(&mut r.origin);
+                }
+                changed = true;
             }
         }
+        if changed {
+            self.store.save(dir, &m)?;
+        }
+        Ok(())
+    }
+
+    pub fn share(&self, dir: &Path, include: &[String]) -> AppResult<SyncStatus> {
+        if self.store.read_sync_state(dir).is_none() {
+            self.token()?;
+            self.select(dir, include)?;
+        }
         self.link(dir)
+    }
+
+    pub fn update_shared(&self, dir: &Path, include: &[String]) -> AppResult<SyncStatus> {
+        if self.store.read_sync_state(dir).is_none() {
+            return self.share(dir, include);
+        }
+        self.select(dir, include)?;
+        Ok(self.sync(dir))
     }
 
     pub fn unlink(&self, dir: &Path) -> AppResult<SyncStatus> {
@@ -696,7 +809,7 @@ impl SyncService {
         let bytes = self.cloud.download(token, id, hash)?;
         if sha(&bytes) != hash {
             return Err(Fail::App(AppError::msg(tr!(
-                "Tệp tải về từ cloud bị hỏng. Hãy thử lại.",
+                "Tệp tải về bị lỗi. Hãy thử lại.",
                 "A file downloaded from the cloud was corrupted. Please try again."
             ))));
         }
@@ -754,7 +867,7 @@ impl SyncService {
                 if !dirty || !st.role.can_write() || !st.conflicts.is_empty() {
                     if dirty && !st.role.can_write() {
                         notes.push(tr!(
-                            "Bạn chỉ có quyền xem: thay đổi trên máy này không được đưa lên cloud.",
+                            "Bạn chỉ có quyền xem, nên những gì bạn sửa trên máy này sẽ không được tải lên.",
                             "You can only view: changes on this machine are not uploaded."
                         ));
                     }
@@ -790,7 +903,10 @@ impl SyncService {
                     dir,
                     Checkpoint {
                         origin: Origin::BeforeSync,
-                        label: &tr!("Trước khi nhận thay đổi từ cloud", "Before cloud changes"),
+                        label: &tr!(
+                            "Trước khi nhận thay đổi từ người khác",
+                            "Before cloud changes"
+                        ),
                         conv: None,
                     },
                 );
@@ -845,7 +961,7 @@ impl SyncService {
                         };
                         if overlapped && mine_wins {
                             notes.push(tr!(
-                                "{}: chỗ hai người cùng sửa giữ bản của bạn; bản kia vẫn có trong lịch sử trên cloud.",
+                                "{}: có chỗ hai người cùng sửa, OfficeLLM giữ bản của bạn. Bản của người kia vẫn xem lại được trong Lịch sử phiên bản.",
                                 "{}: where both of you edited the same place, your version was kept; the other is in the cloud history.",
                                 path
                             ));
@@ -866,7 +982,7 @@ impl SyncService {
             st.last_sync = now_ms();
             self.store.write_sync_state(dir, Some(&st))?;
             if let Some(a) = &remote.author {
-                let label = tr!("Thay đổi từ cloud · {}", "Cloud changes · {}", a.name);
+                let label = tr!("Thay đổi từ người khác · {}", "Cloud changes · {}", a.name);
                 let _ = self.history.checkpoint(
                     dir,
                     Checkpoint {
@@ -939,7 +1055,7 @@ impl SyncService {
             .map(|s| s.cloud_id)
             .ok_or_else(|| {
                 AppError::msg(tr!(
-                    "Dự án này chưa đồng bộ lên cloud.",
+                    "Dự án này chưa được đồng bộ lên đám mây.",
                     "This project is not synced to the cloud."
                 ))
             })

@@ -10,7 +10,7 @@ use crate::domain::project::{EntryKind, Manifest, ResourceKind, Truth};
 use crate::error::AppResult;
 use crate::ports::ProjectStore;
 
-pub const SYSTEM_NOTE: &str = "Bạn đang được gọi từ OfficeLLM, một ứng dụng viết báo cáo: bên trái là khung chat, bên phải là PDF tự build lại mỗi khi một tệp nguồn được lưu. Đọc AGENTS.md ở thư mục dự án để biết nguồn tin cậy, tài nguyên và skill. Nguồn tin cậy đã gắn là sự thật: đọc nó trước khi mô tả, theo nó khi bài viết lệch. Trả lời ngắn gọn bằng ngôn ngữ người dùng dùng.";
+pub const SYSTEM_NOTE: &str = "Bạn đang được gọi từ OfficeLLM, một ứng dụng viết báo cáo: bên trái là khung chat, bên phải là PDF tự build lại mỗi khi một tệp nguồn được lưu. Đọc AGENTS.md ở thư mục dự án để biết nguồn tin cậy, tài nguyên và skill. Nguồn tin cậy đã gắn là sự thật: đọc nó trước khi mô tả, theo nó khi bài viết lệch. Người dùng có thể không rành kỹ thuật: khi trả lời, đừng nêu đường dẫn, tên tệp hay số dòng (kiểu slides/12-hoi-dap.html:3 hay chuong/chuong-2.tex:40). Hãy gọi theo thứ người dùng nhìn thấy: slide thứ mấy, trang mấy, chương hay mục nào, hình hay bảng nào. Chỉ nêu đường dẫn khi người dùng hỏi thẳng. Khi nói với người dùng, gọi nguồn tin cậy là “Kiến thức”, tài nguyên là “Ảnh & tệp”, skill là “kỹ năng”, và nói “tạo PDF” thay cho build hay biên dịch. Trả lời ngắn gọn bằng ngôn ngữ người dùng dùng.";
 
 pub const ASSISTANT_NOTE: &str = "Bạn là trợ lý trong OfficeLLM, ứng dụng viết báo cáo, đồ án và slide bằng LLM cài trên máy. Người dùng đang ở màn hình chính, chưa mở dự án nào. Làm việc thay người dùng bằng các tool mcp__officellm: xem, tạo, mở, đổi tên, xoá dự án; gắn nguồn tin cậy và tài nguyên; tìm, cài, gỡ skill; đổi ngôn ngữ. Khi người dùng muốn bắt đầu viết gì đó, tạo dự án phù hợp rồi mở nó, đưa yêu cầu viết vào tham số prompt để trợ lý của dự án làm tiếp. Không tự tạo hay sửa tệp trong thư mục hiện tại. Thiếu thông tin quan trọng như tên dự án thì đề xuất một tên hợp lý thay vì hỏi dồn. Việc xoá và gỡ do app hỏi xác nhận; người dùng từ chối thì dừng. Trả lời ngắn gọn bằng ngôn ngữ người dùng dùng.";
 
@@ -147,6 +147,17 @@ pub fn sync_sources(store: Arc<dyn ProjectStore>, compilers: Compilers, dir: Pat
     });
 }
 
+pub fn settle(dir: &Path, timeout: std::time::Duration) -> bool {
+    let start = std::time::Instant::now();
+    while busy().lock().unwrap().contains_key(dir) {
+        if start.elapsed() > timeout {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    true
+}
+
 pub fn sources_with_texts<'a>(
     store: &dyn ProjectStore,
     dir: &Path,
@@ -189,6 +200,9 @@ pub fn sources<'a>(store: &dyn ProjectStore, m: &'a Manifest) -> Sources<'a> {
     let mut present = vec![];
     let mut missing = vec![];
     for (t, st) in m.truth.iter().zip(stats) {
+        if t.inactive {
+            continue;
+        }
         if st.exists {
             present.push(t);
         } else {
@@ -564,7 +578,7 @@ pub fn agents_md(
         }
         s.push('\n');
     }
-    s.push_str("## Cách trả lời\n\nTrả lời bằng ngôn ngữ người dùng đang dùng, ngắn gọn. Không thêm dòng ghi công AI vào bài viết.\n");
+    s.push_str("## Cách trả lời\n\nTrả lời bằng ngôn ngữ người dùng đang dùng, ngắn gọn. Người dùng có thể không rành kỹ thuật: khi trả lời, đừng nêu đường dẫn, tên tệp hay số dòng (kiểu slides/12-hoi-dap.html:3 hay chuong/chuong-2.tex:40). Hãy gọi theo thứ người dùng nhìn thấy: slide thứ mấy, trang mấy, chương hay mục nào, hình hay bảng nào. Chỉ nêu đường dẫn khi người dùng hỏi thẳng. Không thêm dòng ghi công AI vào bài viết.\n");
     s
 }
 

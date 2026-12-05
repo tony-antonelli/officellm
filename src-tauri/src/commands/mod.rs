@@ -3,10 +3,12 @@ pub mod agents;
 pub mod build;
 pub mod chat;
 pub mod history;
+pub mod packages;
 pub mod projects;
 pub mod settings;
 pub mod skills;
 pub mod sync;
+pub mod updates;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -41,7 +43,8 @@ impl AppState {
         if self.chats.tools().is_some() {
             return Ok(false);
         }
-        let server = mcp_http::start(self.tools.clone(), &self.data_dir).map_err(|e| e.to_string())?;
+        let server =
+            mcp_http::start(self.tools.clone(), &self.data_dir).map_err(|e| e.to_string())?;
         self.chats.attach_tools(server);
         Ok(true)
     }

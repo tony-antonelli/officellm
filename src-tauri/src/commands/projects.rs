@@ -5,7 +5,7 @@ use tauri::State;
 
 use super::AppState;
 use crate::application::projects::{NewProject, ProjectCommand};
-use crate::domain::catalog::{FileStat, Recent, SourceFile, Template};
+use crate::domain::catalog::{DocType, FileStat, Recent, SourceFile, Template};
 use crate::domain::project::{Conversation, Manifest};
 use crate::error::AppResult;
 use crate::infrastructure::system::default_projects_dir;
@@ -27,6 +27,11 @@ pub fn remove_recent(s: State<'_, AppState>, path: String) {
 }
 
 #[tauri::command]
+pub fn list_doc_types(s: State<'_, AppState>) -> Vec<DocType> {
+    s.projects.doc_types()
+}
+
+#[tauri::command]
 pub fn list_templates(s: State<'_, AppState>) -> Vec<Template> {
     s.projects.list_templates()
 }
@@ -44,6 +49,7 @@ pub fn create_project(
     llm: String,
     template: String,
     kind: String,
+    doc_type: Option<String>,
 ) -> AppResult<Created> {
     let (dir, manifest) = s.projects.create(NewProject {
         name,
@@ -51,6 +57,7 @@ pub fn create_project(
         llm,
         template,
         kind,
+        doc_type: doc_type.unwrap_or_default(),
     })?;
     Ok(Created {
         path: dir.to_string_lossy().to_string(),

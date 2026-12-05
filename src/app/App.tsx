@@ -2,7 +2,10 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { useAccount } from '../shared/account';
 import { chatApi } from '../shared/api/client';
 import { useT } from '../shared/i18n';
-import { onMenu } from '../shared/api/events';
+import { onAppAction, onMenu } from '../shared/api/events';
+import { signalApp } from '../shared/appActions';
+import { queuePrompt } from '../shared/pendingPrompt';
+import { updateSettings } from '../shared/settings';
 import type { Llm } from '../shared/types';
 import { OpenSettings, type SettingsPage } from '../shared/ui/SettingsContext';
 import { TabActive } from '../shared/ui/TabContext';
@@ -11,6 +14,7 @@ import Home from '../features/home/Home';
 import type { TabMeta } from '../features/workspace/Workspace';
 import { hideSplash } from './splash';
 import TabBar, { type TabInfo } from './TabBar';
+import UpdateToast from './UpdateToast';
 import { useTabs, type Tab } from './useTabs';
 import { useTabSleep } from './useTabSleep';
 import { useNavHistory, type Place, type Restore } from './useNavHistory';
@@ -82,6 +86,19 @@ export default function App() {
     if (action === 'new_tab') t.add();
     if (action === 'close_tab') t.close(t.active);
     if (action === 'settings') setSettings('account');
+  }), []);
+
+  useEffect(() => onAppAction((a) => {
+    const tb = tabsRef.current;
+    if (a.type === 'open') {
+      if (a.prompt) queuePrompt(a.path, a.prompt);
+      const existing = tb.tabs.find((x) => x.project === a.path);
+      if (existing) tb.select(existing.id);
+      else tb.add(a.path);
+    }
+    if (a.type === 'closed') tb.tabs.filter((x) => x.project === a.path).forEach((x) => tb.close(x.id));
+    if (a.type === 'settings') updateSettings(a.patch);
+    signalApp(a);
   }), []);
 
   useEffect(() => {
@@ -173,6 +190,7 @@ export default function App() {
           </div>
         );
       })}
+      <UpdateToast />
       {settings && (
         <Suspense fallback={null}>
           <SettingsDialog llms={llms} detecting={detecting} page={settings} onPage={setSettings} onClose={closeSettings} />

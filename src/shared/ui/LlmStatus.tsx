@@ -10,14 +10,14 @@ function version(l: Llm, t: Dict) {
   return l.version.match(/\d+\.\d+(\.\d+)?/)?.[0] || t.llm.installed;
 }
 
-export default function LlmStatus({ llms }: { llms: Llm[] }) {
+export default function LlmStatus({ llms, labeled }: { llms: Llm[]; labeled?: boolean }) {
   const t = useT();
   const ready = llms.some((l) => l.available && l.supported);
   return (
     <RailPopover
       align="bottom"
       trigger={(open, toggle) => (
-        <RailButton tip={t.llm.title} expanded={open} onClick={toggle}>
+        <RailButton tip={t.llm.title} label={labeled ? t.llm.title : undefined} expanded={open} onClick={toggle}>
           <ICpu />
           <span className={`rail-status ${ready ? 'ok' : ''}`} />
         </RailButton>

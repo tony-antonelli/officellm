@@ -11,7 +11,7 @@ use crate::shared::safe_name;
 fn ensure_idle(s: &AppState, path: &str) -> AppResult<()> {
     if s.chats.running_in(Path::new(path)) {
         return Err(tr!(
-            "AI đang sửa dự án này. Chờ xong hoặc bấm Dừng rồi khôi phục.",
+            "AI đang sửa dự án này. Hãy chờ xong hoặc bấm Dừng rồi quay về bản cũ.",
             "The AI is editing this project. Wait for it to finish or press Stop, then restore."
         )
         .into());
@@ -76,7 +76,7 @@ pub fn history_restore(
         None => s.history.restore(dir, &id)?,
     };
     s.builds
-        .request(&path, &tr!("khôi phục phiên bản", "version restored"));
+        .request(&path, &tr!("quay về phiên bản cũ", "version restored"));
     Ok(v)
 }
 

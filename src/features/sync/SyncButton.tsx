@@ -73,6 +73,46 @@ export default function ShareMenu({ path, name, status, setStatus, onOpenFile, p
   );
 }
 
+function ShareItems({ preview, picked, toggle, busy, title, hint }: {
+  preview: SharePreview; picked: Set<string>; toggle: (id: string) => void; busy: boolean; title: string; hint: string;
+}) {
+  const t = useT();
+  const total = shareTotal(preview, picked);
+  const over = total > preview.limit;
+  return (
+    <>
+      {preview.external.length > 0 && (
+        <>
+          <div className="share-label" title={hint}>{title}</div>
+          <div className="share-list">
+            {preview.external.map((e) => {
+              return (
+                <label key={e.id} className={`share-item ${e.exists ? '' : 'gone'}`} title={e.shared && !e.exists ? t.sync.originGone : e.path}>
+                  <input type="checkbox" disabled={!e.exists || busy} checked={picked.has(e.id)} onChange={() => toggle(e.id)} />
+                  {e.kind === 'file' ? <IDoc size={13} /> : <IFolder size={13} />}
+                  <span className="ellipsis share-name">{e.name}</span>
+                  {e.shared && <span className="share-tag">{t.sync.sharedTag}</span>}
+                  <span className="muted share-size">{e.exists || e.shared ? fmtSize(e.bytes) : t.sync.missing}</span>
+                </label>
+              );
+            })}
+          </div>
+        </>
+      )}
+      <div className={`share-total ${over ? 'over' : ''}`}>
+        <div className="share-bar"><i style={{ width: `${Math.min(100, (total / preview.limit) * 100)}%` }} /></div>
+        <span>{t.sync.total(fmtSize(total), fmtSize(preview.limit))}</span>
+      </div>
+      {over && <p className="share-note err">{t.sync.overLimit}</p>}
+    </>
+  );
+}
+
+const shareTotal = (p: SharePreview, picked: Set<string>) =>
+  p.bytes + p.external.filter((e) => picked.has(e.id) && (e.shared || e.exists)).reduce((n, e) => n + e.bytes, 0);
+
+const sameSet = (a: Set<string>, b: Set<string>) => a.size === b.size && [...a].every((x) => b.has(x));
+
 function SharePanel({ path, name, status, setStatus, onClose, onOpenFile }: {
   path: string; name: string; status: SyncStatus | null; setStatus: (s: SyncStatus) => void;
   onClose: () => void; onOpenFile: (file: string) => void;
@@ -88,6 +128,7 @@ function SharePanel({ path, name, status, setStatus, onClose, onOpenFile }: {
   const [copied, setCopied] = useState(false);
   const [preview, setPreview] = useState<SharePreview | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [initial, setInitial] = useState<Set<string>>(new Set());
   const linked = !!status?.cloudId;
   const owner = members?.role === 'owner';
   const phase = status?.phase ?? 'off';
@@ -99,14 +140,20 @@ function SharePanel({ path, name, status, setStatus, onClose, onOpenFile }: {
   useEffect(() => {
     if (!account) return;
     if (linked) syncApi.members(path).then(setMembers).catch((e) => setError(String(e)));
-    else syncApi.preview(path).then((p) => {
-      setPreview(p);
-      setPicked(new Set(p.external.filter((e) => e.exists).map((e) => e.id)));
-    }).catch((e) => setError(String(e)));
+    loadPreview();
   }, [linked, !!account]);
 
-  const total = preview ? preview.bytes + preview.external.filter((e) => picked.has(e.id)).reduce((n, e) => n + e.bytes, 0) : 0;
-  const over = !!preview && total > preview.limit;
+  const loadPreview = () => syncApi.preview(path).then((p) => {
+    setPreview(p);
+    const start = new Set(p.external.filter((e) => (linked ? e.shared : e.exists)).map((e) => e.id));
+    setPicked(start);
+    setInitial(start);
+  }).catch((e) => setError(String(e)));
+
+  const over = !!preview && shareTotal(preview, picked) > preview.limit;
+  const canEdit = !!status?.role && (status.role === 'owner' || status.role === 'editor');
+  const dirty = !sameSet(picked, initial);
+  const updateShared = () => run(async () => { setStatus(await syncApi.updateShared(path, [...picked])); await loadPreview(); });
   const toggle = (id: string) => setPicked((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
   const share = () => run(async () => { setStatus(await syncApi.share(path, [...picked])); });
@@ -161,26 +208,7 @@ function SharePanel({ path, name, status, setStatus, onClose, onOpenFile }: {
           {!preview ? <div className="muted share-note">…</div> : (
             <>
               <div className="share-own"><IFolder size={13} /> {t.sync.projectSize(preview.files, fmtSize(preview.bytes))}</div>
-              {preview.external.length > 0 && (
-                <>
-                  <div className="share-label" title={t.sync.externalHint}>{t.sync.externalTitle}</div>
-                  <div className="share-list">
-                    {preview.external.map((e) => (
-                      <label key={e.id} className={`share-item ${e.exists ? '' : 'gone'}`} title={e.path}>
-                        <input type="checkbox" disabled={!e.exists || busy} checked={picked.has(e.id)} onChange={() => toggle(e.id)} />
-                        {e.kind === 'file' ? <IDoc size={13} /> : <IFolder size={13} />}
-                        <span className="ellipsis share-name">{e.name}</span>
-                        <span className="muted share-size">{e.exists ? fmtSize(e.bytes) : t.sync.missing}</span>
-                      </label>
-                    ))}
-                  </div>
-                </>
-              )}
-              <div className={`share-total ${over ? 'over' : ''}`}>
-                <div className="share-bar"><i style={{ width: `${Math.min(100, (total / preview.limit) * 100)}%` }} /></div>
-                <span>{t.sync.total(fmtSize(total), fmtSize(preview.limit))}</span>
-              </div>
-              {over && <p className="share-note err">{t.sync.overLimit}</p>}
+              <ShareItems preview={preview} picked={picked} toggle={toggle} busy={busy} title={t.sync.externalTitle} hint={t.sync.externalHint} />
               <div className="share-foot">
                 <button className="btn primary sm" disabled={busy || over} onClick={share}>{busy ? t.sync.sharing : t.sync.share}</button>
               </div>
@@ -201,6 +229,18 @@ function SharePanel({ path, name, status, setStatus, onClose, onOpenFile }: {
                 ))}
               </div>
             </>
+          )}
+
+          {canEdit && preview && preview.external.length > 0 && (
+            <div className="share-knowledge">
+              <ShareItems preview={preview} picked={picked} toggle={toggle} busy={busy} title={t.sync.knowledgeTitle} hint={t.sync.knowledgeHint} />
+              {dirty && (
+                <div className="share-foot">
+                  <button className="btn ghost sm" disabled={busy} onClick={() => setPicked(new Set(initial))}>{t.common.cancel}</button>
+                  <button className="btn primary sm" disabled={busy || over} onClick={updateShared}>{busy ? t.sync.updating : t.sync.update}</button>
+                </div>
+              )}
+            </div>
           )}
 
           {owner && (

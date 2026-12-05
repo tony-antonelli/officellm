@@ -6,8 +6,8 @@ use crate::domain::account::{Account, Callback, Session};
 use crate::domain::agent::{Agent, AgentSession};
 use crate::domain::build::{BuildState, CompileOutput};
 use crate::domain::catalog::{
-    CodeMap, FileStat, FolderMap, IndexItem, LlmInfo, Recent, RuntimeChoices, SearchStats,
-    SeenTruth, SourceFile, Template, TextCopy, TurnOptions,
+    CodeMap, DocType, FileStat, FolderMap, IndexItem, LlmInfo, Recent, RemoteCatalog,
+    RuntimeChoices, SearchStats, SeenTruth, SourceFile, Template, TextCopy, TurnOptions,
 };
 use crate::domain::chat::{ChatEvent, FileRef, LogEntry, UsageRecord};
 use crate::domain::history::{FileMap, Version};
@@ -90,8 +90,14 @@ pub trait RecentStore: Send + Sync {
     fn remove(&self, path: &str);
 }
 
+pub trait CatalogSource: Send + Sync {
+    fn catalog(&self) -> AppResult<RemoteCatalog>;
+    fn template_archive(&self, id: &str) -> AppResult<SkillArchive>;
+}
+
 pub trait TemplateCatalog: Send + Sync {
     fn list(&self) -> Vec<Template>;
+    fn doc_types(&self) -> Vec<DocType>;
     fn instantiate(&self, id: &str, dest: &Path, project_name: &str) -> AppResult<Template>;
     fn install_skills(&self, dest: &Path) -> AppResult<()>;
 }
@@ -305,7 +311,7 @@ impl From<CloudFail> for crate::error::AppError {
     fn from(f: CloudFail) -> Self {
         crate::error::AppError::msg(match f {
             CloudFail::Offline(e) => tr!(
-                "Không kết nối được máy chủ OfficeLLM ({}).",
+                "Không kết nối được OfficeLLM. Hãy kiểm tra mạng rồi thử lại. ({})",
                 "Could not reach the OfficeLLM server ({}).",
                 e
             ),
@@ -314,7 +320,7 @@ impl From<CloudFail> for crate::error::AppError {
                 "Your session expired. Please sign in again."
             ),
             CloudFail::NotFound => tr!(
-                "Dự án không còn trên cloud hoặc bạn không còn quyền truy cập.",
+                "Dự án không còn trên đám mây, hoặc bạn không còn quyền mở dự án này.",
                 "The project is no longer in the cloud or you lost access."
             ),
             CloudFail::Forbidden => tr!(
@@ -322,7 +328,7 @@ impl From<CloudFail> for crate::error::AppError {
                 "You do not have permission to do this in the project."
             ),
             CloudFail::Conflict => tr!(
-                "Dự án trên cloud vừa thay đổi. Hãy thử lại.",
+                "Dự án vừa được người khác cập nhật. Hãy thử lại.",
                 "The cloud project just changed. Please try again."
             ),
             CloudFail::Other(e) => e,

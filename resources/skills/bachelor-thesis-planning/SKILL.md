@@ -1,6 +1,7 @@
 ---
 name: bachelor-thesis-planning
 description: Use when a student is looking for a bachelor or engineering thesis topic, has a rough idea to sharpen, needs a thesis proposal or plan, or wants to map existing code, data or other work onto a thesis, even when they only ask you to pick a topic or fill in a proposal. Triggers in Vietnamese include tìm đề tài, chọn đề tài, ý tưởng đồ án, đề cương đồ án, kế hoạch đồ án, lập kế hoạch viết đồ án.
+languages: [vi, en]
 license: CC-BY-4.0
 compatibility: Needs to read and write files in the student's project folder.
 metadata:

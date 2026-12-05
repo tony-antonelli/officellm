@@ -15,3 +15,5 @@ pub mod tools;
 mod flow_tests;
 #[cfg(test)]
 mod sync_tests;
+#[cfg(test)]
+mod tools_tests;

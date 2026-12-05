@@ -4,6 +4,7 @@ use tauri::{AppHandle, State};
 use super::AppState;
 use crate::application::setup::{prepare, SetupEnv, SetupItem, SetupPaths};
 use crate::domain::catalog::LlmInfo;
+use crate::domain::project::Manifest;
 use crate::infrastructure::system::{default_projects_dir, which};
 
 use crate::error::{AppError, AppResult};
@@ -38,11 +39,20 @@ impl SetupEnv for LocalEnv<'_> {
     }
 }
 
+#[derive(serde::Serialize)]
+pub struct Assistant {
+    path: String,
+    manifest: Manifest,
+}
+
 #[tauri::command]
-pub fn assistant_dir(s: State<'_, AppState>, llm: String) -> AppResult<String> {
+pub fn assistant_dir(s: State<'_, AppState>, llm: String) -> AppResult<Assistant> {
     let dir = s.data_dir.join("assistant");
-    s.projects.ensure_assistant(&dir, &llm)?;
-    Ok(dir.to_string_lossy().to_string())
+    let manifest = s.projects.ensure_assistant(&dir, &llm)?;
+    Ok(Assistant {
+        path: dir.to_string_lossy().to_string(),
+        manifest,
+    })
 }
 
 #[tauri::command]

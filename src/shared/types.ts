@@ -1,14 +1,14 @@
 export type EntryKind = 'file' | 'folder' | 'project';
 export type ResourceKind = 'image' | 'link' | 'file';
 
-export type Truth = { id: string; path: string; kind: EntryKind; description: string; added: number };
+export type Truth = { id: string; path: string; kind: EntryKind; description: string; added: number; inactive?: boolean; label?: string };
 export type Resource = { id: string; kind: ResourceKind; path: string; url: string; title: string; description: string; added: number };
 export type Conversation = {
   id: string; title: string; purpose: string; llm: string; sessionId: string;
   created: number; updated: number; pinned: boolean; archived: boolean; last: string;
 };
 export type Manifest = {
-  version: number; id: string; name: string; kind: string; llm: string; template: string; main: string; created: number;
+  version: number; id: string; name: string; kind: string; llm: string; template: string; docTypes?: string[]; main: string; created: number;
   truth: Truth[]; resources: Resource[]; conversations: Conversation[];
 };
 
@@ -18,7 +18,8 @@ export type ModelChoice = { id: string; name: string; efforts: string[] };
 export type RuntimeChoices = { models: ModelChoice[]; efforts: string[]; access: Access[]; defaultAccess: Access | null };
 export type SetupItem = { id: string; status: 'ok' | 'fixed' | 'missing'; detail: string };
 export type Recent = { path: string; name: string; kind: string; llm: string; opened: number; exists: boolean; hasPdf: boolean };
-export type Template = { id: string; name: string; description: string; kind: string; main: string };
+export type Template = { id: string; name: string; description: string; kind: string; main: string; docTypes: string[]; version: string; source: 'market' | 'bundled' | string };
+export type DocType = { id: string; kind: string; label: { vi: string; en: string }; hint: { vi: string; en: string } };
 export type Llm = { id: string; name: string; available: boolean; supported: boolean; path: string; version: string; hint: string };
 export type FileStat = { path: string; exists: boolean; isDir: boolean; size: number };
 export type SourceFile = { file: string; text: string };
@@ -37,6 +38,7 @@ export type ProjectCommand =
   | { op: 'addTruth'; paths: string[]; description: string }
   | { op: 'updateTruth'; id: string; description: string }
   | { op: 'removeTruth'; id: string }
+  | { op: 'attachTruth'; id: string; path: string }
   | { op: 'addResourceFiles'; paths: string[]; title: string; description: string }
   | { op: 'addResourceLink'; url: string; title: string; description: string }
   | { op: 'updateResource'; id: string; title: string; description: string }
@@ -78,7 +80,7 @@ export type Member = { id: string; name: string; email: string | null; avatarUrl
 export type Members = { role: SyncRole; members: Member[] };
 export type ExternalItem = {
   id: string; source: 'truth' | 'resource'; name: string; path: string;
-  kind: 'file' | 'folder' | 'project'; exists: boolean; files: number; bytes: number;
+  kind: 'file' | 'folder' | 'project'; exists: boolean; files: number; bytes: number; shared: boolean;
 };
 export type SharePreview = { files: number; bytes: number; limit: number; external: ExternalItem[] };
 export type Peer = { id: string; name: string; avatarUrl: string | null; device: string; file: string | null; since: number };
@@ -111,8 +113,13 @@ export type AgentSession = {
 
 export type SkillScope = 'global' | 'project';
 export type SkillSource = { id: string; version: string; installed: number };
-export type InstalledSkill = { name: string; description: string; scope: SkillScope; path: string; source: SkillSource | null };
+export type InstalledSkill = { name: string; description: string; scope: SkillScope; path: string; source: SkillSource | null; languages?: string[] };
 export type MarketSkill = {
-  id: string; title: string; summary: string; description: string; version: string; tags: string[];
+  id: string; title: string; summary: string; description: string; version: string; tags: string[]; docTypes?: string[]; languages?: string[];
   author: string; size: number; files: number; sha256: string; updatedAt: number;
 };
+
+export type UiBundle = { id: string; version: string };
+export type UiInfo = { enabled: boolean; channel: string; appVersion: string; bundle: UiBundle | null; staged: UiBundle | null; pending: boolean };
+export type UiOutcome = 'disabled' | 'upToDate' | 'skipped' | 'staged' | 'applied';
+export type UiNotice = { version: string | null; message: string; force: boolean };

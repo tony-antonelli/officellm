@@ -9,7 +9,7 @@ import { usePeople, useSync } from '../../shared/sync';
 import ShareMenu from '../sync/SyncButton';
 import type { Conversation, FileRef, Llm, Resource, TurnOptions } from '../../shared/types';
 import { AppFrame, type RailBadge } from '../../shared/ui/Frame';
-import { IChat, ICode, IHistory, IImage, ISidebar, ISkill, ITruth } from '../../shared/ui/Icons';
+import { IChat, IChevron, ICode, IExpand, IFloat, IHistory, IImage, IPlus, ISidebar, ISkill, ITruth } from '../../shared/ui/Icons';
 import { useOpenSettings } from '../../shared/ui/SettingsContext';
 import { useTabActive, useTabActiveRef } from '../../shared/ui/TabContext';
 import SkillsManager from '../skills/SkillsManager';
@@ -21,13 +21,18 @@ import { useChatSessions } from '../chat/useChatSessions';
 import type { Pending } from '../library/AddDialog';
 import ResourcesView from '../library/ResourcesView';
 import TruthView from '../library/TruthView';
+import UnsharedNotice from '../library/UnsharedNotice';
 import PdfPanel, { type PdfHandle } from '../pdf/PdfPanel';
 import SlidesPanel from '../slides/SlidesPanel';
 import ProjectPanel, { type ConvPatch, type Mode } from './ProjectPanel';
 import { useFileDrop, type DropTarget } from './useFileDrop';
 import { usePanel } from './usePanel';
+import { useChatFloat } from './useChatFloat';
+import { projectDocTypes, useDocTypes } from '../../shared/docTypes';
 import { useProject } from './useProject';
 import { takePrompt } from '../../shared/pendingPrompt';
+import { optionsFor } from '../../shared/turnOptions';
+import { onAppSignal } from '../../shared/appActions';
 import { useSplit } from './useSplit';
 import { activeConversation, type View } from './view';
 import WorkspaceRail from './WorkspaceRail';
@@ -58,6 +63,10 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore 
   const [pending, setPending] = useState<Pending | null>(null);
   const { split, startDrag } = useSplit();
   const panel = usePanel();
+  const float = useChatFloat();
+  const docTypes = useDocTypes();
+  const floatRef = useRef(float.state);
+  floatRef.current = float.state;
   const [searchToken, setSearchToken] = useState(0);
   const pdf = useRef<PdfHandle>(null);
   const viewRef = useRef(view);
@@ -107,7 +116,11 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore 
     if (conv !== activeConversation(viewRef.current)) setAttachments([]);
     setView({ kind: 'chat', conv });
   };
-  const backToChat = () => { if (viewRef.current.kind !== 'chat') setView({ kind: 'chat', conv: activeConv }); };
+  const backToChat = () => {
+    const toChat = () => { if (viewRef.current.kind !== 'chat') setView({ kind: 'chat', conv: activeConv }); };
+    if (floatRef.current === 'min') float.set('open', toChat);
+    else toChat();
+  };
 
   const onSend = async (prompt: string, display: Display, files: FileRef[], options?: TurnOptions) => {
     if (!m) return;
@@ -129,11 +142,22 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore 
 
   const sendRef = useRef(onSend);
   sendRef.current = onSend;
+  const kickoff = async (brief: string) => {
+    const llm = agents.list.find((a) => a.id === draftAgent)?.runtime || draftLlm || m?.llm || '';
+    await sendRef.current(brief, { text: brief, attachments: [], images: [] }, [], await optionsFor(llm));
+  };
   useEffect(() => {
     if (!m) return;
     const brief = takePrompt(path);
-    if (brief) void sendRef.current(brief, { text: brief, attachments: [], images: [] }, []);
+    if (brief) void kickoff(brief);
   }, [!!m]);
+  useEffect(() => onAppSignal((a) => {
+    if (a.type === 'refresh' && a.path === path) project.reload();
+    if (a.type === 'open' && a.path === path && a.prompt) {
+      const brief = takePrompt(path);
+      if (brief) void kickoff(brief);
+    }
+  }), [path]);
 
   const updateConversation = (c: Conversation, patch: ConvPatch) =>
     project.apply({ op: 'updateConversation', id: c.id, ...patch });
@@ -147,6 +171,10 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore 
   };
   const newConversation = () => { setAttachments([]); setView({ kind: 'chat', conv: null }); chat.resetDraft(); };
   const switchMode = (next: Mode) => {
+    if (next === 'chat' && floatRef.current !== 'off') {
+      float.set('open', () => setView({ kind: 'chat', conv: activeConv }));
+      return;
+    }
     if (next === mode) {
       const showing = next === 'chat' ? viewRef.current.kind === 'chat' : viewRef.current.kind === 'source';
       if (showing) panel.toggle();
@@ -200,7 +228,23 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore 
   const chatBadge: RailBadge | undefined = ownUnread
     ? { kind: 'count', value: ownUnread }
     : ownBusy ? { kind: 'dot', tone: ownBusy } : undefined;
-  const showPanel = panel.open && (view.kind === 'chat' || view.kind === 'source');
+  const floating = float.state !== 'off';
+  const chatDocked = view.kind === 'chat' && !floating;
+  const showCenter = view.kind !== 'chat' || !floating;
+  const showPanel = panel.open && (chatDocked || view.kind === 'source');
+  const chatTitle = conv ? conv.title : t.panel.newConversation;
+  const chatView = (
+    <ChatView
+      path={path} slides={m.kind === 'slides'} conv={conv} llms={llms} draftLlm={draftLlm || m.llm} setDraftLlm={setDraftLlm}
+      agentId={conv ? convAgents[conv.id] || WRITER : draftAgent} setDraftAgent={setDraftAgent}
+      mount={chat.mount}
+      running={!!activeConv && chat.running.has(activeConv)}
+      waiting={!!activeConv && chat.waiting.has(activeConv)}
+      attachments={attachments} setAttachments={setAttachments}
+      onSend={onSend} onStop={() => activeConv && chat.stop(activeConv)}
+    />
+  );
+  const dock = () => float.set('off', () => { setView({ kind: 'chat', conv: activeConv }); panel.show(); });
 
   return (
     <AppFrame
@@ -223,41 +267,55 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore 
         />
       )}
       <div className="work">
-        <section className="center" style={{ width: `${split}%` }}>
+        {showCenter && <>
+        <section className={`center ${chatDocked ? 'chat-vt' : ''}`} style={{ width: `${split}%` }}>
           <header className="center-bar">
             {!panel.open && (view.kind === 'chat' || view.kind === 'source') && <button className="icon-btn sm" title={t.panel.expand} onClick={panel.toggle}><ISidebar /></button>}
             {view.kind === 'chat'
-              ? <><IChat /> <span className="ellipsis">{conv ? conv.title : t.panel.newConversation}</span>{conv && <span className="llm-tag">{llmName(conv.llm, llms)}</span>}</>
+              ? <><IChat /> <span className="ellipsis">{chatTitle}</span>{conv && <span className="llm-tag">{llmName(conv.llm, llms)}</span>}<button className="icon-btn sm bar-end" title={t.chat.floatOn} onClick={() => float.set('open')}><IFloat /></button></>
               : view.kind === 'truth' ? <><ITruth /> {t.library.truth}</>
               : view.kind === 'history' ? <><IHistory /> {t.history.title}</>
               : view.kind === 'skills' ? <><ISkill /> {t.skills.title}</>
               : view.kind === 'source' ? <><ICode /> {t.editor.title}</> : <><IImage /> {t.library.resources}</>}
           </header>
           {error && <div className="banner err" onClick={() => setError('')}>{error}</div>}
-          {view.kind === 'chat' && (
-            <ChatView
-              path={path} slides={m.kind === 'slides'} conv={conv} llms={llms} draftLlm={draftLlm || m.llm} setDraftLlm={setDraftLlm}
-              agentId={conv ? convAgents[conv.id] || WRITER : draftAgent} setDraftAgent={setDraftAgent}
-              mount={chat.mount}
-              running={!!activeConv && chat.running.has(activeConv)}
-              waiting={!!activeConv && chat.waiting.has(activeConv)}
-              attachments={attachments} setAttachments={setAttachments}
-              onSend={onSend} onStop={() => activeConv && chat.stop(activeConv)}
-            />
-          )}
+          {chatDocked && chatView}
           {view.kind === 'truth' && <TruthView path={path} m={m} setM={setManifest} pending={pending} setPending={setPending} />}
           {view.kind === 'history' && <HistoryView path={path} m={m} build={build} busy={ownBusy !== ''} onError={setError} />}
-          {view.kind === 'skills' && <div className="skills-view"><SkillsManager project={path} onOpenGlobal={() => openSettings('skills')} /></div>}
+          {view.kind === 'skills' && <div className="skills-view"><SkillsManager project={path} docTypes={projectDocTypes(m, docTypes)} onOpenGlobal={() => openSettings('skills')} /></div>}
           {view.kind === 'source' && <SourceView path={path} m={m} build={build} target={view} showSwitcher={!panel.open} onState={setSource} />}
           {view.kind === 'resources' && <ResourcesView path={path} m={m} setM={setManifest} pending={pending} setPending={setPending} onUse={attachResource} />}
         </section>
         <div className="splitter" onMouseDown={startDrag} />
+        </>}
         {m.kind === 'slides'
           ? <SlidesPanel path={path} m={m} build={build} onAttach={attachFromPdf} onSource={openSource} />
           : <PdfPanel ref={pdf} path={path} name={m.name} build={build} onAttach={attachFromPdf}
             onSource={(s) => openSource(s.file, s.line)} />}
+        {float.state === 'open' && (
+          <div className="chat-float chat-vt" role="dialog" aria-label={chatTitle}>
+            <header className="chat-float-bar">
+              <IChat /><span className="ellipsis">{chatTitle}</span>
+              {conv && <span className="llm-tag">{llmName(conv.llm, llms)}</span>}
+              <span className="bar-end">
+                <button className="icon-btn sm" title={t.panel.newConversation} onClick={newConversation}><IPlus /></button>
+                <button className="icon-btn sm" title={t.chat.floatDock} onClick={dock}><IExpand /></button>
+                <button className="icon-btn sm" title={t.chat.floatHide} onClick={() => float.set('min')}><IChevron /></button>
+              </span>
+            </header>
+            {chatView}
+          </div>
+        )}
+        {float.state === 'min' && (
+          <button className="chat-pill chat-vt" onClick={() => float.set('open')} title={t.chat.floatShow}>
+            <IChat /><span className="ellipsis">{chatTitle}</span>
+            {chatBadge?.kind === 'count' && <span className="chat-pill-badge">{chatBadge.value}</span>}
+            {chatBadge?.kind === 'dot' && <span className={`chat-pill-dot ${chatBadge.tone}`} />}
+          </button>
+        )}
       </div>
       {dropHint && <div className="drop-hint">{dropHint}</div>}
+      <UnsharedNotice m={m} onOpen={() => setView({ kind: 'truth' })} />
       {tabOn && slot && createPortal(<ShareMenu path={path} name={m.name} status={sync} setStatus={setSync} people={people} onOpenFile={(f) => openSource(f)} />, slot)}
     </AppFrame>
   );

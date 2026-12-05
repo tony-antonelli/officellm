@@ -11,6 +11,14 @@ pub fn english() -> bool {
     ENGLISH.load(Ordering::Relaxed)
 }
 
+pub fn language() -> &'static str {
+    if english() {
+        "en"
+    } else {
+        "vi"
+    }
+}
+
 pub fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)

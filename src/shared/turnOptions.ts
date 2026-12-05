@@ -21,6 +21,21 @@ export function effortsFor(c: RuntimeChoices | null, model: string | null) {
   return m && m.efforts.length ? m.efforts : c.efforts;
 }
 
+function validate(opts: TurnOptions, choices: RuntimeChoices | null): TurnOptions {
+  if (!choices) return opts;
+  const efforts = effortsFor(choices, opts.model);
+  return {
+    model: opts.model && choices.models.some((m) => m.id === opts.model) ? opts.model : null,
+    effort: opts.effort && efforts.includes(opts.effort) ? opts.effort : null,
+    access: opts.access && choices.access.includes(opts.access) ? opts.access : null,
+  };
+}
+
+export async function optionsFor(llm: string): Promise<TurnOptions> {
+  if (!llm) return EMPTY;
+  return validate(savedOptions(llm), await choicesFor(llm));
+}
+
 export function useTurnOptions(llm: string) {
   const [choices, setChoices] = useState<RuntimeChoices | null>(null);
   const [opts, setOpts] = useState<TurnOptions>(() => savedOptions(llm));
@@ -37,10 +52,5 @@ export function useTurnOptions(llm: string) {
     return next;
   });
   const efforts = effortsFor(choices, opts.model);
-  const effective: TurnOptions = {
-    model: opts.model && choices?.models.some((m) => m.id === opts.model) ? opts.model : null,
-    effort: opts.effort && efforts.includes(opts.effort) ? opts.effort : null,
-    access: opts.access && choices?.access.includes(opts.access) ? opts.access : null,
-  };
-  return { choices, opts: effective, efforts, set };
+  return { choices, opts: validate(opts, choices), efforts, set };
 }

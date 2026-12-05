@@ -55,7 +55,7 @@ impl AgentService {
     pub fn reset(&self, id: &str) -> AppResult<Agent> {
         if id != WRITER {
             return Err(tr!(
-                "Chỉ agent có sẵn mới khôi phục được.",
+                "Chỉ trợ lý có sẵn mới khôi phục được.",
                 "Only built-in agents can be reset."
             )
             .into());
@@ -67,7 +67,7 @@ impl AgentService {
     pub fn save(&self, d: AgentDraft) -> AppResult<Agent> {
         let name = d.name.trim();
         if name.is_empty() {
-            return Err(tr!("Agent cần có tên.", "An agent needs a name.").into());
+            return Err(tr!("Hãy đặt tên cho trợ lý.", "An agent needs a name.").into());
         }
         let id = d.id.filter(|i| !i.trim().is_empty());
         let now = now_ms();
@@ -102,7 +102,7 @@ impl AgentService {
     pub fn delete(&self, id: &str) -> AppResult<()> {
         if id == WRITER {
             return Err(tr!(
-                "Không xoá được agent có sẵn.",
+                "Không xoá được trợ lý có sẵn.",
                 "Built-in agents cannot be deleted."
             )
             .into());

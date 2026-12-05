@@ -1,0 +1,8 @@
+[
+  { "id": "thesis", "kind": "docs", "label": { "vi": "Đồ án, khoá luận", "en": "Thesis" }, "hint": { "vi": "Quyển đồ án, khoá luận tốt nghiệp", "en": "Graduation thesis or capstone" } },
+  { "id": "report", "kind": "docs", "label": { "vi": "Báo cáo", "en": "Report" }, "hint": { "vi": "Báo cáo công việc, thực tập, dự án", "en": "Work, internship or project report" } },
+  { "id": "paper", "kind": "docs", "label": { "vi": "Bài báo khoa học", "en": "Research paper" }, "hint": { "vi": "Bài báo hội nghị, tạp chí", "en": "Conference or journal paper" } },
+  { "id": "essay", "kind": "docs", "label": { "vi": "Tiểu luận, bài tập", "en": "Essay, coursework" }, "hint": { "vi": "Tiểu luận, bài tập lớn môn học", "en": "Essays and course assignments" } },
+  { "id": "defense", "kind": "slides", "label": { "vi": "Slide bảo vệ", "en": "Defense deck" }, "hint": { "vi": "Slide bảo vệ đồ án trước hội đồng", "en": "Slides for a thesis defense" } },
+  { "id": "talk", "kind": "slides", "label": { "vi": "Thuyết trình", "en": "Presentation" }, "hint": { "vi": "Thuyết trình, seminar, báo cáo nhóm", "en": "Talks, seminars, team updates" } }
+]

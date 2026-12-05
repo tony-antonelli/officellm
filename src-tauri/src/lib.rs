@@ -32,8 +32,8 @@ use application::projects::ProjectService;
 use application::registry::{Compilers, Hosts};
 use application::skills::SkillService;
 use application::tools::AppTools;
-use infrastructure::app_ui::TauriUi;
 use commands::AppState;
+use infrastructure::app_ui::TauriUi;
 use infrastructure::catalog::{BundledCatalog, JsonRecentStore};
 use infrastructure::cloud_api::HttpCloud;
 use infrastructure::db::Database;
@@ -41,6 +41,7 @@ use infrastructure::fs_skills::FsSkillStore;
 use infrastructure::fs_store::FsProjectStore;
 use infrastructure::history_store::FsHistoryStore;
 use infrastructure::loopback::LoopbackListener;
+use infrastructure::market_catalog::MarketCatalog;
 use infrastructure::opener::BrowserOpener;
 use infrastructure::run_host::LocalRunHost;
 use infrastructure::slides::SlidesCompiler;
@@ -93,7 +94,11 @@ fn compose(app: &tauri::AppHandle) -> AppState {
     let projects = Arc::new(ProjectService::new(
         store.clone(),
         Arc::new(JsonRecentStore::new(data_dir.join("recent.json"))),
-        Arc::new(BundledCatalog::new(bundled_root(app))),
+        Arc::new(MarketCatalog::new(
+            BundledCatalog::new(bundled_root(app)),
+            cloud.clone(),
+            data_dir.join("catalog"),
+        )),
         compilers.clone(),
     ));
     let history = Arc::new(HistoryService::new(
@@ -166,12 +171,42 @@ pub(crate) fn focus_main(app: &tauri::AppHandle) {
     }
 }
 
+pub(crate) fn open_packages(app: &tauri::AppHandle, paths: Vec<PathBuf>) {
+    let files: Vec<PathBuf> = paths
+        .into_iter()
+        .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("oflm")) && p.is_file())
+        .collect();
+    if files.is_empty() {
+        return;
+    }
+    if let Some(hub) = app.try_state::<Arc<infrastructure::packages::PackageHub>>() {
+        for f in files {
+            hub.queue(f);
+        }
+        let _ = tauri::Emitter::emit(app, "package-open", ());
+    }
+    focus_main(app);
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     fix_path_env();
+    let mut context = tauri::generate_context!();
+    let hot_enabled = infrastructure::ui_updater::enabled();
+    let bundles = Arc::new(infrastructure::hot_ui::BundleStore::boot(
+        dirs::data_dir()
+            .unwrap_or_else(std::env::temp_dir)
+            .join(&context.config().identifier)
+            .join("ui-bundles"),
+    ));
+    if hot_enabled {
+        infrastructure::hot_ui::install(&mut context, bundles.root());
+    }
+    let updates = Arc::new(infrastructure::ui_updater::UiUpdater::new(bundles, hot_enabled));
     let builder = tauri::Builder::default();
     #[cfg(desktop)]
-    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _| {
+        open_packages(app, args.iter().map(PathBuf::from).collect());
         focus_main(app);
     }));
     builder
@@ -180,12 +215,26 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .menu(infrastructure::menu::build)
         .on_menu_event(infrastructure::menu::forward)
-        .setup(|app| {
+        .setup(move |app| {
             let state = compose(app.handle());
             if let Err(e) = state.ensure_tools() {
                 eprintln!("officellm mcp: {e}");
             }
             app.manage(state);
+            let emitter = app.handle().clone();
+            let hub = infrastructure::packages::PackageHub::new(
+                app.path()
+                    .app_data_dir()
+                    .unwrap_or_else(|_| std::env::temp_dir())
+                    .join("packages"),
+                Arc::new(move |e| {
+                    let _ = tauri::Emitter::emit(&emitter, "package", e);
+                }),
+            );
+            app.manage(hub);
+            open_packages(app.handle(), std::env::args_os().skip(1).map(PathBuf::from).collect());
+            updates.start(app.handle());
+            app.manage(updates.clone());
             let handle = app.handle().clone();
             app.deep_link().on_open_url(move |_| focus_main(&handle));
             Ok(())
@@ -194,6 +243,7 @@ pub fn run() {
             commands::projects::list_recent,
             commands::projects::remove_recent,
             commands::projects::list_templates,
+            commands::projects::list_doc_types,
             commands::projects::default_parent_dir,
             commands::projects::create_project,
             commands::projects::open_project,
@@ -247,6 +297,7 @@ pub fn run() {
             commands::sync::sync_link,
             commands::sync::sync_preview,
             commands::sync::sync_share,
+            commands::sync::sync_update_shared,
             commands::sync::sync_unlink,
             commands::sync::sync_now,
             commands::sync::sync_watch,
@@ -260,7 +311,28 @@ pub fn run() {
             commands::sync::sync_invite,
             commands::sync::sync_set_role,
             commands::sync::sync_remove_member,
+            commands::updates::ui_ready,
+            commands::updates::ui_info,
+            commands::updates::ui_check,
+            commands::updates::ui_apply,
+            commands::packages::package_open,
+            commands::packages::package_export,
+            commands::packages::package_preview,
+            commands::packages::package_source,
+            commands::packages::package_pending,
         ])
-        .run(tauri::generate_context!())
-        .expect("không khởi động được OfficeLLM");
+        .build(context)
+        .expect("không khởi động được OfficeLLM")
+        .run(|app, event| match event {
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            tauri::RunEvent::Opened { urls } => {
+                open_packages(app, urls.iter().filter_map(|u| u.to_file_path().ok()).collect());
+            }
+            tauri::RunEvent::Exit => {
+                if let Some(hub) = app.try_state::<Arc<infrastructure::packages::PackageHub>>() {
+                    hub.close_all();
+                }
+            }
+            _ => {}
+        });
 }

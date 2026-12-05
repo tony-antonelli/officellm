@@ -1,1 +1,1 @@
-{ "name": "Trình chiếu", "description": "Bộ slide HTML 16:9 có sẵn theme, hiệu ứng xuất hiện và các bố cục bìa, nội dung, hai cột, kết luận.", "kind": "slides", "main": "deck.json" }
+{"name": "Trình chiếu", "description": "Bộ slide HTML 16:9 có sẵn theme, hiệu ứng xuất hiện và các bố cục bìa, nội dung, hai cột, kết luận.", "kind": "slides", "main": "deck.json", "docTypes": ["defense", "talk"]}

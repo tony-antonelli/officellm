@@ -16,8 +16,7 @@ use crate::domain::history::Origin;
 use crate::domain::project::{Change, EntryKind, ASSISTANT_KIND};
 use crate::error::AppResult;
 use crate::ports::{
-    ToolServer,
-    EventSink, ProjectStore, RunSpec, RunWorkspace, TurnHandle, TurnRequest, TurnSink,
+    EventSink, ProjectStore, RunSpec, RunWorkspace, ToolServer, TurnHandle, TurnRequest, TurnSink,
 };
 use crate::shared::{head, now_ms};
 
@@ -127,16 +126,16 @@ impl ChatService {
         } = req;
         if self.shared.turns.lock().unwrap().contains_key(&conv) {
             return Err(tr!(
-                "Hội thoại này đang chạy, chờ xong hoặc bấm Dừng.",
+                "AI đang trả lời trong hội thoại này. Hãy chờ xong hoặc bấm Dừng.",
                 "This conversation is running. Wait for it to finish or press Stop."
             )
             .into());
         }
         let m = self.store.load(&dir)?;
-        let c = m
-            .conversation(&conv)
-            .cloned()
-            .ok_or(tr!("Không thấy hội thoại.", "Conversation not found."))?;
+        let c = m.conversation(&conv).cloned().ok_or(tr!(
+            "Không tìm thấy hội thoại này.",
+            "Conversation not found."
+        ))?;
         let mut session = self.agents.sessions.ensure(
             &dir,
             &conv,
@@ -327,7 +326,7 @@ impl ChatService {
             ))?;
             (
                 t.handle.clone().ok_or(tr!(
-                    "Hội thoại đang khởi động.",
+                    "AI đang khởi động, chờ một chút.",
                     "The conversation is still starting."
                 ))?,
                 tool,

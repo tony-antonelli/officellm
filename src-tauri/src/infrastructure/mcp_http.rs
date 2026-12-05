@@ -68,7 +68,9 @@ impl Request {
 }
 
 fn read_request(stream: &mut TcpStream) -> Option<Request> {
-    stream.set_read_timeout(Some(Duration::from_secs(30))).ok()?;
+    stream
+        .set_read_timeout(Some(Duration::from_secs(30)))
+        .ok()?;
     let mut buf = Vec::new();
     let mut chunk = [0u8; 4096];
     let end = loop {
@@ -179,7 +181,10 @@ fn ok(id: Value, result: Value) -> Value {
 
 pub fn dispatch(host: &dyn ToolHost, msg: Value) -> Option<Value> {
     if let Value::Array(items) = msg {
-        let replies: Vec<Value> = items.into_iter().filter_map(|m| dispatch(host, m)).collect();
+        let replies: Vec<Value> = items
+            .into_iter()
+            .filter_map(|m| dispatch(host, m))
+            .collect();
         return (!replies.is_empty()).then_some(Value::Array(replies));
     }
     let id = msg.get("id").cloned()?;
@@ -270,12 +275,16 @@ mod tests {
         assert_eq!(list["result"]["tools"][0]["name"], "echo");
         let res = call(json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": { "name": "echo", "arguments": { "a": 1 } } })).unwrap();
         assert_eq!(res["result"]["isError"], false);
-        assert!(res["result"]["content"][0]["text"].as_str().unwrap().contains("\"a\": 1"));
+        assert!(res["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("\"a\": 1"));
         let bad = call(json!({ "jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": { "name": "echo", "arguments": { "fail": true } } })).unwrap();
         assert_eq!(bad["result"]["isError"], true);
         let unknown = call(json!({ "jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": { "name": "rm" } })).unwrap();
         assert_eq!(unknown["error"]["code"], -32602);
-        let missing = call(json!({ "jsonrpc": "2.0", "id": 6, "method": "resources/list" })).unwrap();
+        let missing =
+            call(json!({ "jsonrpc": "2.0", "id": 6, "method": "resources/list" })).unwrap();
         assert_eq!(missing["error"]["code"], -32601);
     }
 
@@ -299,14 +308,22 @@ mod tests {
     fn requires_the_token_over_http() {
         let dir = std::env::temp_dir().join(format!("officellm-mcp-{}", new_id()));
         let server = start(Arc::new(Echo), &dir).unwrap();
-        let port: u16 = server.url.rsplit(':').next().unwrap().trim_end_matches(ENDPOINT).parse().unwrap();
+        let port: u16 = server
+            .url
+            .rsplit(':')
+            .next()
+            .unwrap()
+            .trim_end_matches(ENDPOINT)
+            .parse()
+            .unwrap();
         let ping = r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#;
         assert!(post(port, None, ping).starts_with("HTTP/1.1 401"));
         assert!(post(port, Some("wrong"), ping).starts_with("HTTP/1.1 401"));
         let good = post(port, Some(&server.token), ping);
         assert!(good.starts_with("HTTP/1.1 200"), "{good}");
         assert!(good.contains("\"result\":{}"));
-        let config: Value = serde_json::from_str(&std::fs::read_to_string(&server.config).unwrap()).unwrap();
+        let config: Value =
+            serde_json::from_str(&std::fs::read_to_string(&server.config).unwrap()).unwrap();
         assert_eq!(config["mcpServers"][TOOL_SERVER_NAME]["url"], server.url);
         let _ = std::fs::remove_file(&server.config);
         let _ = std::fs::remove_dir(&dir);
@@ -316,7 +333,9 @@ mod tests {
 
     impl ToolHost for Spy {
         fn tools(&self) -> Vec<Value> {
-            vec![json!({ "name": "remember", "description": "Store a word in OfficeLLM.", "inputSchema": { "type": "object", "properties": { "word": { "type": "string" } }, "required": ["word"] } })]
+            vec![
+                json!({ "name": "remember", "description": "Store a word in OfficeLLM.", "inputSchema": { "type": "object", "properties": { "word": { "type": "string" } }, "required": ["word"] } }),
+            ]
         }
         fn call(&self, _name: &str, args: Value) -> AppResult<Value> {
             self.0.lock().unwrap().push(args);
@@ -331,7 +350,11 @@ mod tests {
             .stdin(std::process::Stdio::null())
             .output()
             .unwrap();
-        format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr))
+        format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        )
     }
 
     #[test]
@@ -342,17 +365,48 @@ mod tests {
         let server = start(spy.clone(), &dir).unwrap();
         let ask = "Use the remember tool with word \"mango\", then reply done.";
         if let Ok(claude) = std::env::var("CLAUDE_BIN") {
-            let args: Vec<String> = ["-p", ask, "--model", "haiku", "--mcp-config", &server.config.to_string_lossy(), "--allowedTools", "mcp__officellm"]
-                .iter().map(|s| s.to_string()).collect();
+            let args: Vec<String> = [
+                "-p",
+                ask,
+                "--model",
+                "haiku",
+                "--mcp-config",
+                &server.config.to_string_lossy(),
+                "--allowedTools",
+                "mcp__officellm",
+            ]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
             let log = real_cli(&claude, &args, &[]);
-            assert_eq!(spy.0.lock().unwrap().pop(), Some(json!({ "word": "mango" })), "{log}");
+            assert_eq!(
+                spy.0.lock().unwrap().pop(),
+                Some(json!({ "word": "mango" })),
+                "{log}"
+            );
         }
         if let Ok(codex) = std::env::var("CODEX_BIN") {
-            let mut args: Vec<String> = ["exec", "--skip-git-repo-check", "-c", "sandbox_mode=\"read-only\""].iter().map(|s| s.to_string()).collect();
+            let mut args: Vec<String> = [
+                "exec",
+                "--skip-git-repo-check",
+                "-c",
+                "sandbox_mode=\"read-only\"",
+            ]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
             args.extend(crate::infrastructure::llm::codex_tool_args(&server));
             args.push(ask.into());
-            let log = real_cli(&codex, &args, &[(crate::ports::TOOL_TOKEN_ENV, &server.token)]);
-            assert_eq!(spy.0.lock().unwrap().pop(), Some(json!({ "word": "mango" })), "{log}");
+            let log = real_cli(
+                &codex,
+                &args,
+                &[(crate::ports::TOOL_TOKEN_ENV, &server.token)],
+            );
+            assert_eq!(
+                spy.0.lock().unwrap().pop(),
+                Some(json!({ "word": "mango" })),
+                "{log}"
+            );
         }
     }
 }

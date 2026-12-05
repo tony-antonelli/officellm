@@ -1,5 +1,5 @@
 import { listen } from '@tauri-apps/api/event';
-import type { BuildState, ChatEvent, Presence, SyncStatus } from '../types';
+import type { BuildState, ChatEvent, Presence, SyncStatus, UiNotice } from '../types';
 
 type Unsubscribe = () => void;
 
@@ -17,5 +17,11 @@ export const onPresence = (cb: (p: Presence) => void) => subscribe<Presence>('pr
 
 export const onSync = (cb: (status: SyncStatus) => void) => subscribe<SyncStatus>('sync', cb);
 
+import type { AppAction } from '../appActions';
+
+export const onAppAction = (cb: (a: AppAction) => void) => subscribe<AppAction>('app-action', cb);
+
 export type MenuAction = 'new_tab' | 'close_tab' | 'settings';
 export const onMenu = (cb: (action: MenuAction) => void) => subscribe<MenuAction>('menu', cb);
+
+export const onUiUpdate = (cb: (n: UiNotice) => void) => subscribe<UiNotice>('ui-update', cb);

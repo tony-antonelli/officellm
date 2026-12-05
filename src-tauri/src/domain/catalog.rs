@@ -9,6 +9,45 @@ pub struct Template {
     pub description: String,
     pub kind: String,
     pub main: String,
+    pub doc_types: Vec<String>,
+    pub version: String,
+    pub source: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Default, Debug, PartialEq)]
+#[serde(default)]
+pub struct Localized {
+    pub vi: String,
+    pub en: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Default, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DocType {
+    pub id: String,
+    pub kind: String,
+    pub label: Localized,
+    pub hint: Localized,
+}
+
+#[derive(Serialize, Deserialize, Clone, Default, Debug)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RemoteTemplate {
+    pub id: String,
+    pub title: String,
+    pub summary: String,
+    pub kind: String,
+    pub doc_types: Vec<String>,
+    pub main: String,
+    pub version: String,
+    pub sha256: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Default, Debug)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RemoteCatalog {
+    pub doc_types: Vec<DocType>,
+    pub templates: Vec<RemoteTemplate>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Default, Debug)]
@@ -21,6 +60,8 @@ pub struct Recent {
     pub opened: u64,
     pub exists: bool,
     pub has_pdf: bool,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub package: String,
 }
 
 #[derive(Serialize, Clone, Default, Debug)]

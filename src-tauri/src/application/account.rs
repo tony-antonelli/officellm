@@ -76,7 +76,7 @@ impl AccountService {
             .any(|p| p == provider.as_str())
         {
             return Err(tr!(
-                "Máy chủ OfficeLLM chưa bật đăng nhập bằng {}.",
+                "Hiện chưa đăng nhập được bằng {}. Hãy chọn cách khác.",
                 "The OfficeLLM server has not enabled signing in with {}.",
                 provider_name(provider)
             )
@@ -98,7 +98,7 @@ impl AccountService {
         let cb = pending.wait(&|| self.attempt.load(Ordering::SeqCst) != mine)?;
         if cb.state != state {
             return Err(tr!(
-                "Phiên đăng nhập không khớp. Hãy thử lại.",
+                "Đăng nhập chưa thành công. Hãy thử lại.",
                 "The sign-in response did not match. Please try again."
             )
             .into());
@@ -116,7 +116,7 @@ impl AccountService {
         }
         let code = cb.code.ok_or_else(|| {
             AppError::msg(tr!(
-                "Máy chủ không trả mã đăng nhập.",
+                "Đăng nhập chưa thành công. Hãy thử lại.",
                 "The server returned no sign-in code."
             ))
         })?;

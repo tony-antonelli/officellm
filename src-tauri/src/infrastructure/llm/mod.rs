@@ -109,6 +109,11 @@ pub fn registry() -> Llms {
 }
 
 #[cfg(test)]
+pub fn codex_tool_args(t: &crate::ports::ToolServer) -> Vec<String> {
+    codex::tool_args(Some(t))
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -131,9 +136,4 @@ mod tests {
         );
         assert!(newest(vec![]).is_none());
     }
-}
-
-#[cfg(test)]
-pub fn codex_tool_args(t: &crate::ports::ToolServer) -> Vec<String> {
-    codex::tool_args(Some(t))
 }

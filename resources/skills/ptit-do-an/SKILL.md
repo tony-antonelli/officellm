@@ -1,6 +1,7 @@
 ---
 name: ptit-do-an
 description: Quy cách, khung và tài nguyên để làm quyển đồ án tốt nghiệp PTIT (theo Phụ lục 1 Quyết định 4228/QĐ-HV ngày 30/11/2026). Dùng khi viết, dàn khung, dàn trang, làm bìa, mục lục, danh mục, tài liệu tham khảo, slide tóm tắt bảo vệ, hoặc rà quyển đồ án trước khi nộp. Triggers - đồ án, báo cáo tốt nghiệp, quyển đồ án, bìa đồ án, khung đồ án, mẫu PTIT, QĐ 4228, slide bảo vệ.
+languages: [vi, en]
 ---
 
 # Đồ án tốt nghiệp PTIT (QĐ 4228/QĐ-HV)

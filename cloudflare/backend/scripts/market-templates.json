@@ -1,0 +1,15 @@
+{
+  "source": "../../../resources/templates",
+  "author": "OfficeLLM",
+  "templates": {
+    "do-an-ptit": {
+      "position": 10
+    },
+    "bao-cao-chung": {
+      "position": 20
+    },
+    "trinh-chieu": {
+      "position": 30
+    }
+  }
+}

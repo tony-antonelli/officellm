@@ -68,3 +68,7 @@ export const IPointer = (p: P) => <svg {...base(p)}><path d="M3.5 2.5 12.5 7l-3.
 export const IBolt = (p: P) => <svg {...base(p)}><path d="M8.8 1.8 3.5 9h4l-.8 5.2L12.5 7h-4Z" /></svg>;
 export const IShield = (p: P) => <svg {...base(p)}><path d="M8 1.8 13 4v4c0 3-2.2 5.2-5 6.2C5.2 13.2 3 11 3 8V4Z" /></svg>;
 export const IBrain = (p: P) => <svg {...base(p)}><path d="M6 2.5a2 2 0 0 0-2 2 2 2 0 0 0-1.5 3.3A2.2 2.2 0 0 0 4 11.5a2 2 0 0 0 2 2h.5a1.5 1.5 0 0 0 1.5-1.5V4A1.5 1.5 0 0 0 6.5 2.5ZM10 2.5a2 2 0 0 1 2 2 2 2 0 0 1 1.5 3.3 2.2 2.2 0 0 1-1.5 3.7 2 2 0 0 1-2 2h-.5A1.5 1.5 0 0 1 8 12V4a1.5 1.5 0 0 1 1.5-1.5Z" /></svg>;
+export const ISun = (p: P) => <svg {...base(p)}><circle cx="8" cy="8" r="2.8" /><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1" /></svg>;
+export const IMoon = (p: P) => <svg {...base(p)}><path d="M13.2 9.6A5.5 5.5 0 0 1 6.4 2.8a5.5 5.5 0 1 0 6.8 6.8Z" /></svg>;
+export const IFloat = (p: P) => <svg {...base(p)}><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="1.6" /><rect x="8.2" y="8" width="4" height="3.2" rx=".6" fill="currentColor" stroke="none" /></svg>;
+export const IExpand = (p: P) => <svg {...base(p)}><path d="M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9" /></svg>;

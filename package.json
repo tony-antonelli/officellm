@@ -11,7 +11,13 @@
     "app:build": "tauri build",
     "app:dev:stg": "OFFICELLM_API=${OFFICELLM_API_STAGING:?set OFFICELLM_API_STAGING} tauri dev",
     "app:build:stg": "OFFICELLM_API=${OFFICELLM_API_STAGING:?set OFFICELLM_API_STAGING} tauri build",
-    "app:build:prod": "OFFICELLM_API=${OFFICELLM_API_PRODUCTION:?set OFFICELLM_API_PRODUCTION} tauri build"
+    "app:build:prod": "OFFICELLM_API=${OFFICELLM_API_PRODUCTION:?set OFFICELLM_API_PRODUCTION} tauri build",
+    "ui:publish": "node scripts/ui-bundle.mjs publish",
+    "ui:publish:stg": "OFFICELLM_API=${OFFICELLM_API_STAGING:?set OFFICELLM_API_STAGING} node scripts/ui-bundle.mjs publish",
+    "ui:publish:prod": "OFFICELLM_API=${OFFICELLM_API_PRODUCTION:?set OFFICELLM_API_PRODUCTION} node scripts/ui-bundle.mjs publish",
+    "ui:bundles": "node scripts/ui-bundle.mjs",
+    "ui:bundles:stg": "OFFICELLM_API=${OFFICELLM_API_STAGING:?set OFFICELLM_API_STAGING} node scripts/ui-bundle.mjs",
+    "ui:bundles:prod": "OFFICELLM_API=${OFFICELLM_API_PRODUCTION:?set OFFICELLM_API_PRODUCTION} node scripts/ui-bundle.mjs"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",

@@ -33,6 +33,15 @@ pub async fn sync_preview(s: State<'_, AppState>, path: String) -> AppResult<Sha
 }
 
 #[tauri::command]
+pub async fn sync_update_shared(
+    s: State<'_, AppState>,
+    path: String,
+    include: Vec<String>,
+) -> AppResult<SyncStatus> {
+    blocking(&s, move |svc| svc.update_shared(Path::new(&path), &include)).await
+}
+
+#[tauri::command]
 pub async fn sync_share(
     s: State<'_, AppState>,
     path: String,

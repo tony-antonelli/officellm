@@ -14,6 +14,8 @@ import LlmStatus from '../../shared/ui/LlmStatus';
 import { useTabActive } from '../../shared/ui/TabContext';
 import { DOC_KINDS } from './docKinds';
 import NewProjectDialog from './NewProjectDialog';
+import AssistantBox, { AssistantPage, type AssistantChat } from './AssistantBox';
+import { onAppSignal } from '../../shared/appActions';
 import appMark from '../../assets/app-mark.svg';
 
 function greeting(t: Dict) {
@@ -56,8 +58,10 @@ export default function Home({ llms, onOpen, intent, onIntentDone }: {
   const [cloud, setCloud] = useState<CloudProject[] | null>(null);
   const [fetching, setFetching] = useState('');
   const [code, setCode] = useState('');
+  const [assist, setAssist] = useState<AssistantChat | null>(null);
   const reload = () => projectsApi.listRecent().then(setRecent);
   useEffect(() => { if (visible) reload(); }, [visible]);
+  useEffect(() => onAppSignal((a) => { if (a.type === 'refresh' || a.type === 'closed') reload(); }), []);
   useEffect(() => {
     if (!visible || !account) { setCloud(null); return; }
     syncApi.cloud().then((all) => setCloud(all.filter((p) => p.role !== 'owner'))).catch(() => setCloud(null));
@@ -90,31 +94,33 @@ export default function Home({ llms, onOpen, intent, onIntentDone }: {
 
   return (
     <AppFrame
+      wide
       rail={(
         <>
           <RailGroup kind="top">
-            <span className="rail-tile brand" data-tip="OfficeLLM"><img src={appMark} alt="OfficeLLM" /></span>
+            <span className="rail-brand"><span className="rail-tile brand"><img src={appMark} alt="" /></span><span className="rail-brand-name">OfficeLLM</span></span>
           </RailGroup>
           <RailGroup kind="actions">
-            <RailButton tip={t.rail.newDocs} onClick={() => setCreating(DOC_KINDS.find((k) => k.ready)?.id || 'docs')}><IPlus /></RailButton>
-            <RailButton tip={t.rail.openFolder} onClick={openFolder}><IFolder /></RailButton>
+            <RailButton tip={t.rail.newDocs} label={t.rail.newDocs} onClick={() => setCreating(DOC_KINDS.find((k) => k.ready)?.id || 'docs')}><IPlus /></RailButton>
+            <RailButton tip={t.rail.openFolder} label={t.rail.openFolder} onClick={openFolder}><IFolder /></RailButton>
           </RailGroup>
           <RailGroup kind="spaces">
             <RailSpace label={t.rail.home} icon={<IHome />} active onClick={() => setQ('')} />
           </RailGroup>
           <RailGroup kind="end">
-            <SettingsButton />
-            <LlmStatus llms={llms} />
+            <SettingsButton labeled />
+            <LlmStatus llms={llms} labeled />
           </RailGroup>
         </>
       )}
     >
+      {assist ? <AssistantPage chat={assist} llms={llms} onBack={() => setAssist(null)} onNew={() => { localStorage.removeItem('officellm.assistant.conv'); setAssist(null); }} /> : (
       <div className="home">
         <div className="home-inner">
           <header className="home-hero">
             <div>
               <h1 className="home-title">{greeting(t)}</h1>
-              <p className="home-sub">{t.home.sub(available.map((l) => l.name))}</p>
+              <p className="home-sub">{t.home.sub}</p>
             </div>
             <button className="btn ghost" onClick={openFolder}><IFolder size={15} /> {t.rail.openFolder}</button>
           </header>
@@ -134,6 +140,8 @@ export default function Home({ llms, onOpen, intent, onIntentDone }: {
               ))}
             </div>
           </section>
+
+          <AssistantBox llms={llms} onStart={setAssist} />
 
           {!account && (
             <section>
@@ -213,6 +221,7 @@ export default function Home({ llms, onOpen, intent, onIntentDone }: {
           </section>
         </div>
       </div>
+      )}
 
       {creating && (
         <NewProjectDialog

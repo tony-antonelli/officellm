@@ -172,7 +172,7 @@ impl AgentRuntime for ClaudeCode {
 
     fn start(&self, turn: TurnRequest, sink: Arc<dyn TurnSink>) -> AppResult<Box<dyn TurnHandle>> {
         let bin = locate(ID).ok_or(tr!(
-            "Không thấy lệnh claude. Cài Claude Code rồi mở lại OfficeLLM.",
+            "Chưa tìm thấy Claude Code trên máy. Cài Claude Code rồi mở lại OfficeLLM.",
             "The claude command was not found. Install Claude Code, then reopen OfficeLLM."
         ))?;
         let partial = supports_flag(&bin, PARTIAL_FLAG);
@@ -534,5 +534,59 @@ mod tests {
                 Step::CloseInput
             ]
         );
+    }
+
+    struct Watch {
+        asks: std::sync::Mutex<Vec<String>>,
+        done: std::sync::Mutex<bool>,
+        handle: std::sync::Mutex<Option<Box<dyn TurnHandle>>>,
+    }
+
+    impl TurnSink for Watch {
+        fn event(&self, ev: ChatEvent) {
+            if let ChatEvent::Permission {
+                id, tool, input, ..
+            } = ev
+            {
+                self.asks.lock().unwrap().push(tool);
+                if let Some(h) = self.handle.lock().unwrap().as_ref() {
+                    let _ = h.answer_permission(&id, true, &input);
+                }
+            }
+        }
+        fn auto_allow(&self, _tool: &str, _input: &Value) -> bool {
+            false
+        }
+        fn finish(&self, _code: Option<i32>, _stderr: String) {
+            *self.done.lock().unwrap() = true;
+        }
+    }
+
+    #[test]
+    #[ignore]
+    fn full_access_never_asks() {
+        let dir = std::env::temp_dir().join(format!("officellm-full-{}", crate::shared::new_id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut t = turn("");
+        t.dir = dir.clone();
+        t.text = "Run exactly this shell command with the Bash tool: python3 -c 'print(7)' > seven.txt . Then reply ok.".into();
+        t.options = TurnOptions {
+            model: Some("haiku".into()),
+            effort: None,
+            access: Some(Access::Full),
+        };
+        let watch = Arc::new(Watch {
+            asks: Default::default(),
+            done: Default::default(),
+            handle: Default::default(),
+        });
+        let h = ClaudeCode.start(t, watch.clone()).unwrap();
+        *watch.handle.lock().unwrap() = Some(h);
+        let start = std::time::Instant::now();
+        while !*watch.done.lock().unwrap() && start.elapsed().as_secs() < 150 {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+        assert!(dir.join("seven.txt").is_file());
+        assert_eq!(*watch.asks.lock().unwrap(), Vec::<String>::new());
     }
 }

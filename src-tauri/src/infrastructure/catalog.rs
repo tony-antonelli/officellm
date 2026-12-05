@@ -1,9 +1,10 @@
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use super::system::{copy_dir, walk_files};
-use crate::domain::catalog::{Recent, Template};
+use crate::domain::catalog::{DocType, Recent, Template};
+use crate::domain::skill::{fits_language, frontmatter, SKILL_FILE};
 use crate::error::{AppError, AppResult};
 use crate::ports::{RecentStore, TemplateCatalog};
 
@@ -67,6 +68,34 @@ pub struct BundledCatalog {
     root: PathBuf,
 }
 
+pub(crate) fn instantiate_dir(
+    dir: &Path,
+    tpl: Template,
+    dest: &Path,
+    project_name: &str,
+) -> AppResult<Template> {
+    let files = dir.join("files");
+    if files.is_dir() {
+        copy_dir(&files, dest)?;
+    }
+    for f in walk_files(dest, &TEXT_EXT) {
+        if let Ok(t) = fs::read_to_string(&f) {
+            if t.contains(NAME_PLACEHOLDER) {
+                fs::write(&f, t.replace(NAME_PLACEHOLDER, project_name))?;
+            }
+        }
+    }
+    Ok(tpl)
+}
+
+pub(crate) fn not_found(id: &str) -> AppError {
+    AppError::msg(tr!(
+        "Không tìm thấy mẫu \"{}\".",
+        "Template \"{}\" not found.",
+        id
+    ))
+}
+
 impl BundledCatalog {
     pub fn new(root: PathBuf) -> Self {
         Self { root }
@@ -80,6 +109,7 @@ impl BundledCatalog {
         let t = fs::read_to_string(self.templates_dir().join(id).join("template.json")).ok()?;
         let mut tpl: Template = serde_json::from_str(&t).ok()?;
         tpl.id = id.to_string();
+        tpl.source = "bundled".into();
         Some(tpl)
     }
 }
@@ -95,38 +125,77 @@ impl TemplateCatalog for BundledCatalog {
             .unwrap_or_default()
     }
 
-    fn instantiate(
-        &self,
-        id: &str,
-        dest: &std::path::Path,
-        project_name: &str,
-    ) -> AppResult<Template> {
-        let tpl = self.read_template(id).ok_or_else(|| {
-            AppError::msg(tr!(
-                "Không thấy mẫu \"{}\".",
-                "Template \"{}\" not found.",
-                id
-            ))
-        })?;
-        let files = self.templates_dir().join(id).join("files");
-        if files.is_dir() {
-            copy_dir(&files, dest)?;
-        }
-        for f in walk_files(dest, &TEXT_EXT) {
-            if let Ok(t) = fs::read_to_string(&f) {
-                if t.contains(NAME_PLACEHOLDER) {
-                    fs::write(&f, t.replace(NAME_PLACEHOLDER, project_name))?;
-                }
-            }
-        }
-        Ok(tpl)
+    fn doc_types(&self) -> Vec<DocType> {
+        fs::read_to_string(self.root.join("doc-types.json"))
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_default()
     }
 
-    fn install_skills(&self, dest: &std::path::Path) -> AppResult<()> {
-        let skills = self.root.join("skills");
-        if skills.is_dir() {
-            copy_dir(&skills, &dest.join(".claude").join("skills"))?;
+    fn instantiate(&self, id: &str, dest: &Path, project_name: &str) -> AppResult<Template> {
+        let tpl = self.read_template(id).ok_or_else(|| not_found(id))?;
+        instantiate_dir(&self.templates_dir().join(id), tpl, dest, project_name)
+    }
+
+    fn install_skills(&self, dest: &Path) -> AppResult<()> {
+        install_skills_for(&self.root.join("skills"), dest, crate::shared::language())
+    }
+}
+
+fn install_skills_for(src: &Path, dest: &Path, lang: &str) -> AppResult<()> {
+    let Ok(entries) = fs::read_dir(src) else {
+        return Ok(());
+    };
+    let out = dest.join(".claude").join("skills");
+    for dir in entries.flatten().map(|e| e.path()).filter(|p| p.is_dir()) {
+        let Ok(text) = fs::read_to_string(dir.join(SKILL_FILE)) else {
+            continue;
+        };
+        if !fits_language(&frontmatter(&text).languages, lang) {
+            continue;
         }
-        Ok(())
+        if let Some(name) = dir.file_name() {
+            copy_dir(&dir, &out.join(name))?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn installs_only_skills_for_the_language() {
+        let root =
+            std::env::temp_dir().join(format!("officellm-skills-{}", crate::shared::new_id()));
+        let src = root.join("src");
+        for (name, langs) in [
+            ("both", "languages: [vi, en]\n"),
+            ("vi-only", "languages: [vi]\n"),
+            ("any", ""),
+        ] {
+            fs::create_dir_all(src.join(name)).unwrap();
+            fs::write(
+                src.join(name).join(SKILL_FILE),
+                format!("---\nname: {name}\n{langs}---\n"),
+            )
+            .unwrap();
+        }
+        for (lang, want) in [
+            ("en", vec!["any", "both"]),
+            ("vi", vec!["any", "both", "vi-only"]),
+        ] {
+            let dest = root.join(lang);
+            install_skills_for(&src, &dest, lang).unwrap();
+            let mut got: Vec<String> = fs::read_dir(dest.join(".claude").join("skills"))
+                .unwrap()
+                .flatten()
+                .map(|e| e.file_name().to_string_lossy().to_string())
+                .collect();
+            got.sort();
+            assert_eq!(got, want);
+        }
+        fs::remove_dir_all(&root).unwrap();
     }
 }

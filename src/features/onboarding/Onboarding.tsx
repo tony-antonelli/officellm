@@ -315,7 +315,7 @@ function PrepareStep({ llm, onBack, onDone, finishing }: { llm: string; onBack: 
                 <span className="ob-check-title">{o.checks[it.id as keyof typeof o.checks] ?? it.id}</span>
                 {state !== 'wait' && state !== 'run' && (
                   <span className="ob-option-sub">
-                    {state === 'fixed' ? o.fixed(it.detail) : state === 'missing' ? o.missingHint[it.id as keyof typeof o.missingHint] ?? '' : it.detail}
+                    {o.checkNote[it.id] && state !== 'missing' ? o.checkNote[it.id] : state === 'fixed' ? o.fixed(it.detail) : state === 'missing' ? o.missingHint[it.id as keyof typeof o.missingHint] ?? '' : it.detail}
                   </span>
                 )}
                 {state === 'missing' && it.id === 'latex' && <CopyLine text="brew install tectonic" />}
