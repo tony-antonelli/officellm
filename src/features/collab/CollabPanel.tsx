@@ -1,0 +1,134 @@
+import { useEffect, useMemo, useState } from 'react';
+import { syncApi } from '../../shared/api/client';
+import { timeAgo } from '../../shared/format';
+import { useT } from '../../shared/i18n';
+import { tint, useFaces } from '../../shared/people';
+import type { BuildState, TimelineEntry, TimelineFile } from '../../shared/types';
+import { IClose, IUsers } from '../../shared/ui/Icons';
+import { pageOf, pageTexts } from '../pdf/pageText';
+import { usePaged } from '../../shared/paged';
+import { LoadMore } from '../../shared/ui/LoadMore';
+
+type Row = { col: number; before: (string | null)[]; after: (string | null)[] };
+
+const LANE = 14;
+
+export function lanes(entries: TimelineEntry[]): Row[] {
+  const ids = new Set(entries.map((e) => e.id));
+  let open: (string | null)[] = [];
+  return entries.map((e) => {
+    const before = [...open];
+    let col = open.indexOf(e.id);
+    if (col < 0) {
+      col = open.indexOf(null);
+      if (col < 0) col = open.push(e.id) - 1;
+      else open[col] = e.id;
+    }
+    const next = open.map((x) => (x === e.id ? null : x));
+    const parent = e.parent && ids.has(e.parent) ? e.parent : null;
+    if (parent && !next.includes(parent)) next[col] = parent;
+    while (next.length && next[next.length - 1] === null) next.pop();
+    open = next;
+    return { col, before: before.length ? before : [e.id], after: [...next] };
+  });
+}
+
+function Graph({ row, color }: { row: Row; color: string }) {
+  const width = Math.max(row.before.length, row.after.length, row.col + 1) * LANE;
+  const x = (i: number) => i * LANE + LANE / 2;
+  return (
+    <div className="tl-graph" style={{ width }}>
+      {row.before.map((id, i) => id && <span key={`b${i}`} className="tl-line top" style={{ left: x(i) }} />)}
+      {row.after.map((id, i) => id && <span key={`a${i}`} className="tl-line bottom" style={{ left: x(i) }} />)}
+      <span className="tl-node" style={{ left: x(row.col), borderColor: color }} />
+    </div>
+  );
+}
+
+function FileChange({ f, page, onOpen }: { f: TimelineFile; page: number | null; onOpen: (file: string, line?: number) => void }) {
+  const t = useT();
+  const text = f.added + f.removed > 0;
+  return (
+    <div className="tl-file">
+      <button className="tl-path" onClick={() => onOpen(f.path, f.firstLine ?? undefined)} title={f.path}>
+        <span className={`hist-mark ${f.change}`}>{t.history.mark[f.change]}</span>
+        <span className="ellipsis">{f.path}</span>
+      </button>
+      <div className="tl-where">
+        {text ? <><b className="add">+{f.added}</b> <b className="del">−{f.removed}</b></> : f.change !== 'removed' && <span>{t.collab.binary}</span>}
+        {f.firstLine && <span>· {t.collab.line(f.firstLine)}</span>}
+        {page && <span>· {t.collab.page(page)}</span>}
+      </div>
+      {f.preview.length > 0 && (
+        <div className="tl-preview">
+          {f.preview.map((l, i) => <div key={i} className={l.kind}><span className="sign">{l.kind === 'add' ? '+' : '−'}</span>{l.text}</div>)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function CollabPanel({ path, build, syncedAt, onOpen, onClose }: {
+  path: string; build: BuildState | null; syncedAt: number;
+  onOpen: (file: string, line?: number) => void; onClose: () => void;
+}) {
+  const t = useT();
+  const faces = useFaces(path, true);
+  const { items: entries, more, busy, error, loadMore } = usePaged((o, l) => syncApi.timeline(path, o, l), path, syncedAt, 15);
+  const [pages, setPages] = useState<string[]>([]);
+
+  useEffect(() => {
+    let live = true;
+    if (build?.status === 'ok' && build.finishedAt) pageTexts(path, build.finishedAt).then((p) => { if (live) setPages(p); });
+    return () => { live = false; };
+  }, [path, build?.finishedAt]);
+
+  const rows = useMemo(() => lanes(entries ?? []), [entries]);
+  const pageFor = (f: TimelineFile) => {
+    const line = f.preview.find((l) => l.kind === 'add');
+    return pages.length && line ? pageOf(pages, line.text) : null;
+  };
+
+  return (
+    <aside className="collab" aria-label={t.collab.title}>
+      <header className="collab-bar">
+        <IUsers /><span className="ellipsis">{t.collab.title}</span>
+        <button className="icon-btn sm bar-end" title={t.collab.hide} onClick={onClose}><IClose /></button>
+      </header>
+      <p className="collab-intro">{t.collab.intro}</p>
+      {error && <div className="banner err">{error}</div>}
+      {entries === null ? (
+        <div className="muted hist-loading">{t.common.loading}</div>
+      ) : entries.length === 0 ? (
+        <div className="empty-state"><IUsers size={24} /><div>{t.collab.empty}</div></div>
+      ) : (
+        <ol className="tl">
+          {entries.map((e, i) => {
+            const face = e.author ? faces[e.author.id] : undefined;
+            const name = e.author?.name || t.collab.someone;
+            const color = tint(e.author?.id || name);
+            return (
+              <li key={e.id} className="tl-row">
+                <Graph row={rows[i]} color={color} />
+                <div className="tl-body">
+                  <div className="tl-head">
+                    {face?.avatarUrl
+                      ? <img className="tl-face" src={face.avatarUrl} alt="" />
+                      : <span className="tl-face" style={{ background: color }}>{(name[0] || '?').toUpperCase()}</span>}
+                    <b className="ellipsis">{name}</b>
+                    <span className="tl-time" title={new Date(e.at).toLocaleString(t.locale)}>{timeAgo(e.at)}</span>
+                    {e.current && <span className="hist-badge now">{t.collab.current}</span>}
+                  </div>
+                  {e.message && <div className="tl-msg">{e.message}</div>}
+                  {e.files.map((f) => <FileChange key={f.path} f={f} page={pageFor(f)} onOpen={onOpen} />)}
+                  {e.more > 0 && <div className="tl-more">{t.collab.more(e.more)}</div>}
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+      <LoadMore more={more} busy={busy && entries !== null} onMore={loadMore} label={t.common.loading} />
+    </aside>
+  );
+}

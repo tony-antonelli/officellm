@@ -92,6 +92,11 @@ export type VersionSummary = {
 };
 export type Author = { id: string; name: string };
 export type CloudVersionInfo = { id: string; at: number; author: Author | null; message: string; fileCount: number; current: boolean };
+export type Page<T> = { items: T[]; more: boolean };
+export type Stamp = { version: string | null; author: Author | null; at: number };
+export type BlameRange = Stamp & { start: number; end: number };
+export type TimelineFile = { path: string; change: 'added' | 'modified' | 'removed'; added: number; removed: number; firstLine: number | null; preview: DiffLine[] };
+export type TimelineEntry = { id: string; parent: string | null; at: number; author: Author | null; message: string; current: boolean; files: TimelineFile[]; more: number };
 export type ChangedFile = { path: string; change: 'added' | 'modified' | 'removed' };
 export type DiffLine = { kind: 'same' | 'add' | 'del' | 'gap'; old: number | null; new: number | null; text: string };
 export type FileDiff = { path: string; binary: boolean; lines: DiffLine[]; added: number; removed: number };

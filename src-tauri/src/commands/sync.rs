@@ -4,9 +4,10 @@ use tauri::State;
 
 use super::AppState;
 use crate::application::sync::SyncService;
+use crate::domain::blame::{BlameRange, TimelineEntry};
 use crate::domain::history::{ChangedFile, FileDiff};
 use crate::domain::sync::{
-    CloudProject, CloudVersionInfo, Invite, Members, Peer, Role, SharePreview, SyncStatus,
+    CloudProject, CloudVersionInfo, Invite, Members, Page, Peer, Role, SharePreview, SyncStatus,
 };
 use crate::error::{AppError, AppResult};
 
@@ -106,8 +107,13 @@ pub async fn sync_accept(
 pub async fn sync_versions(
     s: State<'_, AppState>,
     path: String,
-) -> AppResult<Vec<CloudVersionInfo>> {
-    blocking(&s, move |svc| svc.cloud_versions(Path::new(&path))).await
+    offset: usize,
+    limit: usize,
+) -> AppResult<Page<CloudVersionInfo>> {
+    blocking(&s, move |svc| {
+        svc.cloud_versions(Path::new(&path), offset, limit)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -140,6 +146,25 @@ pub async fn sync_version_restore(
         svc.cloud_restore(Path::new(&path), &id, file.as_deref())
     })
     .await
+}
+
+#[tauri::command]
+pub async fn sync_blame(
+    s: State<'_, AppState>,
+    path: String,
+    file: String,
+) -> AppResult<Vec<BlameRange>> {
+    blocking(&s, move |svc| svc.blame(Path::new(&path), &file)).await
+}
+
+#[tauri::command]
+pub async fn sync_timeline(
+    s: State<'_, AppState>,
+    path: String,
+    offset: usize,
+    limit: usize,
+) -> AppResult<Page<TimelineEntry>> {
+    blocking(&s, move |svc| svc.timeline(Path::new(&path), offset, limit)).await
 }
 
 #[tauri::command]

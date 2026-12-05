@@ -4,6 +4,7 @@ import { syncApi } from '../../shared/api/client';
 import { useAccount } from '../../shared/account';
 import { fmtSize, timeAgo } from '../../shared/format';
 import { useT } from '../../shared/i18n';
+import { tint } from '../../shared/people';
 import type { Invite, Members, Peer, SharePreview, SyncRole, SyncStatus } from '../../shared/types';
 import { ICheck, ICloud, ICopy, IDoc, IFolder, IRefresh } from '../../shared/ui/Icons';
 import { useOpenSettings } from '../../shared/ui/SettingsContext';
@@ -12,8 +13,6 @@ const TONE: Record<SyncStatus['phase'], string> = {
   off: '', signed_out: 'muted', idle: 'ok', syncing: 'run', offline: 'muted', conflict: 'wait', error: 'err',
 };
 
-const PALETTE = ['#2f7de1', '#2f9e8f', '#c2571a', '#8a4fd1', '#c23a6b', '#5f7d1e'];
-const tint = (id: string) => PALETTE[[...id].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) >>> 0, 7) % PALETTE.length];
 
 function Faces({ people }: { people: Peer[] }) {
   const t = useT();

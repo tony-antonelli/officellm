@@ -7,7 +7,7 @@ function plainTex(line: string) {
     .replace(/\\[a-zA-Z@]+\*?/g, ' ')
     .replace(/[{}~$\\]/g, ' ');
 }
-const normWord = (w: string) => w.normalize('NFC').toLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
+export const normWord = (w: string) => w.normalize('NFC').toLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
 
 export function locate(text: string, files: { file: string; text: string }[]): Source | null {
   const q = text.split(/\s+/).map(normWord).filter(Boolean);
@@ -39,3 +39,5 @@ export function locate(text: string, files: { file: string; text: string }[]): S
   best.coverage = Math.round((best.hits / windows.length) * 100);
   return best;
 }
+
+export const plainWords = (line: string) => plainTex(line).split(/\s+/).map(normWord).filter(Boolean);

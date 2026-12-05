@@ -112,6 +112,12 @@ pub struct CloudVersion {
 }
 
 #[derive(Serialize, Clone, Debug)]
+pub struct Page<T> {
+    pub items: Vec<T>,
+    pub more: bool,
+}
+
+#[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct CloudVersionInfo {
     pub id: String,

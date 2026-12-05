@@ -7,10 +7,12 @@ import {
   drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers,
 } from '@codemirror/view';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { filesApi } from '../../shared/api/client';
+import { filesApi, syncApi } from '../../shared/api/client';
 import { useT } from '../../shared/i18n';
-import type { BuildState, Manifest, SourceFile } from '../../shared/types';
+import { useFaces } from '../../shared/people';
+import type { BlameRange, BuildState, Manifest, SourceFile } from '../../shared/types';
 import { ICheck, ICode, IInfo, IRefresh } from '../../shared/ui/Icons';
+import { blameTooltip, type BlameSource } from './blame';
 import { buildIndex, type Heading, type ProjectIndex } from './latex';
 import { languageFor, outlineFor } from './languages';
 
@@ -43,9 +45,9 @@ const theme = EditorView.theme({
 
 const errText = (e: unknown) => String((e as { message?: string })?.message ?? e);
 
-export default function SourceView({ path, m, build, target, showSwitcher, onState }: {
+export default function SourceView({ path, m, build, target, showSwitcher, shared = false, syncedAt = 0, onState }: {
   path: string; m: Manifest; build: BuildState | null; target: SourceTarget; showSwitcher: boolean;
-  onState: (s: SourceState) => void;
+  shared?: boolean; syncedAt?: number; onState: (s: SourceState) => void;
 }) {
   const t = useT();
   const e = t.editor;
@@ -66,6 +68,15 @@ export default function SourceView({ path, m, build, target, showSwitcher, onSta
   const saving = useRef<Promise<void> | null>(null);
   const timer = useRef<number>(0);
   const mainFile = m.main || 'main.tex';
+  const blameRanges = useRef<BlameRange[]>([]);
+  const faces = useFaces(path, shared);
+  const facesRef = useRef(faces);
+  facesRef.current = faces;
+  const blameSrc = useRef<BlameSource>({
+    ranges: () => blameRanges.current,
+    faces: () => facesRef.current,
+    fresh: () => view.current?.state.doc.toString() === lastSaved.current,
+  });
 
   const editable = useMemo(() => files.filter((f) => isEditable(f.file)), [files]);
 
@@ -132,7 +143,7 @@ export default function SourceView({ path, m, build, target, showSwitcher, onSta
     extensions: [
       lineNumbers(), highlightActiveLineGutter(), highlightActiveLine(), drawSelection(), history(),
       indentOnInput(), bracketMatching(), closeBrackets(), highlightSelectionMatches(), search({ top: true }),
-      ...languageFor(f, () => index.current), EditorView.lineWrapping, theme,
+      ...languageFor(f, () => index.current), EditorView.lineWrapping, theme, blameTooltip(blameSrc.current),
       keymap.of([
         { key: 'Mod-s', preventDefault: true, run: () => { void saveRef.current(); return true; } },
         ...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap, ...completionKeymap, indentWithTab,
@@ -155,6 +166,14 @@ export default function SourceView({ path, m, build, target, showSwitcher, onSta
       }),
     ],
   });
+
+  useEffect(() => {
+    blameRanges.current = [];
+    if (!shared || !file || status !== 'saved') return;
+    let live = true;
+    syncApi.blame(path, file).then((r) => { if (live && fileRef.current === file) blameRanges.current = r; }).catch(() => {});
+    return () => { live = false; };
+  }, [path, file, shared, syncedAt, status]);
 
   const open = async (f: string, line?: number) => {
     if (fileRef.current === f) { if (line) goTo(line); return; }

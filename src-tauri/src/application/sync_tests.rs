@@ -749,7 +749,7 @@ fn an_overlapped_edit_can_be_taken_back_from_cloud_history() {
     b.sync(&db);
     assert!(read(&db, "main.tex").contains("dong 3 B"));
 
-    let versions = b.cloud_versions(&db).unwrap();
+    let versions = b.cloud_versions(&db, 0, 50).unwrap().items;
     assert!(versions[0].current);
     assert_eq!(versions[0].author.as_ref().unwrap().name, "binh");
     let other = versions
@@ -771,4 +771,108 @@ fn an_overlapped_edit_can_be_taken_back_from_cloud_history() {
     assert_eq!(last.origin, Origin::Restore);
     assert!(last.label.contains("an"));
     assert!(b.cloud_files(&db, "nope").is_err());
+}
+
+#[test]
+fn blame_and_timeline_follow_who_changed_what() {
+    let (_cloud, a, da, b, db) = pair();
+    std::fs::write(da.join("main.tex"), DOC.replace("dong 2", "dong 2 A")).unwrap();
+    a.sync(&da);
+    b.sync(&db);
+    std::fs::write(
+        db.join("main.tex"),
+        DOC.replace("dong 2", "dong 2 A")
+            .replace("dong 4", "dong 4 B"),
+    )
+    .unwrap();
+    b.sync(&db);
+    std::fs::write(
+        db.join("main.tex"),
+        format!("{}dong 6 B\n", read(&db, "main.tex")),
+    )
+    .unwrap();
+
+    let r = b.blame(&db, "main.tex").unwrap();
+    let at = |line: usize| {
+        let x = r.iter().find(|x| x.start <= line && line <= x.end).unwrap();
+        x.stamp
+            .author
+            .as_ref()
+            .map(|a| a.name.clone())
+            .unwrap_or_default()
+    };
+    assert_eq!(at(1), "an");
+    assert_eq!(at(2), "an");
+    assert_eq!(at(4), "binh");
+    assert_eq!(at(6), "");
+    assert!(r.iter().any(|x| x.stamp.version.is_none() && x.start == 6));
+
+    let page = b.timeline(&db, 0, 10).unwrap();
+    assert!(!page.more);
+    let t = page.items;
+    assert_eq!(t.len(), 3);
+    assert!(t[0].current);
+    assert_eq!(t[0].author.as_ref().unwrap().name, "binh");
+    assert_eq!(t[0].parent.as_deref(), Some(t[1].id.as_str()));
+    let f = &t[0].files[0];
+    assert_eq!((f.path.as_str(), f.added, f.removed), ("main.tex", 1, 1));
+    assert_eq!(f.first_line, Some(4));
+    assert!(f.preview.iter().any(|l| l.text.contains("dong 4 B")));
+    assert_eq!(t[1].author.as_ref().unwrap().name, "an");
+}
+
+#[test]
+fn timeline_and_cloud_history_load_in_pages() {
+    let (_cloud, a, da, _b, _db) = pair();
+    for i in 0..5 {
+        std::fs::write(da.join("main.tex"), format!("{DOC}them {i}\n")).unwrap();
+        a.sync(&da);
+    }
+    let first = a.timeline(&da, 0, 4).unwrap();
+    assert_eq!(first.items.len(), 4);
+    assert!(first.more);
+    assert!(first.items[0].current);
+    let rest = a.timeline(&da, 4, 4).unwrap();
+    assert_eq!(rest.items.len(), 2);
+    assert!(!rest.more);
+    let ids: std::collections::HashSet<_> = first
+        .items
+        .iter()
+        .chain(&rest.items)
+        .map(|e| e.id.clone())
+        .collect();
+    assert_eq!(ids.len(), 6);
+    assert!(rest
+        .items
+        .last()
+        .unwrap()
+        .files
+        .iter()
+        .any(|f| f.change == FileChange::Added));
+    let v = a.cloud_versions(&da, 5, 5).unwrap();
+    assert_eq!((v.items.len(), v.more), (1, false));
+}
+
+#[test]
+fn blame_skips_versions_the_server_pruned() {
+    let (cloud, a, da, _b, _db) = pair();
+    std::fs::write(da.join("main.tex"), DOC.replace("dong 1", "dong 1 x")).unwrap();
+    a.sync(&da);
+    std::fs::write(
+        da.join("main.tex"),
+        DOC.replace("dong 1", "dong 1 x")
+            .replace("dong 5", "dong 5 y"),
+    )
+    .unwrap();
+    a.sync(&da);
+    cloud.s.lock().unwrap().versions.remove("v2");
+    let r = a.blame(&da, "main.tex").unwrap();
+    let version = |line: usize| {
+        r.iter()
+            .find(|x| x.start <= line && line <= x.end)
+            .and_then(|x| x.stamp.version.clone())
+    };
+    assert_eq!(version(5).as_deref(), Some("v3"));
+    assert_eq!(version(1).as_deref(), Some("v3"));
+    assert_eq!(version(2).as_deref(), Some("v1"));
 }
