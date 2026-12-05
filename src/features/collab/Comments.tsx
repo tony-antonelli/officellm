@@ -38,6 +38,7 @@ function CommentRow({ c, mine, canDelete, faces, busy, onOpen, onChange, onDelet
       <button className="cm-where" onClick={onOpen} title={t.commentAt(c.path, c.line)}>
         <span className="ellipsis">{c.path}</span> · {t.commentOnLine(c.line)}
       </button>
+      {c.quote && <blockquote className="cm-quote">{c.quote}</blockquote>}
       {editing ? (
         <>
           <textarea className="cm-edit" value={draft} rows={2} autoFocus onChange={(e) => setDraft(e.target.value)} />
@@ -62,8 +63,8 @@ function CommentRow({ c, mine, canDelete, faces, busy, onOpen, onChange, onDelet
   );
 }
 
-export function CommentList({ path, file, line, refresh, onOpen, onAdded }: {
-  path: string; file: string | null; line: number; refresh: number;
+export function CommentList({ path, file, line, quote, refresh, onOpen, onAdded }: {
+  path: string; file: string | null; line: number; quote: string; refresh: number;
   onOpen: (file: string, line: number) => void; onAdded?: () => void;
 }) {
   const dict = useT();
@@ -91,7 +92,7 @@ export function CommentList({ path, file, line, refresh, onOpen, onAdded }: {
     const body = draft.trim();
     if (!body || !file) return;
     setDraft('');
-    void run(async () => { await syncApi.commentAdd(path, file, line, body); onAdded?.(); box.current?.focus(); });
+    void run(async () => { await syncApi.commentAdd(path, file, line, quote, body); onAdded?.(); box.current?.focus(); });
   };
 
   const remove = async (c: Comment) => {

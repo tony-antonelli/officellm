@@ -612,13 +612,14 @@ impl ProjectCloud for HttpCloud {
         id: &str,
         path: &str,
         line: u64,
+        quote: &str,
         body: &str,
     ) -> CloudResult<Comment> {
         self.send_json(
             token,
             "POST",
             &format!("/v1/projects/{id}/comments"),
-            json!({ "path": path, "line": line, "body": body }),
+            json!({ "path": path, "line": line, "quote": quote, "body": body }),
         )
     }
 

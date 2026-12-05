@@ -420,7 +420,7 @@ pub trait ProjectCloud: Send + Sync {
     fn comments(&self, _token: &str, _id: &str, _path: Option<&str>) -> CloudResult<Vec<Comment>> {
         Err(CloudFail::Other("comments unavailable".into()))
     }
-    fn add_comment(&self, _token: &str, _id: &str, _path: &str, _line: u64, _body: &str) -> CloudResult<Comment> {
+    fn add_comment(&self, _token: &str, _id: &str, _path: &str, _line: u64, _quote: &str, _body: &str) -> CloudResult<Comment> {
         Err(CloudFail::Other("comments unavailable".into()))
     }
     fn edit_comment(&self, _token: &str, _id: &str, _cid: &str, _body: Option<&str>, _resolved: Option<bool>) -> CloudResult<Comment> {

@@ -91,7 +91,7 @@ export const syncApi = {
   revokeInvite: (path: string, invite: string) => invoke<InviteInfo[]>('sync_revoke_invite', { path, invite }),
   seen: (id: string) => invoke<void>('sync_seen', { id }),
   comments: (path: string, file?: string | null) => invoke<Comment[]>('sync_comments', { path, file: file ?? null }),
-  commentAdd: (path: string, file: string, line: number, body: string) => invoke<Comment>('sync_comment_add', { path, file, line, body }),
+  commentAdd: (path: string, file: string, line: number, quote: string, body: string) => invoke<Comment>('sync_comment_add', { path, file, line, quote, body }),
   commentEdit: (path: string, comment: string, body?: string, resolved?: boolean) =>
     invoke<Comment>('sync_comment_edit', { path, comment, body: body ?? null, resolved: resolved ?? null }),
   commentDelete: (path: string, comment: string) => invoke<void>('sync_comment_delete', { path, comment }),

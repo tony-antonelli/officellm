@@ -102,6 +102,7 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
   joiningRef.current = !!sync?.joining;
   const [commentNonce, setCommentNonce] = useState(0);
   const [commentRev, setCommentRev] = useState(0);
+  const [picked, setPicked] = useState<{ line: number; quote: string } | null>(null);
   const shared = !!sync?.cloudId;
   const joining = !!sync?.joining;
   const tabOn = useTabActive();
@@ -289,7 +290,7 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
           onUpdate={updateConversation} onDelete={deleteConversation}
           onCollapse={panel.toggle} onResizeStart={panel.startResize} pkg={pkg}
           onFork={onOpenProject && fork}
-          cover={covering && <CollabPanel path={path} build={build} syncedAt={sync?.lastSync ?? 0} file={focusFile} line={source.line} tabNonce={commentNonce} onComment={() => setCommentRev((n) => n + 1)} onOpen={(f, l) => openSource(f, l)} onClose={() => setCollab(false)} />}
+          cover={covering && <CollabPanel path={path} build={build} syncedAt={sync?.lastSync ?? 0} file={focusFile} line={picked?.line ?? source.line} quote={picked?.quote ?? ''} tabNonce={commentNonce} onComment={() => { setPicked(null); setCommentRev((n) => n + 1); }} onOpen={(f, l) => openSource(f, l)} onClose={() => setCollab(false)} />}
         />
       )}
       <div className="work">
@@ -315,7 +316,8 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
           {view.kind === 'plugins' && <div className="skills-view"><PluginsManager project={path} onOpenGlobal={() => openSettings('plugins')} /></div>}
           {view.kind === 'resources' && <ResourcesView path={path} m={m} setM={setManifest} pending={pending} setPending={setPending} onUse={attachResource} />}
           </fieldset>
-          {view.kind === 'source' && <SourceView path={path} m={m} build={build} target={view} showSwitcher={!panel.open} shared={shared} syncedAt={sync?.lastSync ?? 0} readOnly={joining} comments={commentRev} onState={setSource} />}
+          {view.kind === 'source' && <SourceView path={path} m={m} build={build} target={view} showSwitcher={!panel.open} shared={shared} syncedAt={sync?.lastSync ?? 0} readOnly={joining} comments={commentRev} onState={setSource}
+            onPick={(p) => { setPicked(p); setCommentNonce((n) => n + 1); setCollab(true); }} />}
         </section>
         <div className="splitter" onMouseDown={startDrag} />
         </>}

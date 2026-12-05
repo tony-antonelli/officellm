@@ -257,9 +257,10 @@ pub async fn sync_comment_add(
     path: String,
     file: String,
     line: u64,
+    quote: String,
     body: String,
 ) -> AppResult<Comment> {
-    blocking(&s, move |svc| svc.add_comment(Path::new(&path), &file, line, &body))
+    blocking(&s, move |svc| svc.add_comment(Path::new(&path), &file, line, &quote, &body))
     .await
 }
 

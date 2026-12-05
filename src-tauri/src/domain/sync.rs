@@ -286,6 +286,8 @@ pub struct Comment {
     pub author: Author,
     pub path: String,
     pub line: u64,
+    #[serde(default)]
+    pub quote: String,
     pub body: String,
     pub resolved: bool,
     pub created_at: u64,

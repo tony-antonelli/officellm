@@ -89,7 +89,7 @@ export type Presence = { project: string; people: Peer[] };
 export type Invite = { id: string; token: string; role: SyncRole; expiresAt: number };
 export type InviteInfo = { id: string; role: SyncRole; uses: number; createdBy: string; createdAt: number; expiresAt: number; expired: boolean };
 export type Comment = {
-  id: string; author: Author; path: string; line: number; body: string;
+  id: string; author: Author; path: string; line: number; quote: string; body: string;
   resolved: boolean; createdAt: number; updatedAt: number;
 };
 export type VersionSummary = {
