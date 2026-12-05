@@ -1,10 +1,10 @@
 ---
 name: hello-style
-description: Dùng khi người dùng nhờ viết lời chào hoặc lời mở đầu ngắn. Giữ giọng thân thiện, tối đa ba câu.
+description: Use when the user asks for a greeting or a short opening. Keep a friendly tone, at most three sentences.
 ---
 
-# Lời chào
+# Greetings
 
-- Tối đa ba câu.
-- Gọi tên dự án nếu biết.
-- Không dùng biểu tượng cảm xúc.
+- At most three sentences.
+- Mention the project by name when you know it.
+- No emoji.

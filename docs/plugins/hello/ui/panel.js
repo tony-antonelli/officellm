@@ -11,7 +11,7 @@ addEventListener('message', (e) => {
   const m = e.data;
   if (!m || m.officellm !== 1) return;
   if (m.type === 'context') {
-    document.getElementById('where').textContent = m.project ? `Dự án: ${m.project}` : 'Chưa mở dự án';
+    document.getElementById('where').textContent = m.project ? `Project: ${m.project}` : 'No project open';
   }
   if (m.type === 'result' && pending.has(m.id)) {
     pending.get(m.id)(m);
@@ -21,7 +21,7 @@ addEventListener('message', (e) => {
 
 document.getElementById('run').onclick = async () => {
   const r = await call({ type: 'run', command: 'info' });
-  document.getElementById('out').textContent = r.ok ? (r.result?.stdout ?? '') : String(r.error ?? 'Lỗi');
+  document.getElementById('out').textContent = r.ok ? (r.result?.stdout ?? '') : String(r.error ?? 'Error');
 };
 
-document.getElementById('ask').onclick = () => call({ type: 'prompt', text: 'Viết một lời chào ngắn cho người mở dự án này.' });
+document.getElementById('ask').onclick = () => call({ type: 'prompt', text: 'Write a short greeting for whoever opens this project.' });

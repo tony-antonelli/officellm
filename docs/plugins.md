@@ -1,33 +1,36 @@
-# Plugin
+# Plugins
 
-Plugin là một thư mục có tệp `plugin.json`, gói các phần mở rộng cho OfficeLLM: menu trên thanh trên cùng, lệnh,
-kỹ năng cho AI, công cụ chạy trên máy (script, binary) và panel giao diện. Phần nào cũng có thể không có.
+A plugin is a folder with a `plugin.json` file that bundles extensions for OfficeLLM: menus in the top bar,
+commands, skills for the AI, tools that run on the machine (scripts, binaries) and interface panels. Every part is
+optional.
 
-Ví dụ đầy đủ: [`docs/plugins/hello`](plugins/hello).
+Full example: [`docs/plugins/hello`](plugins/hello).
 
-## Cấp cài đặt
+## Install scopes
 
-| Cấp | Thư mục | Ghi chú |
+| Scope | Folder | Notes |
 |---|---|---|
-| Dùng chung | `<app data>/plugins/<tên>` | Có trong mọi dự án trên máy; người dùng tự cài nên được tin cậy ngay. |
-| Dự án | `<dự án>/.claude/plugins/<tên>` | Đi kèm dự án khi chia sẻ. Chỉ phần dùng chung được sync; `bin/` và `platforms/` là của từng máy. |
+| Global | `<app data>/plugins/<name>` | Available in every project on the machine; installed by the user, so trusted right away. |
+| Project | `<project>/.claude/plugins/<name>` | Travels with the project when it is shared. Only the common part is synced; `bin/` and `platforms/` belong to each machine. |
 
-Trạng thái bật/tắt và tin cậy được lưu theo từng máy trong cơ sở dữ liệu của app, không nằm trong dự án.
+Whether a plugin is on or off, and whether it is trusted, is stored per machine in the app's database, not in the
+project.
 
-## Tin cậy
+## Trust
 
-Plugin dự án do người khác thêm (hoặc đã đổi nội dung sau lần tin cậy trước) không chạy được, không góp menu và kỹ
-năng, cho đến khi người dùng bấm **Tin cậy**. Dấu vân tay là SHA-256 của mọi tệp trong plugin trừ `bin/` và tệp
-nguồn `.officellm-plugin.json`. Plugin cài từ Kho hoặc từ thư mục trên chính máy này được tin cậy ngay.
+A project plugin that someone else added (or whose content changed since it was last trusted) cannot run, and adds
+no menus or skills, until the user clicks **Trust**. Its fingerprint is the SHA-256 of every file in the plugin
+except `bin/` and the source file `.officellm-plugin.json`. Plugins installed from the Market or from a folder on
+this machine are trusted right away.
 
 ## `plugin.json`
 
 ```json
 {
   "name": "uml",
-  "title": "Sơ đồ UML",
+  "title": "UML diagrams",
   "version": "1.0.0",
-  "description": "PlantUML kiểu Visual Paradigm",
+  "description": "PlantUML in the Visual Paradigm style",
   "author": "OfficeLLM",
   "api": 1,
   "contributes": {
@@ -41,88 +44,95 @@ nguồn `.officellm-plugin.json`. Plugin cài từ Kho hoặc từ thư mục tr
 }
 ```
 
-- `name`: chữ thường, số, `-`, `_`; phải trùng tên thư mục và mã trên Kho.
-- `api`: phiên bản API plugin; app hiện hỗ trợ `1`. Plugin cần API mới hơn sẽ báo lỗi và không chạy.
-- `skills`: các thư mục có `SKILL.md`. Bỏ trống thì app lấy mọi thư mục con của `skills/`. Kỹ năng của plugin đang
-  bật và được tin cậy được đưa vào hướng dẫn của AI ở mọi lượt chat, giống kỹ năng dùng chung.
+- `name`: lowercase letters, digits, `-`, `_`; must match the folder name and the id on the Market.
+- `api`: the plugin API version; the app currently supports `1`. A plugin that needs a newer API reports an error and
+  does not run.
+- `skills`: folders that contain a `SKILL.md`. When left empty, the app takes every subfolder of `skills/`. Skills of
+  a plugin that is on and trusted go into the AI's instructions on every chat turn, like global skills.
 
-### Lệnh
+### Commands
 
 ```json
-{ "id": "render", "title": "Vẽ lại sơ đồ", "description": "…", "when": "project",
+{ "id": "render", "title": "Render diagrams", "description": "…", "when": "project",
   "run": { "kind": "exec", "program": "${bin:java}", "args": ["-jar", "${plugin}/bin/plantuml.jar", "${project}"],
            "cwd": "${project}", "timeoutSecs": 120 } }
 ```
 
 `run.kind`:
 
-- `exec`: chạy chương trình, đợi xong rồi hiện kết quả (stdout, stderr, mã thoát). `program` là tên trong PATH
-  (`node`, `python3`), đường dẫn tương đối trong plugin (`scripts/run.sh`) hoặc biến. `cwd` mặc định là thư mục dự
-  án, không có dự án thì là thư mục plugin. `timeoutSecs` mặc định 120, tối đa 1800; quá hạn thì bị dừng.
-- `prompt`: gửi `text` vào khung chat của dự án đang mở.
-- `panel`: mở panel có `id` bằng `panel`.
+- `exec`: runs a program, waits for it to finish, then shows the result (stdout, stderr, exit code). `program` is a
+  name on the PATH (`node`, `python3`), a path relative to the plugin (`scripts/run.sh`) or a variable. `cwd`
+  defaults to the project folder, or to the plugin folder when no project is open. `timeoutSecs` defaults to 120, at
+  most 1800; the program is stopped when it runs longer.
+- `prompt`: sends `text` to the chat of the open project.
+- `panel`: opens the panel whose `id` equals `panel`.
 
-`when`: `project` (mặc định, cần mở dự án) hoặc `always`.
+`when`: `project` (default, needs an open project) or `always`.
 
-Biến dùng được trong `program`, `args`, `cwd` và `text`: `${plugin}`, `${project}`, `${file}`, `${platform}`,
-`${bin:<id>}`. Biến không có giá trị lúc chạy làm lệnh báo lỗi thay vì chạy với chuỗi rỗng.
+Variables available in `program`, `args`, `cwd` and `text`: `${plugin}`, `${project}`, `${file}`, `${platform}`,
+`${bin:<id>}`. A variable with no value at run time makes the command fail instead of running with an empty string.
 
-Chương trình nhận thêm biến môi trường `OFFICELLM_PLUGIN_DIR`, `OFFICELLM_PROJECT`, `OFFICELLM_FILE`,
-`OFFICELLM_PLATFORM`, `OFFICELLM_LANG`.
+The program also receives the environment variables `OFFICELLM_PLUGIN_DIR`, `OFFICELLM_PROJECT`, `OFFICELLM_FILE`,
+`OFFICELLM_PLATFORM` and `OFFICELLM_LANG`.
 
-### Menu
+### Menus
 
 ```json
 { "id": "uml", "title": "UML", "items": [{ "command": "render" }, { "separator": true }, { "command": "preview" }] }
 ```
 
-Mỗi menu thành một nút trên thanh trên cùng, cạnh tài khoản. Mục trỏ tới lệnh không có làm plugin bị báo lỗi.
+Each menu becomes a button in the top bar, next to the account. An item that points at a missing command makes the
+plugin report an error.
 
-### Binary và yêu cầu
+### Binaries and requirements
 
 ```json
 "binaries": [{ "id": "java", "platforms": { "darwin-aarch64": "bin/jre/bin/java", "windows-x86_64": "bin/jre/bin/java.exe", "any": "bin/fallback" } }],
-"requires": [{ "program": "node", "hint": "Cài Node.js 18 trở lên" }]
+"requires": [{ "program": "node", "hint": "Install Node.js 18 or later" }]
 ```
 
-Nền tảng có dạng `<os>-<arch>`: `darwin-aarch64`, `darwin-x86_64`, `windows-x86_64`, `linux-x86_64`; `any` dùng khi
-không có khóa riêng. Binary thiếu trên máy hiện tại hoặc chương trình trong `requires` không có trong PATH được liệt
-kê ở trang Plugin, và lệnh `exec` sẽ không chạy. Plugin dự án nhận qua sync không có `bin/`: khi bấm **Tin cậy**, app tự tải
-riêng thư mục `bin/` đúng nền tảng của máy này từ Kho, không đụng tới phần dùng chung. Nếu lúc đó không tải được,
-nút **Tải lại cho máy này** sẽ thử lại.
+Platforms have the form `<os>-<arch>`: `darwin-aarch64`, `darwin-x86_64`, `windows-x86_64`, `linux-x86_64`; `any` is
+used when there is no specific key. A binary missing on the current machine, or a program in `requires` that is not on
+the PATH, is listed on the Plugins page, and `exec` commands will not run. A project plugin received through sync has
+no `bin/`: when the user clicks **Trust**, the app downloads only the `bin/` folder for this machine's platform from
+the Market, without touching the common part. If that download fails, **Download again for this machine** retries it.
 
-### Panel
+### Panels
 
 ```json
-{ "id": "preview", "title": "Xem trước", "entry": "ui/index.html" }
+{ "id": "preview", "title": "Preview", "entry": "ui/index.html" }
 ```
 
-Panel là trang HTML trong plugin, mở ở khung bên phải trong `iframe` sandbox (`allow-scripts allow-same-origin
-allow-forms`), tải từ thư mục plugin qua giao thức tệp của app, không qua cửa sổ chính, nên không gọi được lệnh của app.
-Đường dẫn tương đối trong trang (`style.css`, `panel.js`) trỏ tới thư mục của `entry`. Trang nói chuyện với app qua `postMessage`; mọi tin nhắn có `officellm: 1`:
+A panel is an HTML page inside the plugin. It opens in the right-hand pane in a sandboxed `iframe` (`allow-scripts
+allow-same-origin allow-forms`), loaded from the plugin folder through the app's file protocol rather than through the
+main window, so it cannot call the app's commands. Relative paths in the page (`style.css`, `panel.js`) resolve to the
+folder of `entry`. The page talks to the app with `postMessage`; every message carries `officellm: 1`:
 
-| Hướng | Tin nhắn | Ý nghĩa |
+| Direction | Message | Meaning |
 |---|---|---|
-| app → panel | `{type: "context", project, lang, plugin}` | Gửi khi panel tải xong |
-| panel → app | `{type: "run", id, command}` | Chạy một lệnh **của chính plugin này** |
-| panel → app | `{type: "prompt", id, text}` | Gửi prompt vào chat của dự án |
-| panel → app | `{type: "close"}` | Đóng panel |
-| app → panel | `{type: "result", id, ok, result?, error?}` | Trả lời `run` và `prompt` |
+| app → panel | `{type: "context", project, lang, plugin}` | Sent when the panel has loaded |
+| panel → app | `{type: "run", id, command}` | Runs a command **of this same plugin** |
+| panel → app | `{type: "prompt", id, text}` | Sends a prompt to the project's chat |
+| panel → app | `{type: "close"}` | Closes the panel |
+| app → panel | `{type: "result", id, ok, result?, error?}` | Answers `run` and `prompt` |
 
-## Chia theo hệ điều hành
+## Per operating system
 
-Thư mục nguồn có thể có `platforms/<os-arch>/` (ví dụ `platforms/windows-x86_64/bin/jre`). Khi cài từ thư mục hay tệp
-zip, app chỉ trộn thư mục của nền tảng máy này vào plugin rồi bỏ cả `platforms/`; Kho cũng đóng gói riêng từng nền
-tảng. Vì vậy dự án không bao giờ chứa binary của hệ điều hành khác, và Kho chỉ hiện plugin có bản cho máy đang dùng.
+The source folder can contain `platforms/<os-arch>/` (for example `platforms/windows-x86_64/bin/jre`). When installing
+from a folder or a zip file, the app merges only the folder for this machine's platform into the plugin and drops
+`platforms/`; the Market also packages each platform separately. A project therefore never contains binaries for
+another operating system, and the Market only shows plugins that have a build for the current machine.
 
-## Cài khi đang viết plugin
+## Installing while you write a plugin
 
-Trang **Plugin** (thanh bên trái của dự án, hoặc Cài đặt → Plugin) có **Cài từ thư mục…** và **Cài từ tệp .zip…**.
-Gói zip có thể chứa thẳng `plugin.json` hoặc một thư mục bọc ngoài. Cài lại cùng tên sẽ thay bản cũ.
+The **Plugins** page (in a project's left sidebar, or Settings → Plugins) has **Install from folder…** and
+**Install from .zip…**. The zip can contain `plugin.json` at its root or inside one wrapping folder. Installing again
+with the same name replaces the old copy.
 
-## Kho plugin
+## Plugin Market
 
-Backend lưu mỗi plugin với nhiều bản build theo nền tảng (xem `cloudflare/backend/README.md`, mục Market plugin).
-Thư mục nguồn của plugin trên Kho là `content/resources/plugins/<tên>` (repo riêng `officellm-plugins`, gắn vào `content/`); nếu có `platforms/<os-arch>/` thì mỗi thư mục con đó
-được trộn với phần chung thành một bản build riêng, thường để đặt `bin/` của từng hệ điều hành. App tải bản đúng nền
-tảng của máy, không có thì lấy bản `any`, và kiểm tra SHA-256 trước khi cài.
+The backend stores each plugin with several builds, one per platform (see `cloudflare/backend/README.md`, section
+Market plugins). The source folder of a Market plugin is `content/resources/plugins/<name>` (the private
+`officellm-plugins` repository, mounted at `content/`); if it has `platforms/<os-arch>/`, each of those subfolders is
+merged with the common part into a separate build, usually to ship a `bin/` per operating system. The app downloads
+the build for its platform, falls back to the `any` build, and checks the SHA-256 before installing.

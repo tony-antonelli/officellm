@@ -2,25 +2,25 @@
   "name": "hello",
   "title": "Hello",
   "version": "0.1.0",
-  "description": "Plugin mẫu: một menu, một lệnh chạy script, một prompt cho AI, một panel và một kỹ năng.",
+  "description": "Example plugin: a menu, a command that runs a script, a prompt for the AI, a panel and a skill.",
   "author": "OfficeLLM",
   "api": 1,
   "contributes": {
     "commands": [
       {
         "id": "info",
-        "title": "Thông tin dự án",
-        "description": "Đếm tệp trong dự án bằng một script Node",
+        "title": "Project info",
+        "description": "Count the files in the project with a Node script",
         "run": { "kind": "exec", "program": "node", "args": ["${plugin}/scripts/info.mjs", "${project}"], "timeoutSecs": 30 }
       },
       {
         "id": "ask",
-        "title": "Nhờ AI tóm tắt",
-        "run": { "kind": "prompt", "text": "Tóm tắt dự án này trong 5 gạch đầu dòng." }
+        "title": "Ask the AI for a summary",
+        "run": { "kind": "prompt", "text": "Summarize this project in 5 bullet points." }
       },
       {
         "id": "panel",
-        "title": "Mở panel mẫu",
+        "title": "Open the example panel",
         "when": "always",
         "run": { "kind": "panel", "panel": "demo" }
       }
@@ -32,7 +32,7 @@
         "items": [{ "command": "info" }, { "command": "ask" }, { "separator": true }, { "command": "panel" }]
       }
     ],
-    "panels": [{ "id": "demo", "title": "Panel mẫu", "entry": "ui/index.html" }],
-    "requires": [{ "program": "node", "hint": "Cài Node.js 18 trở lên từ nodejs.org" }]
+    "panels": [{ "id": "demo", "title": "Example panel", "entry": "ui/index.html" }],
+    "requires": [{ "program": "node", "hint": "Install Node.js 18 or later from nodejs.org" }]
   }
 }

@@ -15,5 +15,5 @@ const walk = (dir) => {
   }
 };
 walk(root);
-console.log(`${files} tệp, ${(bytes / 1024).toFixed(0)} KiB`);
-console.log(`Nền tảng: ${process.env.OFFICELLM_PLATFORM}`);
+console.log(`${files} files, ${(bytes / 1024).toFixed(0)} KiB`);
+console.log(`Platform: ${process.env.OFFICELLM_PLATFORM}`);
