@@ -7,7 +7,8 @@ use crate::application::sync::SyncService;
 use crate::domain::blame::{BlameRange, TimelineEntry};
 use crate::domain::history::{ChangedFile, FileDiff};
 use crate::domain::sync::{
-    CloudProject, CloudVersionInfo, Invite, Members, Page, Peer, Role, SharePreview, SyncStatus,
+    CloudProject, CloudVersionInfo, Comment, Invite, InviteInfo, Members, Page, Peer, Role,
+    SharePreview, SyncStatus,
 };
 use crate::error::{AppError, AppResult};
 
@@ -79,8 +80,8 @@ pub fn sync_poke(s: State<'_, AppState>, path: String) {
 }
 
 #[tauri::command]
-pub fn sync_focus(s: State<'_, AppState>, path: String, file: Option<String>) {
-    s.sync.focus(Path::new(&path), file);
+pub fn sync_focus(s: State<'_, AppState>, path: String, file: Option<String>, line: u64) {
+    s.sync.focus(Path::new(&path), file, line);
 }
 
 #[tauri::command]
@@ -220,4 +221,67 @@ pub async fn sync_remove_member(
     user: String,
 ) -> AppResult<Members> {
     blocking(&s, move |svc| svc.remove_member(Path::new(&path), &user)).await
+}
+
+#[tauri::command]
+pub async fn sync_invites(s: State<'_, AppState>, path: String) -> AppResult<Vec<InviteInfo>> {
+    blocking(&s, move |svc| svc.invites(Path::new(&path))).await
+}
+
+#[tauri::command]
+pub async fn sync_revoke_invite(
+    s: State<'_, AppState>,
+    path: String,
+    invite: String,
+) -> AppResult<Vec<InviteInfo>> {
+    blocking(&s, move |svc| svc.revoke_invite(Path::new(&path), &invite)).await
+}
+
+#[tauri::command]
+pub async fn sync_seen(s: State<'_, AppState>, id: String) -> AppResult<()> {
+    blocking(&s, move |svc| svc.seen(&id)).await
+}
+
+#[tauri::command]
+pub async fn sync_comments(
+    s: State<'_, AppState>,
+    path: String,
+    file: Option<String>,
+) -> AppResult<Vec<Comment>> {
+    blocking(&s, move |svc| svc.comments(Path::new(&path), file.as_deref())).await
+}
+
+#[tauri::command]
+pub async fn sync_comment_add(
+    s: State<'_, AppState>,
+    path: String,
+    file: String,
+    line: u64,
+    body: String,
+) -> AppResult<Comment> {
+    blocking(&s, move |svc| svc.add_comment(Path::new(&path), &file, line, &body))
+    .await
+}
+
+#[tauri::command]
+pub async fn sync_comment_edit(
+    s: State<'_, AppState>,
+    path: String,
+    comment: String,
+    body: Option<String>,
+    resolved: Option<bool>,
+) -> AppResult<Comment> {
+    blocking(&s, move |svc| {
+        svc.edit_comment(Path::new(&path), &comment, body.as_deref(), resolved)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn sync_comment_delete(
+    s: State<'_, AppState>,
+    path: String,
+    comment: String,
+) -> AppResult<()> {
+    blocking(&s, move |svc| svc.delete_comment(Path::new(&path), &comment)).await
 }

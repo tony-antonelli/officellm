@@ -100,12 +100,18 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
   const [collab, setCollab] = useState(false);
   const joiningRef = useRef(false);
   joiningRef.current = !!sync?.joining;
+  const [commentNonce, setCommentNonce] = useState(0);
   const shared = !!sync?.cloudId;
   const joining = !!sync?.joining;
   const tabOn = useTabActive();
   const people = usePeople(path);
   const focusFile = view.kind === 'source' ? view.file ?? null : null;
-  useEffect(() => { if (sync?.cloudId) syncApi.focus(path, focusFile).catch(() => {}); }, [path, focusFile, sync?.cloudId]);
+  const focusLine = view.kind === 'source' ? source.line : 0;
+  useEffect(() => {
+    if (!sync?.cloudId) return;
+    const id = window.setTimeout(() => { syncApi.focus(path, focusFile, focusLine).catch(() => {}); }, 400);
+    return () => window.clearTimeout(id);
+  }, [path, focusFile, focusLine, sync?.cloudId]);
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   useEffect(() => { setSlot(document.getElementById('frame-actions')); }, []);
   useEffect(() => { if (build?.finishedAt) syncApi.poke(path).catch(() => {}); }, [build?.finishedAt]);
@@ -282,7 +288,7 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
           onUpdate={updateConversation} onDelete={deleteConversation}
           onCollapse={panel.toggle} onResizeStart={panel.startResize} pkg={pkg}
           onFork={onOpenProject && fork}
-          cover={covering && <CollabPanel path={path} build={build} syncedAt={sync?.lastSync ?? 0} onOpen={(f, l) => openSource(f, l)} onClose={() => setCollab(false)} />}
+          cover={covering && <CollabPanel path={path} build={build} syncedAt={sync?.lastSync ?? 0} file={focusFile} line={source.line} tabNonce={commentNonce} onOpen={(f, l) => openSource(f, l)} onClose={() => setCollab(false)} />}
         />
       )}
       <div className="work">
@@ -342,7 +348,7 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
       <UnsharedNotice m={m} onOpen={() => setView({ kind: 'truth' })} />
       {tabOn && slot && createPortal(<>
         {shared && (
-          <button className={`icon-btn collab-toggle ${collab ? 'on' : ''}`} title={t.collab.toggle} aria-pressed={collab} onClick={() => setCollab((x) => !x)}><IUsers /></button>
+          <button className={`icon-btn collab-toggle ${collab ? 'on' : ''}`} title={t.sync.comments} aria-pressed={collab} aria-label={t.sync.comments} onClick={() => { setCollab((open) => { if (!open) setCommentNonce((n) => n + 1); return !open; }); }}><IUsers /></button>
         )}
         <ShareMenu path={path} name={m.name} status={sync} setStatus={setSync} people={people} onOpenFile={(f) => openSource(f)} onFork={onOpenProject && fork} />
       </>, slot)}
