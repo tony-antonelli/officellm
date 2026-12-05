@@ -10,12 +10,17 @@ pub fn watch_project(s: State<'_, AppState>, path: String) -> AppResult<BuildSta
 }
 
 #[tauri::command]
-pub fn unwatch_project(s: State<'_, AppState>, path: String) {
-    s.builds.unwatch(&path)
+pub fn unwatch_project(
+    s: State<'_, AppState>,
+    hub: State<'_, std::sync::Arc<crate::infrastructure::packages::PackageHub>>,
+    path: String,
+) {
+    s.builds.unwatch(&path);
+    hub.flush(std::path::Path::new(&path));
 }
 
 #[tauri::command]
 pub fn build_now(s: State<'_, AppState>, path: String) {
     s.builds
-        .request(&path, &tr!("build lại thủ công", "manual rebuild"))
+        .request(&path, &tr!("tạo lại PDF", "manual rebuild"))
 }

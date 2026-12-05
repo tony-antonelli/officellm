@@ -15,15 +15,15 @@ export const latexLanguage = StreamLanguage.define(stex);
 export const latexBrackets = latexLanguage.data.of({ closeBrackets: { brackets: ['(', '[', '{'] } });
 
 export const latexHighlight = syntaxHighlighting(HighlightStyle.define([
-  { tag: tags.tagName, color: '#1a62d6' },
-  { tag: tags.keyword, color: '#7a3ec8', fontWeight: '500' },
-  { tag: tags.atom, color: '#17803d' },
-  { tag: tags.string, color: '#17803d' },
-  { tag: tags.number, color: '#b45309' },
-  { tag: tags.standard(tags.variableName), color: '#b45309' },
-  { tag: tags.comment, color: '#8f8f99', fontStyle: 'italic' },
-  { tag: tags.bracket, color: '#71717a' },
-  { tag: tags.invalid, color: '#c2410c' },
+  { tag: tags.tagName, color: 'var(--accent)' },
+  { tag: tags.keyword, color: 'var(--syn-keyword)', fontWeight: '500' },
+  { tag: tags.atom, color: 'var(--ok)' },
+  { tag: tags.string, color: 'var(--ok)' },
+  { tag: tags.number, color: 'var(--warn)' },
+  { tag: tags.standard(tags.variableName), color: 'var(--warn)' },
+  { tag: tags.comment, color: 'var(--faint)', fontStyle: 'italic' },
+  { tag: tags.bracket, color: 'var(--muted)' },
+  { tag: tags.invalid, color: 'var(--err)' },
 ]));
 
 export function buildIndex(files: SourceFile[]): ProjectIndex {

@@ -15,7 +15,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "cf-typegen": "wrangler types",
-    "market:publish": "node scripts/publish-skills.mjs"
+    "market:publish": "node scripts/publish-skills.mjs",
+    "market:templates": "node scripts/publish-templates.mjs"
   },
   "dependencies": {
     "hono": "^4.13.23"

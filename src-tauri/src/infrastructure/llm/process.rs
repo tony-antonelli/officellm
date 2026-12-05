@@ -42,10 +42,10 @@ pub fn spawn(bin: &Path, args: &[String], dir: &Path, env: &[(String, String)]) 
                 e
             ))
         })?;
-    let stdout = child
-        .stdout
-        .take()
-        .ok_or(tr!("Không đọc được stdout", "Could not read stdout"))?;
+    let stdout = child.stdout.take().ok_or(tr!(
+        "Không nhận được phản hồi từ AI",
+        "Could not read stdout"
+    ))?;
     let mut err = child.stderr.take();
     let stderr = std::thread::spawn(move || {
         let mut s = String::new();
@@ -84,7 +84,7 @@ impl TurnHandle for ProcHandle {
 
     fn answer_permission(&self, request_id: &str, allow: bool, input: &Value) -> AppResult<()> {
         let reply = self.reply.ok_or(tr!(
-            "LLM này không hỏi quyền.",
+            "AI này không cần xin phép.",
             "This LLM does not ask for permission."
         ))?;
         write_line(&self.stdin, &reply(request_id, allow, input))

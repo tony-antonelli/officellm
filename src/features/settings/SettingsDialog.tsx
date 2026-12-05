@@ -3,11 +3,12 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { signOut, useAccount } from '../../shared/account';
 import { LlmIcon } from '../../shared/ui/LlmIcon';
 import { useT, type Dict } from '../../shared/i18n';
-import { updateSettings, useSettings, type Lang } from '../../shared/settings';
-import type { Llm } from '../../shared/types';
+import { updateSettings, useSettings, type Lang, type Theme } from '../../shared/settings';
+import type { Llm, UiInfo } from '../../shared/types';
+import { uiApi } from '../../shared/api/client';
 import {
   ICheck, IClose, ICpu, IDatabase, IFolder, IGlobe, IInfo, IKey, ILaptop, IMail, ISearch, IServer, ISignOut, ISkill,
-  ISpark, ITerminal, IUser,
+  IMoon, IRefresh, ISpark, ISun, ITerminal, IUser,
 } from '../../shared/ui/Icons';
 import type { SettingsPage } from '../../shared/ui/SettingsContext';
 import { Avatar, SignInButtons } from '../account/AccountPanel';
@@ -33,7 +34,7 @@ const nav = (t: Dict): NavGroup[] => [
   {
     label: t.settings.groupAi,
     items: [
-      { id: 'agents', label: t.settings.pageAgents, icon: <ISpark size={16} />, keywords: 'agent instructions hướng dẫn vai trò', scope: 'all' },
+      { id: 'agents', label: t.settings.pageAgents, icon: <ISpark size={16} />, keywords: 'agent instructions hướng dẫn vai trò trợ lý', scope: 'all' },
       { id: 'skills', label: t.settings.pageSkills, icon: <ISkill size={16} />, keywords: 'skill market kỹ năng global dùng chung', scope: 'all' },
       { id: 'llms', label: t.settings.pageLlms, icon: <ICpu size={16} />, keywords: 'llm claude codex gemini cli', scope: 'device' },
     ],
@@ -41,6 +42,7 @@ const nav = (t: Dict): NavGroup[] => [
   {
     label: t.settings.groupApp,
     items: [
+      { id: 'appearance', label: t.settings.pageAppearance, icon: <ISun size={16} />, keywords: 'theme dark light giao diện tối sáng appearance', scope: 'device' },
       { id: 'language', label: t.settings.pageLanguage, icon: <IGlobe size={16} />, keywords: 'language ngôn ngữ tiếng việt english', scope: 'device' },
       { id: 'data', label: t.settings.pageData, icon: <IDatabase size={16} />, keywords: 'data storage dữ liệu lưu trữ', scope: 'device' },
       { id: 'about', label: t.settings.pageAbout, icon: <IInfo size={16} />, keywords: 'about version phiên bản giới thiệu', scope: 'device' },
@@ -174,6 +176,29 @@ function LlmsPage({ llms, detecting }: { llms: Llm[]; detecting: boolean }) {
   );
 }
 
+function AppearancePage() {
+  const s = useT().settings;
+  const theme = useSettings().theme || 'system';
+  const items: { id: Theme; label: string; hint: string; icon: ReactNode }[] = [
+    { id: 'system', label: s.themeSystem, hint: s.themeSystemHint, icon: <ILaptop size={16} /> },
+    { id: 'light', label: s.themeLight, hint: '', icon: <ISun size={16} /> },
+    { id: 'dark', label: s.themeDark, hint: '', icon: <IMoon size={16} /> },
+  ];
+  return (
+    <Section title={s.theme} description={s.themeHint}>
+      <Card>
+        <div role="radiogroup" aria-label={s.theme}>
+          {items.map((i) => (
+            <Row key={i.id} icon={i.icon} label={i.label} hint={i.hint} on={theme === i.id} onClick={() => updateSettings({ theme: i.id })}>
+              <RadioMark on={theme === i.id} />
+            </Row>
+          ))}
+        </div>
+      </Card>
+    </Section>
+  );
+}
+
 function LanguagePage() {
   const t = useT();
   const { lang } = useSettings();
@@ -206,13 +231,35 @@ function DataPage() {
 
 function AboutPage() {
   const t = useT();
+  const u = t.updates;
   const [version, setVersion] = useState('');
-  useEffect(() => { getVersion().then(setVersion).catch(() => setVersion('')); }, []);
+  const [info, setInfo] = useState<UiInfo | null>(null);
+  const [status, setStatus] = useState('');
+  const [checking, setChecking] = useState(false);
+  const load = () => uiApi.info().then(setInfo).catch(() => setInfo(null));
+  useEffect(() => { getVersion().then(setVersion).catch(() => setVersion('')); void load(); }, []);
+  const check = async () => {
+    setChecking(true); setStatus('');
+    try {
+      const r = await uiApi.check();
+      setStatus(r === 'disabled' ? u.off : r === 'staged' ? u.staged : r === 'applied' ? u.applied : u.upToDate);
+    } catch { setStatus(u.failed); }
+    setChecking(false);
+    void load();
+  };
+  const staged = info?.staged;
+  const ui = info?.bundle ? info.bundle.version || info.bundle.id.slice(0, 8) : u.builtin;
   return (
     <Section>
       <Card>
         <Row icon={<ISpark size={16} />} label="OfficeLLM" hint={t.settings.aboutText} />
         <Row icon={<IInfo size={16} />} label={t.settings.version}><span className="st-value mono">{version ? `v${version}` : '—'}</span></Row>
+        <Row icon={<IRefresh size={16} />} label={u.ui} hint={status || (staged ? u.nextLaunch(staged.version || u.builtin) : info ? `${u.channel}: ${info.channel}` : undefined)}>
+          <span className="st-value mono">{ui}{info?.pending ? ` · ${u.pending}` : ''}</span>
+          <button className="btn ghost sm" disabled={checking || !info?.enabled} title={info && !info.enabled ? u.off : undefined} onClick={() => void check()}>
+            {checking ? u.checking : u.check}
+          </button>
+        </Row>
       </Card>
     </Section>
   );
@@ -318,6 +365,7 @@ export default function SettingsDialog({ llms, detecting, page, onPage, onClose 
               {current.id === 'agents' && <AgentsSettings llms={llms} />}
               {current.id === 'skills' && <SkillsManager />}
               {current.id === 'llms' && <LlmsPage llms={llms} detecting={detecting} />}
+              {current.id === 'appearance' && <AppearancePage />}
               {current.id === 'language' && <LanguagePage />}
               {current.id === 'data' && <DataPage />}
               {current.id === 'about' && <AboutPage />}

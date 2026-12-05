@@ -129,7 +129,7 @@ impl AgentRuntime for Codex {
 
     fn start(&self, turn: TurnRequest, sink: Arc<dyn TurnSink>) -> AppResult<Box<dyn TurnHandle>> {
         let bin = super::locate(ID).ok_or(tr!(
-            "Không thấy lệnh codex. Cài Codex CLI rồi mở lại OfficeLLM.",
+            "Chưa tìm thấy Codex trên máy. Cài Codex rồi mở lại OfficeLLM.",
             "The codex command was not found. Install Codex CLI, then reopen OfficeLLM."
         ))?;
         let mut args: Vec<String> = vec!["exec".into()];
@@ -300,7 +300,10 @@ mod tests {
         };
         let a = tool_args(Some(&t));
         assert_eq!(a[1], "mcp_servers.officellm.url=\"http://127.0.0.1:9/mcp\"");
-        assert_eq!(a[3], "mcp_servers.officellm.bearer_token_env_var=\"OFFICELLM_MCP_TOKEN\"");
+        assert_eq!(
+            a[3],
+            "mcp_servers.officellm.bearer_token_env_var=\"OFFICELLM_MCP_TOKEN\""
+        );
         assert!(!a.iter().any(|x| x.contains("secret")));
     }
 

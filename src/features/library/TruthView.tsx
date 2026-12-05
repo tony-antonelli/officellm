@@ -30,7 +30,7 @@ export default function TruthView({ path, m, setM, pending, setPending }: { path
   useEffect(() => {
     if (!m.truth.length) { setMissing(new Set()); return; }
     let live = true;
-    const check = () => filesApi.stat(m.truth.map((t) => t.path))
+    const check = () => filesApi.stat(m.truth.filter((t) => !t.inactive).map((t) => t.path))
       .then((s) => { if (live) setMissing(new Set(s.filter((x) => !x.exists).map((x) => x.path))); })
       .catch(() => {});
     void check();
@@ -45,10 +45,9 @@ export default function TruthView({ path, m, setM, pending, setPending }: { path
   };
 
   const relink = async (t: Truth) => {
-    const r = await open({ directory: t.kind !== 'file', multiple: false, title: tr.library.relink });
+    const r = await open({ directory: t.kind !== 'file', multiple: false, title: t.inactive ? tr.library.attach : tr.library.relink });
     if (!r || Array.isArray(r)) return;
-    await projectsApi.apply(path, { op: 'addTruth', paths: [r], description: t.description });
-    setM(await projectsApi.apply(path, { op: 'removeTruth', id: t.id }));
+    setM(await projectsApi.apply(path, { op: 'attachTruth', id: t.id, path: r }));
   };
 
   const upd = (t: Truth, description: string) => projectsApi.apply(path, { op: 'updateTruth', id: t.id, description }).then(setM);
@@ -71,22 +70,29 @@ export default function TruthView({ path, m, setM, pending, setPending }: { path
       ) : (
         <div className="lib-list">
           {m.truth.map((t) => {
-            const gone = missing.has(t.path);
+            const off = !!t.inactive;
+            const gone = !off && missing.has(t.path);
+            const name = off ? t.label || tr.library.unshared : t.kind === 'project' ? known(t.path)?.name || baseName(t.path) : baseName(t.path);
             return (
-              <div key={t.id} className={`lib-row ${gone ? 'gone' : ''}`}>
+              <div key={t.id} className={`lib-row ${gone ? 'gone' : ''} ${off ? 'off' : ''}`}>
                 <div className={`lib-ic ${t.kind === 'project' ? 'project' : ''}`}>{t.kind === 'project' ? kindIcon(known(t.path)?.kind || '') : t.kind === 'folder' ? <IFolder /> : <IFile />}</div>
                 <div className="lib-main">
                   <div className="lib-name">
-                    {t.kind === 'project' ? known(t.path)?.name || baseName(t.path) : baseName(t.path)}{' '}
+                    {name}{' '}
                     <span className="tag">{t.kind === 'project' ? tr.library.projectTag(kindName(known(t.path)?.kind || '')) : t.kind === 'folder' ? tr.library.folder : tr.library.file}</span>
+                    {off && <span className="tag unshared" title={tr.library.unsharedTip}><IInfo size={11} /> {tr.library.unshared}</span>}
                     {gone && <span className="tag missing" title={tr.library.missingTip}><IInfo size={11} /> {tr.library.missing}</span>}
                   </div>
-                  <code className="lib-path ellipsis" title={t.path}>{t.path}</code>
+                  {off
+                    ? <div className="lib-path unshared-hint">{tr.library.unsharedPath}</div>
+                    : <code className="lib-path ellipsis" title={t.path}>{t.path}</code>}
                   <EditableText multiline value={t.description} placeholder={tr.library.truthDescPlaceholder} onSave={(v) => upd(t, v)} />
                 </div>
                 <div className="lib-side">
                   <span className="muted">{timeAgo(t.added)}</span>
-                  {gone
+                  {off
+                    ? <button className="btn sm primary" onClick={() => relink(t)}>{t.kind === 'file' ? <IFile size={13} /> : <IFolder size={13} />} {tr.library.attach}</button>
+                    : gone
                     ? <button className="btn sm soft" onClick={() => relink(t)}><IRefresh size={13} /> {tr.library.relink}</button>
                     : <button className="icon-btn" title={tr.common.revealInFinder} onClick={() => revealItemInDir(t.path)}><IReveal /></button>}
                   <button className="icon-btn danger" title={tr.library.detach} onClick={() => projectsApi.apply(path, { op: 'removeTruth', id: t.id }).then(setM)}><ITrash /></button>

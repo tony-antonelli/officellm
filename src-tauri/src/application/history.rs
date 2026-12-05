@@ -51,7 +51,7 @@ impl HistoryService {
         let i = all
             .iter()
             .position(|v| v.id == id)
-            .ok_or(tr!("Không thấy phiên bản này.", "Version not found."))?;
+            .ok_or(tr!("Không tìm thấy phiên bản này.", "Version not found."))?;
         let prev = i.checked_sub(1).map(|j| all[j].clone());
         Ok((all[i].clone(), prev))
     }
@@ -109,7 +109,7 @@ impl HistoryService {
             let label = if last.is_none() {
                 tr!("Phiên bản đầu tiên", "First version")
             } else {
-                tr!("Tự lưu sau khi biên dịch", "Saved after build")
+                tr!("Tự lưu sau khi tạo PDF", "Saved after build")
             };
             self.save_locked(
                 dir,
@@ -219,7 +219,7 @@ impl HistoryService {
             dir,
             Checkpoint {
                 origin: Origin::BeforeRestore,
-                label: &tr!("Trước khi khôi phục", "Before restore"),
+                label: &tr!("Trước khi quay về bản cũ", "Before restore"),
                 conv: None,
             },
         )?;
@@ -235,7 +235,7 @@ impl HistoryService {
         }
         self.finish_restore(
             dir,
-            tr!("Khôi phục về {}", "Restored to {}", Self::label_of(&target)),
+            tr!("Quay về {}", "Restored to {}", Self::label_of(&target)),
         )
     }
 
@@ -246,7 +246,7 @@ impl HistoryService {
             dir,
             Checkpoint {
                 origin: Origin::BeforeRestore,
-                label: &tr!("Trước khi khôi phục", "Before restore"),
+                label: &tr!("Trước khi quay về bản cũ", "Before restore"),
                 conv: None,
             },
         )?;
@@ -260,7 +260,7 @@ impl HistoryService {
         self.finish_restore(
             dir,
             tr!(
-                "Khôi phục {} về {}",
+                "Đưa {} về {}",
                 "Restored {} to {}",
                 path,
                 Self::label_of(&target)
@@ -280,7 +280,7 @@ impl HistoryService {
                 },
             )?
             .ok_or(tr!(
-                "Không lưu được phiên bản khôi phục.",
+                "Chưa quay về được phiên bản cũ. Hãy thử lại.",
                 "Could not save the restored version."
             ))?;
         Ok(summarize(&v, prev.as_ref()))

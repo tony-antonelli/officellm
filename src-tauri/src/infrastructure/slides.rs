@@ -116,7 +116,7 @@ pub fn bundle(dir: &Path, m: &Manifest) -> Result<(String, Vec<String>), String>
     let mut errors = vec![];
     if deck.slides.is_empty() {
         errors.push(tr!(
-            "{}: danh sách slides đang trống.",
+            "{}: bộ slide chưa có slide nào.",
             "{}: the slides list is empty.",
             m.main_file()
         ));

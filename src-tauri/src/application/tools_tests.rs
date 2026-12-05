@@ -1,0 +1,202 @@
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use super::projects::ProjectService;
+use super::registry::Compilers;
+use super::skills::SkillService;
+use super::tools::AppTools;
+use crate::domain::catalog::LlmInfo;
+use crate::domain::skill::MarketSkill;
+use crate::error::AppResult;
+use crate::infrastructure::catalog::{BundledCatalog, JsonRecentStore};
+use crate::infrastructure::fs_skills::FsSkillStore;
+use crate::infrastructure::fs_store::FsProjectStore;
+use crate::infrastructure::slides::SlidesCompiler;
+use crate::infrastructure::tectonic::TectonicCompiler;
+use crate::ports::{AppUi, SkillArchive, SkillMarket, ToolHost};
+use crate::shared::new_id;
+
+struct Ui {
+    yes: Mutex<bool>,
+    asked: Mutex<Vec<String>>,
+    actions: Mutex<Vec<Value>>,
+    trash: PathBuf,
+}
+
+impl AppUi for Ui {
+    fn confirm(&self, message: &str) -> bool {
+        self.asked.lock().unwrap().push(message.into());
+        *self.yes.lock().unwrap()
+    }
+    fn action(&self, action: Value) {
+        self.actions.lock().unwrap().push(action);
+    }
+    fn trash(&self, path: &Path) -> AppResult<()> {
+        crate::infrastructure::app_ui::move_to_trash(path, &self.trash).map(|_| ())
+    }
+}
+
+struct NoMarket;
+
+impl SkillMarket for NoMarket {
+    fn list(&self, _query: &str) -> AppResult<Vec<MarketSkill>> {
+        Ok(vec![])
+    }
+    fn archive(&self, _id: &str) -> AppResult<SkillArchive> {
+        Err("offline".into())
+    }
+}
+
+fn setup() -> (PathBuf, AppTools, Arc<Ui>) {
+    let root = std::env::temp_dir().join(format!("officellm-tools-{}", new_id()));
+    let ui = Arc::new(Ui {
+        yes: Mutex::new(false),
+        asked: Default::default(),
+        actions: Default::default(),
+        trash: root.join("trash"),
+    });
+    let projects = Arc::new(ProjectService::new(
+        Arc::new(FsProjectStore::default()),
+        Arc::new(JsonRecentStore::new(root.join("recent.json"))),
+        Arc::new(BundledCatalog::new(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("..")
+                .join("resources"),
+        )),
+        Compilers::default()
+            .with(Arc::new(TectonicCompiler))
+            .with(Arc::new(SlidesCompiler)),
+    ));
+    let tools = AppTools {
+        projects,
+        skills: Arc::new(SkillService::new(
+            Arc::new(FsSkillStore),
+            Arc::new(NoMarket),
+            root.join("skills-home"),
+        )),
+        ui: ui.clone(),
+        llms: Arc::new(|| {
+            vec![LlmInfo {
+                id: "claude".into(),
+                name: "Claude Code".into(),
+                available: true,
+                supported: true,
+                ..Default::default()
+            }]
+        }),
+        projects_dir: root.join("projects"),
+        assistant_dir: root.join("assistant"),
+    };
+    (root, tools, ui)
+}
+
+#[test]
+fn assistant_tools_manage_projects() {
+    let (root, tools, ui) = setup();
+    let names: Vec<String> = tools
+        .tools()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap().to_string())
+        .collect();
+    assert!(names.contains(&"create_project".into()) && names.contains(&"delete_project".into()));
+
+    let made = tools
+        .call(
+            "create_project",
+            json!({ "name": "Đồ án AI", "prompt": "Viết dàn ý" }),
+        )
+        .unwrap();
+    let path = made["path"].as_str().unwrap().to_string();
+    assert!(Path::new(&path).join("main.tex").is_file());
+    assert_eq!(
+        (made["kind"].as_str(), made["llm"].as_str()),
+        (Some("docs"), Some("claude"))
+    );
+    assert_eq!(
+        ui.actions.lock().unwrap().pop().unwrap(),
+        json!({ "type": "open", "path": path, "prompt": "Viết dàn ý" })
+    );
+    assert!(tools
+        .call("create_project", json!({ "name": "Đồ án AI" }))
+        .unwrap_err()
+        .to_string()
+        .contains("already exists"));
+    let slides = tools
+        .call(
+            "create_project",
+            json!({ "name": "Bảo vệ", "kind": "slides", "open": false }),
+        )
+        .unwrap();
+    assert_eq!(slides["kind"], "slides");
+
+    let listed = tools.call("list_projects", json!({})).unwrap();
+    assert_eq!(listed.as_array().unwrap().len(), 2);
+
+    let renamed = tools
+        .call(
+            "rename_project",
+            json!({ "path": path, "name": "Đồ án học máy" }),
+        )
+        .unwrap();
+    assert_eq!(renamed["name"], "Đồ án học máy");
+    assert_eq!(ui.actions.lock().unwrap().pop().unwrap()["type"], "refresh");
+    assert!(tools
+        .call("set_project_llm", json!({ "path": path, "llm": "codex" }))
+        .is_err());
+
+    assert!(tools
+        .call("project_info", json!({ "path": root.to_string_lossy() }))
+        .is_err());
+    assert!(tools
+        .call(
+            "project_info",
+            json!({ "path": root.join("assistant").to_string_lossy() })
+        )
+        .is_err());
+
+    assert!(tools
+        .call("delete_project", json!({ "path": path }))
+        .is_err());
+    assert!(Path::new(&path).is_dir());
+    *ui.yes.lock().unwrap() = true;
+    tools
+        .call("delete_project", json!({ "path": path }))
+        .unwrap();
+    let left_over: Vec<_> = walk(Path::new(&path));
+    assert!(!Path::new(&path).exists(), "{left_over:?}");
+    assert!(root
+        .join("trash")
+        .join("Đồ án AI")
+        .join("main.tex")
+        .is_file());
+    assert_eq!(ui.asked.lock().unwrap().len(), 2);
+    let left = tools.call("list_projects", json!({})).unwrap();
+    assert_eq!(left.as_array().unwrap().len(), 1);
+    assert!(ui
+        .actions
+        .lock()
+        .unwrap()
+        .contains(&json!({ "type": "closed", "path": path })));
+
+    assert!(tools.call("set_language", json!({ "lang": "fr" })).is_err());
+    tools.call("set_language", json!({ "lang": "en" })).unwrap();
+    assert_eq!(
+        ui.actions.lock().unwrap().pop().unwrap(),
+        json!({ "type": "settings", "patch": { "lang": "en" } })
+    );
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+fn walk(p: &Path) -> Vec<PathBuf> {
+    let Ok(rd) = std::fs::read_dir(p) else {
+        return vec![];
+    };
+    rd.flatten()
+        .flat_map(|e| {
+            let mut v = vec![e.path()];
+            v.extend(walk(&e.path()));
+            v
+        })
+        .collect()
+}

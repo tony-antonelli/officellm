@@ -1,8 +1,11 @@
 import { Hono } from 'hono';
 import { secureHeaders } from 'hono/secure-headers';
 import type { AppEnv } from './env';
+import { CONSOLE_HTML } from './console';
 import { auth } from './routes/auth';
+import { appUpdates, bundlesAdmin } from './routes/bundles';
 import { files } from './routes/files';
+import { catalog, catalogAdmin } from './routes/catalog';
 import { market, marketAdmin } from './routes/market';
 import { me } from './routes/me';
 import { invites, projects } from './routes/projects';
@@ -17,9 +20,17 @@ app.route('/auth', auth);
 app.route('/v1/me', me);
 app.route('/v1/files', files);
 app.route('/v1/market', market);
+app.route('/v1/market', catalog);
 app.route('/v1/projects', projects);
 app.route('/v1/invites', invites);
 app.route('/admin/market', marketAdmin);
+app.route('/admin/market', catalogAdmin);
+app.route('/v1/app', appUpdates);
+app.route('/admin/app', bundlesAdmin);
+app.get('/admin/console', (c) => {
+  c.header('cache-control', 'no-store');
+  return c.html(CONSOLE_HTML);
+});
 
 app.notFound((c) => c.json({ error: 'not_found' }, 404));
 

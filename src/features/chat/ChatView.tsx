@@ -35,6 +35,7 @@ export default function ChatView(props: {
   setAttachments: (f: (a: Attachment[]) => Attachment[]) => void;
   onSend: SendFn;
   onStop: () => void;
+  bare?: boolean;
 }) {
   const { conv, attachments, setAttachments } = props;
   const t = useT();
@@ -122,7 +123,7 @@ export default function ChatView(props: {
           />
           <div className="composer-row">
             <button className="pick-btn icon" title={t.chat.attachTip} onClick={pick}><IPlus size={16} /></button>
-            {locked
+            {props.bare ? null : locked
               ? (agent && agent.id !== WRITER && <span className="pick-btn static" title={t.agents.locked}><IUser size={14} /><span className="ellipsis">{agentName(agent, t)}</span></span>)
               : agents.length > 1 && (
                 <Pick
@@ -131,7 +132,7 @@ export default function ChatView(props: {
                   items={agents.map((a) => ({ value: a.id, label: agentName(a, t) }))}
                 />
               )}
-            {turn.choices && access && turn.choices.access.length > 0 && (
+            {!props.bare && turn.choices && access && turn.choices.access.length > 0 && (
               <Pick
                 icon={ACCESS_ICON[access]} label={t.chat.accesses[access]} tone={`access-${access}`}
                 title={`${t.chat.access}: ${t.chat.accessTips[access]}`} value={access}

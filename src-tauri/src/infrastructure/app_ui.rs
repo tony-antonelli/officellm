@@ -76,7 +76,7 @@ impl AppUi for TauriUi {
     fn trash(&self, path: &Path) -> AppResult<()> {
         let trash = trash_dir().ok_or_else(|| {
             AppError::msg(tr!(
-                "Máy này chưa hỗ trợ xoá dự án từ trợ lý.",
+                "Trên máy này, trợ lý chưa xoá được dự án. Hãy tự xoá thư mục dự án.",
                 "Deleting projects from the assistant is not supported on this system."
             ))
         })?;
@@ -90,7 +90,8 @@ mod tests {
 
     #[test]
     fn trash_keeps_both_when_names_clash() {
-        let root = std::env::temp_dir().join(format!("officellm-trash-{}", crate::shared::new_id()));
+        let root =
+            std::env::temp_dir().join(format!("officellm-trash-{}", crate::shared::new_id()));
         let trash = root.join("trash");
         for _ in 0..2 {
             let p = root.join("Đồ án");

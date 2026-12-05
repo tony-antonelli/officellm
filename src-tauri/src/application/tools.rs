@@ -45,7 +45,12 @@ fn need<'a>(args: &'a Value, key: &str) -> AppResult<&'a str> {
 fn list_arg(args: &Value, key: &str) -> Vec<String> {
     args.get(key)
         .and_then(Value::as_array)
-        .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -76,7 +81,9 @@ impl AppTools {
     fn project(&self, args: &Value) -> AppResult<(PathBuf, Manifest)> {
         let dir = PathBuf::from(need(args, "path")?);
         if dir == self.assistant_dir {
-            return Err(AppError::msg("That folder is the assistant's own workspace, not a project."));
+            return Err(AppError::msg(
+                "That folder is the assistant's own workspace, not a project.",
+            ));
         }
         let m = self.projects.manifest(&dir).map_err(|_| {
             AppError::msg(format!("{} is not an OfficeLLM project.", dir.display()))
@@ -87,7 +94,8 @@ impl AppTools {
     fn change(&self, args: &Value, cmd: ProjectCommand) -> AppResult<Value> {
         let (dir, _) = self.project(args)?;
         let m = self.projects.apply(&dir, cmd)?;
-        self.ui.action(json!({ "type": "refresh", "path": dir.to_string_lossy() }));
+        self.ui
+            .action(json!({ "type": "refresh", "path": dir.to_string_lossy() }));
         Ok(summary(&dir, &m))
     }
 
@@ -117,6 +125,7 @@ impl AppTools {
     fn create(&self, args: &Value) -> AppResult<Value> {
         let name = need(args, "name")?.to_string();
         let kind = str_arg(args, "kind").unwrap_or("docs").to_string();
+        let doc_type = str_arg(args, "doc_type").unwrap_or_default().to_string();
         let templates = self.projects.list_templates();
         let template = match str_arg(args, "template") {
             Some(id) => templates
@@ -125,7 +134,8 @@ impl AppTools {
                 .ok_or_else(|| AppError::msg(format!("Unknown template: {id}")))?,
             None => templates
                 .iter()
-                .find(|t| t.kind == kind)
+                .find(|t| t.kind == kind && t.doc_types.contains(&doc_type))
+                .or_else(|| templates.iter().find(|t| t.kind == kind))
                 .ok_or_else(|| AppError::msg(format!("No template for kind {kind}")))?,
         };
         let parent = str_arg(args, "parent")
@@ -144,10 +154,12 @@ impl AppTools {
             llm,
             template: template.id.clone(),
             kind: template.kind.clone(),
+            doc_type,
         })?;
         let path = dir.to_string_lossy().to_string();
         if args.get("open").and_then(Value::as_bool).unwrap_or(true) {
-            self.ui.action(json!({ "type": "open", "path": path, "prompt": str_arg(args, "prompt") }));
+            self.ui
+                .action(json!({ "type": "open", "path": path, "prompt": str_arg(args, "prompt") }));
         } else {
             self.ui.action(json!({ "type": "refresh", "path": path }));
         }
@@ -157,15 +169,28 @@ impl AppTools {
     fn delete(&self, args: &Value) -> AppResult<Value> {
         let (dir, m) = self.project(args)?;
         let ask = if crate::shared::english() {
-            format!("Move the project \"{}\" to the Trash?\n{}", m.name, dir.display())
+            format!(
+                "Move the project \"{}\" to the Trash?\n{}",
+                m.name,
+                dir.display()
+            )
         } else {
-            format!("Chuyển dự án \"{}\" vào Thùng rác?\n{}", m.name, dir.display())
+            format!(
+                "Chuyển dự án \"{}\" vào Thùng rác?\n{}",
+                m.name,
+                dir.display()
+            )
         };
         if !self.ui.confirm(&ask) {
             return Err(AppError::msg("The user declined. Do not retry."));
         }
         let path = dir.to_string_lossy().to_string();
         self.ui.action(json!({ "type": "closed", "path": path }));
+        if !self.projects.settle(&dir) {
+            return Err(AppError::msg(
+                "The project is still being indexed; try again in a moment.",
+            ));
+        }
         self.ui.trash(&dir)?;
         self.projects.remove_recent(&path);
         self.ui.action(json!({ "type": "refresh", "path": path }));
@@ -179,7 +204,7 @@ impl ToolHost for AppTools {
         let scope = json!({ "type": "string", "enum": ["global", "project"], "description": "global: every project on this computer. project: only the project at path." });
         vec![
             tool("list_projects", "List the user's recent OfficeLLM projects with their paths.", json!({}), &[], true),
-            tool("list_templates", "List project templates (id, name, kind).", json!({}), &[], true),
+            tool("list_templates", "List project templates (id, name, kind, docTypes) and the document types (docTypes) they are meant for.", json!({}), &[], true),
             tool("list_llms", "List the coding agents (LLMs) detected on this computer.", json!({}), &[], true),
             tool("project_info", "Show a project's settings, trusted sources, resources and conversations.", json!({ "path": path }), &["path"], true),
             tool(
@@ -189,6 +214,7 @@ impl ToolHost for AppTools {
                     "name": { "type": "string" },
                     "kind": { "type": "string", "enum": ["docs", "slides"] },
                     "template": { "type": "string", "description": "Template id from list_templates." },
+                    "doc_type": { "type": "string", "description": "Document type id from list_templates, such as thesis, report or defense." },
                     "llm": { "type": "string", "description": "LLM id from list_llms." },
                     "parent": { "type": "string", "description": "Folder to create it in. Defaults to the user's projects folder." },
                     "open": { "type": "boolean" },
@@ -233,12 +259,20 @@ impl ToolHost for AppTools {
                 .filter(|r| Path::new(&r.path) != self.assistant_dir)
                 .map(|r| json!({ "path": r.path, "name": r.name, "kind": r.kind, "llm": r.llm, "exists": r.exists }))
                 .collect::<Vec<_>>())),
-            "list_templates" => Ok(json!(self
-                .projects
-                .list_templates()
-                .into_iter()
-                .map(|t| json!({ "id": t.id, "name": t.name, "kind": t.kind, "description": t.description }))
-                .collect::<Vec<_>>())),
+            "list_templates" => Ok(json!({
+                "templates": self
+                    .projects
+                    .list_templates()
+                    .into_iter()
+                    .map(|t| json!({ "id": t.id, "name": t.name, "kind": t.kind, "docTypes": t.doc_types, "description": t.description }))
+                    .collect::<Vec<_>>(),
+                "docTypes": self
+                    .projects
+                    .doc_types()
+                    .into_iter()
+                    .map(|d| json!({ "id": d.id, "kind": d.kind, "name": d.label.en, "nameVi": d.label.vi }))
+                    .collect::<Vec<_>>(),
+            })),
             "list_llms" => Ok(json!((self.llms)()
                 .into_iter()
                 .map(|l| json!({ "id": l.id, "name": l.name, "installed": l.available && l.supported }))

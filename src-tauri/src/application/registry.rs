@@ -48,7 +48,7 @@ impl Llms {
             .iter()
             .find(|p| p.id() == id)
             .cloned()
-            .ok_or_else(|| AppError::msg(tr!("Không biết LLM \"{}\".", "Unknown LLM \"{}\".", id)))
+            .ok_or_else(|| AppError::msg(tr!("Chưa hỗ trợ AI \"{}\".", "Unknown LLM \"{}\".", id)))
     }
 }
 
@@ -66,7 +66,7 @@ impl Hosts {
     pub fn default_host(&self) -> AppResult<Arc<dyn RunHost>> {
         self.list.first().cloned().ok_or_else(|| {
             AppError::msg(tr!(
-                "Chưa có nơi chạy agent.",
+                "Chưa có chỗ để chạy trợ lý.",
                 "No place to run agents is configured."
             ))
         })
@@ -82,7 +82,7 @@ impl Hosts {
             .cloned()
             .ok_or_else(|| {
                 AppError::msg(tr!(
-                    "Chưa hỗ trợ nơi chạy \"{}\".",
+                    "Chưa hỗ trợ chạy trợ lý ở \"{}\".",
                     "Run host \"{}\" is not supported yet.",
                     id
                 ))

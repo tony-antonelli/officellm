@@ -1,14 +1,15 @@
 import { invoke } from '@tauri-apps/api/core';
 import type {
-  Account, AccountState, Agent, AgentDraft, AgentSession, AuthProvider, BuildState, ChangedFile, CloudProject, Conversation, FileDiff, FileRef, FileStat, InstalledSkill, Invite, Llm, LogEntry, Manifest, MarketSkill, Members, Peer, ProjectCommand, Recent, RuntimeChoices, SetupItem, SharePreview, SkillScope, SourceFile, SyncRole, SyncStatus, Template, TurnOptions, VersionSummary,
+  Account, AccountState, Agent, AgentDraft, DocType, AgentSession, AuthProvider, BuildState, ChangedFile, CloudProject, Conversation, FileDiff, FileRef, FileStat, InstalledSkill, Invite, Llm, LogEntry, Manifest, MarketSkill, Members, Peer, ProjectCommand, Recent, RuntimeChoices, SetupItem, SharePreview, SkillScope, SourceFile, SyncRole, SyncStatus, Template, TurnOptions, UiInfo, UiOutcome, VersionSummary,
 } from '../types';
 
 export const projectsApi = {
   listRecent: () => invoke<Recent[]>('list_recent'),
   removeRecent: (path: string) => invoke<void>('remove_recent', { path }),
   listTemplates: () => invoke<Template[]>('list_templates'),
+  docTypes: () => invoke<DocType[]>('list_doc_types'),
   defaultParentDir: () => invoke<string>('default_parent_dir'),
-  create: (a: { name: string; parent: string; llm: string; template: string; kind: string }) =>
+  create: (a: { name: string; parent: string; llm: string; template: string; kind: string; docType?: string }) =>
     invoke<{ path: string; manifest: Manifest }>('create_project', a),
   open: (path: string) => invoke<Manifest>('open_project', { path }),
   apply: (path: string, op: ProjectCommand) => invoke<Manifest>('project_op', { path, op }),
@@ -65,6 +66,7 @@ export const syncApi = {
   link: (path: string) => invoke<SyncStatus>('sync_link', { path }),
   preview: (path: string) => invoke<SharePreview>('sync_preview', { path }),
   share: (path: string, include: string[]) => invoke<SyncStatus>('sync_share', { path, include }),
+  updateShared: (path: string, include: string[]) => invoke<SyncStatus>('sync_update_shared', { path, include }),
   unlink: (path: string) => invoke<SyncStatus>('sync_unlink', { path }),
   now: (path: string) => invoke<SyncStatus>('sync_now', { path }),
   watch: (path: string) => invoke<void>('sync_watch', { path }),
@@ -99,4 +101,12 @@ export const skillsApi = {
 
 export const setupApi = {
   prepare: (llm: string) => invoke<SetupItem[]>('setup_prepare', { llm }),
+  assistant: (llm: string) => invoke<{ path: string; manifest: Manifest }>('assistant_dir', { llm }),
+};
+
+export const uiApi = {
+  ready: () => invoke<boolean>('ui_ready'),
+  info: () => invoke<UiInfo>('ui_info'),
+  check: () => invoke<UiOutcome>('ui_check'),
+  apply: () => invoke<boolean>('ui_apply'),
 };

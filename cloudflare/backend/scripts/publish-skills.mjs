@@ -60,6 +60,8 @@ for (const [id, info] of Object.entries(config.skills)) {
     description: fm.description ?? '',
     version,
     tags: info.tags ?? [],
+    docTypes: info.docTypes ?? [],
+    languages: info.languages ?? ['vi', 'en'],
     author: info.author ?? config.author ?? '',
     files: files.length,
   };

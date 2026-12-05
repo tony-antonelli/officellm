@@ -196,6 +196,7 @@ fn create_build_and_chat() {
             llm: "fake".into(),
             template: "bao-cao-chung".into(),
             kind: String::new(),
+            doc_type: String::new(),
         })
         .unwrap();
     assert_eq!((m.kind(), m.main_file()), ("docs", "main.tex"));

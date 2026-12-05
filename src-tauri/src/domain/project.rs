@@ -43,6 +43,32 @@ pub struct Truth {
     pub kind: EntryKind,
     pub description: String,
     pub added: u64,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub inactive: bool,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub label: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub origin: String,
+}
+
+impl Truth {
+    pub fn unshared(&self) -> Truth {
+        let label = if self.label.is_empty() {
+            std::path::Path::new(&self.path)
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_default()
+        } else {
+            self.label.clone()
+        };
+        Truth {
+            path: String::new(),
+            inactive: true,
+            label,
+            origin: String::new(),
+            ..self.clone()
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Default, Debug, PartialEq)]
@@ -55,6 +81,8 @@ pub struct Resource {
     pub title: String,
     pub description: String,
     pub added: u64,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub origin: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Default, Debug)]
@@ -81,6 +109,8 @@ pub struct Manifest {
     pub kind: String,
     pub llm: String,
     pub template: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub doc_types: Vec<String>,
     pub main: String,
     pub created: u64,
     pub truth: Vec<Truth>,
@@ -98,6 +128,11 @@ pub enum Change {
         description: String,
     },
     RemoveTruth(String),
+    AttachTruth {
+        id: String,
+        path: String,
+        kind: EntryKind,
+    },
     AddResources(Vec<Resource>),
     UpdateResource {
         id: String,
@@ -192,6 +227,13 @@ impl Manifest {
                 }
             }
             Change::RemoveTruth(id) => self.truth.retain(|t| t.id != id),
+            Change::AttachTruth { id, path, kind } => {
+                if let Some(t) = self.truth.iter_mut().find(|t| t.id == id) {
+                    t.path = path;
+                    t.kind = kind;
+                    t.inactive = false;
+                }
+            }
             Change::AddResources(items) => self.resources.extend(items),
             Change::UpdateResource {
                 id,

@@ -23,22 +23,22 @@ export const isEditable = (f: string) => /\.(tex|bib|sty|cls|bst|html|css|json)$
 const SAVE_DELAY = 700;
 
 const theme = EditorView.theme({
-  '&': { height: '100%', fontSize: '13.5px', backgroundColor: '#fff' },
+  '&': { height: '100%', fontSize: '13.5px', backgroundColor: 'var(--card)', color: 'var(--text)' },
   '.cm-scroller': { fontFamily: 'ui-monospace, "SF Mono", Menlo, monospace', lineHeight: '1.65' },
-  '.cm-content': { padding: '12px 0 40vh', caretColor: '#18181b' },
-  '.cm-gutters': { backgroundColor: '#fff', border: 'none', color: '#b4b4bc', paddingLeft: '6px' },
-  '.cm-activeLineGutter': { backgroundColor: 'transparent', color: '#3f3f46' },
+  '.cm-content': { padding: '12px 0 40vh', caretColor: 'var(--text)' },
+  '.cm-gutters': { backgroundColor: 'var(--card)', border: 'none', color: 'var(--faint)', paddingLeft: '6px' },
+  '.cm-activeLineGutter': { backgroundColor: 'transparent', color: 'var(--text-2)' },
   '.cm-activeLine': { backgroundColor: 'rgba(24,24,27,.03)' },
-  '.cm-selectionBackground, &.cm-focused .cm-selectionBackground, ::selection': { backgroundColor: '#d6e4fd !important' },
+  '.cm-selectionBackground, &.cm-focused .cm-selectionBackground, ::selection': { backgroundColor: 'color-mix(in srgb, var(--accent) 24%, transparent) !important' },
   '.cm-line': { padding: '0 16px 0 8px' },
-  '.cm-tooltip': { border: '1px solid #e2e2e6', borderRadius: '10px', boxShadow: '0 8px 24px rgba(24,24,27,.1)', overflow: 'hidden' },
+  '.cm-tooltip': { border: '1px solid var(--line)', backgroundColor: 'var(--card)', borderRadius: '10px', boxShadow: '0 8px 24px rgba(0,0,0,.14)', overflow: 'hidden' },
   '.cm-tooltip-autocomplete > ul': { fontFamily: 'ui-monospace, "SF Mono", Menlo, monospace', fontSize: '12.5px', maxHeight: '16em' },
   '.cm-tooltip-autocomplete > ul > li': { padding: '3px 10px !important' },
-  '.cm-tooltip-autocomplete > ul > li[aria-selected]': { backgroundColor: '#ededf0', color: '#18181b' },
-  '.cm-completionDetail': { color: '#8f8f99', fontStyle: 'normal', marginLeft: '10px', fontFamily: 'inherit' },
-  '.cm-panels': { backgroundColor: '#fafafa', borderColor: '#ececef' },
-  '.cm-searchMatch': { backgroundColor: '#fdf3dc' },
-  '.cm-matchingBracket': { backgroundColor: '#e8f0fe', outline: 'none' },
+  '.cm-tooltip-autocomplete > ul > li[aria-selected]': { backgroundColor: 'var(--row-active)', color: 'var(--text)' },
+  '.cm-completionDetail': { color: 'var(--faint)', fontStyle: 'normal', marginLeft: '10px', fontFamily: 'inherit' },
+  '.cm-panels': { backgroundColor: 'var(--bg-2)', borderColor: 'var(--line)', color: 'var(--text)' },
+  '.cm-searchMatch': { backgroundColor: 'var(--warn-soft)' },
+  '.cm-matchingBracket': { backgroundColor: 'var(--accent-soft)', outline: 'none' },
 });
 
 const errText = (e: unknown) => String((e as { message?: string })?.message ?? e);

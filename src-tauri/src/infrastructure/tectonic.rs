@@ -59,7 +59,7 @@ impl DocumentCompiler for TectonicCompiler {
             return CompileOutput {
                 ok: false,
                 errors: vec![tr!(
-                    "Chưa cài Tectonic. macOS: brew install tectonic · Windows: winget install tectonic · Linux: xem tectonic-typesetting.github.io",
+                    "Máy chưa có Tectonic, công cụ để tạo PDF. Cài trên macOS: brew install tectonic · Windows: winget install tectonic · Linux: xem tectonic-typesetting.github.io",
                     "Tectonic is not installed. macOS: brew install tectonic · Windows: winget install tectonic · Linux: see tectonic-typesetting.github.io"
                 )],
                 log: String::new(),

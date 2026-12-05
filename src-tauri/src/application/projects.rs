@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use super::guide;
 use super::registry::Compilers;
-use crate::domain::catalog::{resolve_path_input, FileStat, Recent, SourceFile, Template};
+use crate::domain::catalog::{resolve_path_input, DocType, FileStat, Recent, SourceFile, Template};
 use crate::domain::project::{
     Change, Conversation, Manifest, Resource, ResourceKind, Truth, ASSISTANT_KIND,
 };
@@ -31,6 +31,10 @@ pub enum ProjectCommand {
     },
     RemoveTruth {
         id: String,
+    },
+    AttachTruth {
+        id: String,
+        path: String,
     },
     AddResourceFiles {
         paths: Vec<String>,
@@ -67,6 +71,7 @@ pub struct NewProject {
     pub llm: String,
     pub template: String,
     pub kind: String,
+    pub doc_type: String,
 }
 
 pub struct ProjectService {
@@ -97,7 +102,11 @@ impl ProjectService {
             .into_iter()
             .map(|mut r| {
                 let dir = Path::new(&r.path);
-                r.exists = self.store.exists(dir);
+                r.exists = if r.package.is_empty() {
+                    self.store.exists(dir)
+                } else {
+                    Path::new(&r.package).is_file()
+                };
                 r.has_pdf = r.exists && self.pdf_path(dir).map(|p| p.is_file()).unwrap_or(false);
                 r
             })
@@ -108,6 +117,10 @@ impl ProjectService {
         self.recent.remove(path);
     }
 
+    pub fn doc_types(&self) -> Vec<DocType> {
+        self.templates.doc_types()
+    }
+
     pub fn list_templates(&self) -> Vec<Template> {
         let mut list = self.templates.list();
         list.sort_by(|a, b| a.name.cmp(&b.name));
@@ -115,8 +128,14 @@ impl ProjectService {
     }
 
     fn touch_recent(&self, dir: &Path, m: &Manifest) {
+        let package = std::fs::read(dir.join(".officellm/package.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+            .and_then(|v| v.get("source").and_then(|s| s.as_str()).map(str::to_string))
+            .unwrap_or_default();
         self.recent.touch(Recent {
             path: dir.to_string_lossy().to_string(),
+            package,
             name: m.name.clone(),
             kind: m.kind().to_string(),
             llm: m.llm.clone(),
@@ -128,7 +147,7 @@ impl ProjectService {
     pub fn create(&self, req: NewProject) -> AppResult<(PathBuf, Manifest)> {
         let name = req.name.trim().to_string();
         if name.is_empty() {
-            return Err(tr!("Chưa đặt tên dự án.", "The project has no name.").into());
+            return Err(tr!("Hãy đặt tên cho dự án.", "The project has no name.").into());
         }
         let dir = req.parent.join(safe_name(&name));
         self.store.create_dir(&dir)?;
@@ -140,7 +159,7 @@ impl ProjectService {
         } else {
             req.kind
         };
-        let m = Manifest::new(
+        let mut m = Manifest::new(
             name,
             kind,
             req.llm,
@@ -149,11 +168,20 @@ impl ProjectService {
             new_id(),
             now_ms(),
         );
+        m.doc_types = if req.doc_type.trim().is_empty() {
+            tpl.doc_types
+        } else {
+            vec![req.doc_type.trim().to_string()]
+        };
         self.compilers.for_kind(m.kind())?;
         self.store.save(&dir, &m)?;
         self.refresh_guide(&dir, &m)?;
         self.touch_recent(&dir, &m);
         Ok((dir, m))
+    }
+
+    pub fn settle(&self, dir: &Path) -> bool {
+        guide::settle(dir, std::time::Duration::from_secs(20))
     }
 
     pub fn manifest(&self, dir: &Path) -> AppResult<Manifest> {
@@ -216,7 +244,7 @@ impl ProjectService {
                     .collect();
                 if found.is_empty() {
                     return Err(tr!(
-                        "Không tìm thấy đường dẫn nào trên máy.",
+                        "Không tìm thấy tệp hay thư mục nào ở các đường dẫn này.",
                         "None of these paths exist on this computer."
                     )
                     .into());
@@ -230,6 +258,7 @@ impl ProjectService {
                             path: f.path,
                             description: description.clone(),
                             added: now,
+                            ..Default::default()
                         })
                         .collect(),
                 )
@@ -238,6 +267,24 @@ impl ProjectService {
                 Change::UpdateTruth { id, description }
             }
             ProjectCommand::RemoveTruth { id } => Change::RemoveTruth(id),
+            ProjectCommand::AttachTruth { id, path } => {
+                let Some(found) = self
+                    .inspect_paths(dir, std::slice::from_ref(&path))
+                    .into_iter()
+                    .find(|f| f.exists)
+                else {
+                    return Err(tr!(
+                        "Không tìm thấy tệp hay thư mục ở đường dẫn này.",
+                        "This path does not exist on this computer."
+                    )
+                    .into());
+                };
+                Change::AttachTruth {
+                    id,
+                    kind: self.store.entry_kind(Path::new(&found.path)),
+                    path: found.path,
+                }
+            }
             ProjectCommand::AddResourceFiles {
                 paths,
                 title,
@@ -269,6 +316,7 @@ impl ProjectService {
                         title,
                         description: description.clone(),
                         added: now,
+                        origin: String::new(),
                     });
                 }
                 Change::AddResources(items)
@@ -285,6 +333,7 @@ impl ProjectService {
                 title,
                 description,
                 added: now,
+                origin: String::new(),
             }]),
             ProjectCommand::UpdateResource {
                 id,
@@ -374,7 +423,7 @@ impl ProjectService {
         let src = self.pdf_path(dir)?;
         if !src.is_file() {
             return Err(tr!(
-                "Chưa có PDF để xuất. Hãy chờ build xong.",
+                "Chưa có PDF để xuất. Hãy chờ PDF tạo xong.",
                 "There is no PDF to export yet. Wait for the build to finish."
             )
             .into());
@@ -393,7 +442,7 @@ impl ProjectService {
         let c = self.compilers.for_kind(m.kind())?;
         if !c.is_source(Path::new(rel)) {
             return Err(tr!(
-                "Không mở được tệp này trong trình soạn: {}",
+                "Không mở được tệp này để soạn: {}",
                 "This file cannot be opened in the editor: {}",
                 rel
             )

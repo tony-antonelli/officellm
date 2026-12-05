@@ -175,6 +175,7 @@ pub struct ExternalItem {
     pub exists: bool,
     pub files: u64,
     pub bytes: u64,
+    pub shared: bool,
 }
 
 #[derive(Serialize, Clone, Debug)]

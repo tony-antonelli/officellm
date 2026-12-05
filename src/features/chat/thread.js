@@ -43,6 +43,11 @@ function toolTitle(name, input = {}) {
     case 'AskUserQuestion': return [t.ask, (input.questions || []).map((q) => q.question).join(' · ')];
     case 'ToolSearch': return [t.loadTools, input.query];
   }
+  if (name.startsWith('mcp__officellm__')) {
+    const label = t.app[n] || n.replace(/_/g, ' ');
+    const target = input.name || input.id || input.query || (input.path ? short(input.path).replace(/^.*\//, '') : '') || input.lang || '';
+    return [label, String(target)];
+  }
   if (name.startsWith('mcp__Claude_Browser__')) {
     const a = input.action ? ` ${input.action}` : '';
     if (n === 'navigate') return [t.browser, t.open(input.url)];
@@ -102,10 +107,56 @@ export class Thread {
   reset() {
     for (const s of this.streams) s.stop();
     this.streams.clear(); this.stream = null;
-    this.draft = null; this.root.innerHTML = ''; this.tools.clear(); this.plan = null; this.cur = null; this.curText = ''; this.think = null; this.spark = null; }
+    this.draft = null; this.steps = null; this.root.innerHTML = ''; this.tools.clear(); this.plan = null; this.cur = null; this.curText = ''; this.think = null; this.spark = null; }
 
   nearBottom() { const m = this.scroller; if (!m) return false; return m.scrollHeight - m.scrollTop - m.clientHeight < 160; }
   scroll(force = false) { if (!this.root.isConnected || !this.scroller) return; if (force || this.nearBottom()) this.scroller.scrollTop = this.scroller.scrollHeight; }
+  group() {
+    if (this.steps) return this.steps;
+    const d = el('details', 'steps');
+    d.open = !this.replaying;
+    const sum = el('summary');
+    const lbl = el('span', 'steps-lbl');
+    const more = el('span', 'steps-more');
+    sum.append(el('span', 'steps-ic'), lbl, more);
+    const body = el('div', 'steps-body');
+    d.append(sum, body);
+    this.steps = { d, lbl, more, body, titles: [], live: !this.replaying, err: false };
+    this.append(d);
+    this.stepsLabel();
+    return this.steps;
+  }
+  stepsLabel() {
+    const g = this.steps;
+    if (!g) return;
+    const t = getT().thread;
+    const n = g.titles.length;
+    g.d.classList.toggle('live', g.live);
+    g.d.classList.toggle('has-err', g.err);
+    if (g.live) { g.lbl.textContent = t.working; g.more.textContent = n ? g.titles[n - 1] : ''; return; }
+    g.lbl.textContent = n === 1 ? g.titles[0] : n ? t.steps(n) : t.thought;
+    g.more.textContent = n > 1 ? g.titles.slice(-3).join(' · ') : '';
+  }
+  step(node, title) {
+    const g = this.group();
+    if (title != null) g.titles.push(title);
+    g.body.append(node);
+    if (!this.replaying && node.nodeType === 1) {
+      node.classList.add('enter');
+      node.addEventListener('animationend', () => node.classList.remove('enter'), { once: true });
+    }
+    this.stepsLabel();
+    this.scroll();
+    return node;
+  }
+  closeSteps() {
+    const g = this.steps;
+    if (!g) return;
+    g.live = false;
+    if (!g.err) g.d.open = false;
+    this.stepsLabel();
+    this.steps = null;
+  }
   append(node) {
     if (!this.replaying && node.nodeType === 1) {
       node.classList.add('enter');
@@ -123,8 +174,8 @@ export class Thread {
     return s;
   }
 
-  system(text) { return this.append(el('div', 'msg system', text)); }
-  error(text) { return this.append(el('div', 'msg error', text)); }
+  system(text) { this.closeSteps(); return this.append(el('div', 'msg system', text)); }
+  error(text) { this.closeSteps(); return this.append(el('div', 'msg error', text)); }
   divider(text) { const d = el('div', 'divider'); d.append(el('span', null, text)); return this.append(d); }
 
   context(info) {
@@ -200,14 +251,16 @@ export class Thread {
       div.append(card);
     }
     this.endText();
+    this.closeSteps();
     this.append(div);
     this.scroll(true);
     return div;
   }
 
-  assistant(text) { this.endText(); const d = el('div', 'msg assistant md'); d.innerHTML = md(text); return this.append(d); }
+  assistant(text) { this.endText(); this.closeSteps(); const d = el('div', 'msg assistant md'); d.innerHTML = md(text); return this.append(d); }
   textStart() {
     this.endText();
+    this.closeSteps();
     this.cur = this.append(el('div', 'msg assistant md'));
     this.curText = '';
     this.stream = this.streamInto(this.cur);
@@ -232,7 +285,7 @@ export class Thread {
     d.append(sum);
     if (text && text.trim()) { const b = el('div', 'md'); b.innerHTML = md(text); d.append(b); }
     else sum.addEventListener('click', (e) => e.preventDefault());
-    return this.append(d);
+    return this.step(d);
   }
   thinkingStart() {
     this.endText();
@@ -243,7 +296,7 @@ export class Thread {
     d.append(sum);
     this.think = { d, text: '', body: null, stream: null };
     if (this.spark) { this.spark.remove(); this.spark = null; }
-    return this.append(d);
+    return this.step(d);
   }
   thinkingDelta(t) {
     if (!this.think) this.thinkingStart();
@@ -277,7 +330,7 @@ export class Thread {
     row.append(detail);
     row._detail = detail;
     this.tools.set(id, row);
-    return this.append(row);
+    return this.step(row, [verb, target].filter(Boolean).join(' '));
   }
 
   toolResult(id, text, isError, images = []) {
@@ -294,11 +347,17 @@ export class Thread {
       const out = el('pre', 'out' + (isError ? ' err' : ''), t.length > 6000 ? t.slice(0, 6000) + '\n…' : t);
       row._detail.append(out);
     }
-    if (isError) row.querySelector('summary').append(el('span', 'badge', getT().thread.error));
+    if (isError) {
+      row.querySelector('summary').append(el('span', 'badge', getT().thread.error));
+      const g = this.steps;
+      if (g && g.body.contains(row)) { g.err = true; this.stepsLabel(); }
+      else { const d = row.closest('details.steps'); if (d) d.classList.add('has-err'); }
+    }
   }
 
   permission(info, decide) {
     this.endText();
+    this.closeSteps();
     const card = el('div', 'perm');
     const [verb, target] = toolTitle(info.tool_name, info.input || {});
     const head = el('div', 'perm-head');
@@ -387,9 +446,10 @@ export class Thread {
     if (on && !this.spark) { this.spark = el('div', 'spark', '✻'); this.root.append(this.spark); this.scroll(); }
     else if (on && this.spark && this.spark !== this.root.lastElementChild) this.root.append(this.spark);
     if (!on && this.spark) { this.spark.remove(); this.spark = null; }
+    if (!on) this.closeSteps();
   }
 
-  meta(text) { return this.append(el('div', 'meta', text)); }
+  meta(text) { this.closeSteps(); return this.append(el('div', 'meta', text)); }
 
   replay(events) {
     this.replaying = true;
@@ -401,10 +461,11 @@ export class Thread {
       else if (e.kind === 'tool') this.tool(e.id, e.name, e.input);
       else if (e.kind === 'tool_result') this.toolResult(e.id, e.text, e.isError, e.images || []);
       else if (e.kind === 'divider') this.divider(e.text);
-      else if (e.kind === 'meta') { this.endText(); this.planFinish(); if (e.text) this.meta(e.text); }
+      else if (e.kind === 'meta') { this.endText(); this.planFinish(); this.closeSteps(); if (e.text) this.meta(e.text); }
       else if (e.kind === 'error') this.error(e.text);
     }
     this.planFinish();
+    this.closeSteps();
     this.replaying = false;
     this.scroll(true);
   }

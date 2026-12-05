@@ -103,7 +103,7 @@ impl PendingRedirect for Pending {
             }
             if Instant::now() >= deadline {
                 return Err(tr!(
-                    "Hết thời gian chờ đăng nhập. Hãy thử lại.",
+                    "Quá thời gian đăng nhập. Hãy thử lại.",
                     "Timed out waiting for sign-in. Please try again."
                 )
                 .into());

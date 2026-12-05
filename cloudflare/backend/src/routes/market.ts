@@ -1,12 +1,12 @@
-import { Hono } from 'hono';
+import { Hono, type MiddlewareHandler } from 'hono';
 import { safeEqual, sha256HexBytes } from '../crypto';
 import type { AppEnv } from '../env';
 
-const ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
-const VERSION = /^[0-9A-Za-z][0-9A-Za-z.+-]{0,31}$/;
-const MAX_ARCHIVE = 50 * 1024 * 1024;
+export const ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
+export const VERSION = /^[0-9A-Za-z][0-9A-Za-z.+-]{0,31}$/;
+export const MAX_ARCHIVE = 50 * 1024 * 1024;
 const LIST_LIMIT = 200;
-const ZIP_MAGIC = [0x50, 0x4b, 0x03, 0x04];
+export const ZIP_MAGIC = [0x50, 0x4b, 0x03, 0x04];
 
 type Row = {
   id: string;
@@ -22,6 +22,8 @@ type Row = {
   object_key: string;
   created_at: number;
   updated_at: number;
+  doc_types: string;
+  languages: string;
 };
 
 type Meta = {
@@ -32,6 +34,8 @@ type Meta = {
   tags: string[];
   author: string;
   files: number;
+  docTypes: string[];
+  languages: string[];
 };
 
 const toSkill = (r: Row) => ({
@@ -41,6 +45,8 @@ const toSkill = (r: Row) => ({
   description: r.description,
   version: r.version,
   tags: JSON.parse(r.tags) as string[],
+  docTypes: JSON.parse(r.doc_types || '[]') as string[],
+  languages: JSON.parse(r.languages || '[]') as string[],
   author: r.author,
   size: r.size,
   files: r.files,
@@ -48,7 +54,14 @@ const toSkill = (r: Row) => ({
   updatedAt: r.updated_at,
 });
 
-const text = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+export const text = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+const DOC_TYPE = /^[a-z][a-z0-9-]{0,31}$/;
+export const docTypeList = (v: unknown) =>
+  Array.isArray(v) ? [...new Set(v.map((t) => text(t, 32)).filter((t) => DOC_TYPE.test(t)))].slice(0, 12) : [];
+
+const LANGUAGE = /^[a-z]{2}$/;
+export const languageList = (v: unknown) =>
+  Array.isArray(v) ? [...new Set(v.map((t) => text(t, 2).toLowerCase()).filter((t) => LANGUAGE.test(t)))].slice(0, 8) : [];
 
 export const parseMeta = (raw: string | undefined): Meta | null => {
   if (!raw) return null;
@@ -66,6 +79,8 @@ export const parseMeta = (raw: string | undefined): Meta | null => {
     tags: Array.isArray(v.tags) ? v.tags.map((t) => text(t, 40)).filter(Boolean).slice(0, 12) : [],
     author: text(v.author, 120),
     files: Number.isInteger(v.files) && (v.files as number) > 0 ? (v.files as number) : 0,
+    docTypes: docTypeList(v.docTypes),
+    languages: languageList(v.languages),
   };
   return meta.title && meta.summary && VERSION.test(meta.version) ? meta : null;
 };
@@ -74,7 +89,12 @@ const objectKey = (id: string, version: string) => `market/skills/${id}/${versio
 
 export const market = new Hono<AppEnv>();
 
+const forDocType = (docType: string) => (s: { docTypes: string[] }) => !docType || !s.docTypes.length || s.docTypes.includes(docType);
+const forLanguage = (lang: string) => (s: { languages: string[] }) => !lang || !s.languages.length || s.languages.includes(lang);
+
 market.get('/skills', async (c) => {
+  const docType = (c.req.query('docType') ?? '').trim();
+  const lang = (c.req.query('lang') ?? '').trim().toLowerCase();
   const q = (c.req.query('q') ?? '').trim().toLowerCase().slice(0, 80);
   const like = `%${q.replace(/[%_\\]/g, (m) => `\\${m}`)}%`;
   const { results } = q
@@ -86,7 +106,7 @@ market.get('/skills', async (c) => {
       ).bind(like, LIST_LIMIT).all<Row>()
     : await c.env.DB.prepare('SELECT * FROM market_skills ORDER BY updated_at DESC LIMIT ?1').bind(LIST_LIMIT).all<Row>();
   c.header('cache-control', 'public, max-age=60');
-  return c.json({ skills: results.map(toSkill) });
+  return c.json({ skills: results.map(toSkill).filter(forDocType(docType)).filter(forLanguage(lang)) });
 });
 
 market.get('/skills/:id', async (c) => {
@@ -116,14 +136,16 @@ market.get('/skills/:id/archive', async (c) => {
 
 export const marketAdmin = new Hono<AppEnv>();
 
-marketAdmin.use('*', async (c, next) => {
+export const requireAdmin: MiddlewareHandler<AppEnv> = async (c, next) => {
   const expected = c.env.ADMIN_TOKEN;
   if (!expected) return c.json({ error: 'not_found' }, 404);
   const header = c.req.header('authorization') ?? '';
   const token = header.startsWith('Bearer ') ? header.slice(7) : '';
   if (!token || !safeEqual(token, expected)) return c.json({ error: 'unauthorized' }, 401);
   await next();
-});
+};
+
+marketAdmin.use('*', requireAdmin);
 
 marketAdmin.put('/skills/:id', async (c) => {
   const id = c.req.param('id');
@@ -146,13 +168,13 @@ marketAdmin.put('/skills/:id', async (c) => {
   const previous = await c.env.DB.prepare('SELECT object_key FROM market_skills WHERE id = ?1').bind(id).first<{ object_key: string }>();
   const now = Date.now();
   await c.env.DB.prepare(
-    `INSERT INTO market_skills (id, title, summary, description, version, tags, author, size, files, sha256, object_key, created_at, updated_at)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12)
+    `INSERT INTO market_skills (id, title, summary, description, version, tags, author, size, files, sha256, object_key, created_at, updated_at, doc_types, languages)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12, ?13, ?14)
      ON CONFLICT (id) DO UPDATE SET title = excluded.title, summary = excluded.summary, description = excluded.description,
        version = excluded.version, tags = excluded.tags, author = excluded.author, size = excluded.size, files = excluded.files,
-       sha256 = excluded.sha256, object_key = excluded.object_key, updated_at = excluded.updated_at`,
+       sha256 = excluded.sha256, object_key = excluded.object_key, updated_at = excluded.updated_at, doc_types = excluded.doc_types, languages = excluded.languages`,
   ).bind(id, meta.title, meta.summary, meta.description, meta.version, JSON.stringify(meta.tags), meta.author,
-    bytes.byteLength, meta.files, sha256, key, now).run();
+    bytes.byteLength, meta.files, sha256, key, now, JSON.stringify(meta.docTypes), JSON.stringify(meta.languages)).run();
   if (previous && previous.object_key !== key) await c.env.BUCKET.delete(previous.object_key);
 
   const row = await c.env.DB.prepare('SELECT * FROM market_skills WHERE id = ?1').bind(id).first<Row>();

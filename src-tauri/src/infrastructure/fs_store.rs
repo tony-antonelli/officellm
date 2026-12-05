@@ -135,7 +135,7 @@ impl FsProjectStore {
             ))
         })?;
         serde_json::from_str(&text)
-            .map_err(|e| AppError::msg(tr!("{} hỏng: {}", "{} is corrupt: {}", MANIFEST, e)))
+            .map_err(|e| AppError::msg(tr!("{} bị lỗi: {}", "{} is corrupt: {}", MANIFEST, e)))
     }
 
     fn write_manifest(dir: &Path, m: &Manifest) -> AppResult<()> {
@@ -158,7 +158,7 @@ impl ProjectStore for FsProjectStore {
                 .unwrap_or(false)
         {
             return Err(AppError::msg(tr!(
-                "Thư mục {} đã có và không trống.",
+                "Thư mục {} đã có sẵn và đang chứa tệp khác. Hãy đặt tên khác.",
                 "The folder {} already exists and is not empty.",
                 dir.display()
             )));

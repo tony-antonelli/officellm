@@ -17,6 +17,15 @@ const DEFAULT_API: &str = match option_env!("OFFICELLM_API") {
     None => "http://127.0.0.1:8787",
 };
 
+pub fn api_base() -> String {
+    std::env::var("OFFICELLM_API")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| DEFAULT_API.to_string())
+        .trim_end_matches('/')
+        .to_string()
+}
+
 const ENCODING: &str = "x-blob-encoding";
 const GZIP: &str = "gzip";
 const MIN_PACK: usize = 512;
@@ -97,12 +106,12 @@ struct ExchangeReply {
 fn offline(e: ureq::Error) -> AppError {
     match e {
         ureq::Error::StatusCode(code) => AppError::msg(tr!(
-            "Máy chủ OfficeLLM trả lỗi {}. Hãy thử lại.",
+            "OfficeLLM đang gặp sự cố (mã {}). Hãy thử lại sau ít phút.",
             "The OfficeLLM server returned error {}. Please try again.",
             code
         )),
         other => AppError::msg(tr!(
-            "Không kết nối được máy chủ OfficeLLM ({}).",
+            "Không kết nối được OfficeLLM. Hãy kiểm tra mạng rồi thử lại. ({})",
             "Could not reach the OfficeLLM server ({}).",
             other
         )),
@@ -111,10 +120,7 @@ fn offline(e: ureq::Error) -> AppError {
 
 impl HttpCloud {
     pub fn from_env() -> Self {
-        let base = std::env::var("OFFICELLM_API")
-            .ok()
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or_else(|| DEFAULT_API.to_string());
+        let base = api_base();
         let agent = ureq::Agent::config_builder()
             .timeout_global(Some(Duration::from_secs(20)))
             .build()
@@ -162,7 +168,7 @@ impl CloudAuth for HttpCloud {
             Ok(mut r) => r.body_mut().read_json().map_err(offline)?,
             Err(ureq::Error::StatusCode(400)) => {
                 return Err(tr!(
-                    "Mã đăng nhập đã hết hạn. Hãy đăng nhập lại.",
+                    "Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại.",
                     "The sign-in code expired. Please sign in again."
                 )
                 .into())
@@ -223,7 +229,7 @@ impl SkillMarket for HttpCloud {
             Ok(r) => r,
             Err(ureq::Error::StatusCode(404)) => {
                 return Err(tr!(
-                    "Skill này không còn trên Market.",
+                    "Kỹ năng này không còn trong Kho kỹ năng.",
                     "This skill is no longer on the Market."
                 )
                 .into())
@@ -269,7 +275,7 @@ fn fail(e: ureq::Error) -> CloudFail {
         ureq::Error::StatusCode(404) | ureq::Error::StatusCode(410) => CloudFail::NotFound,
         ureq::Error::StatusCode(409) => CloudFail::Conflict,
         ureq::Error::StatusCode(code) => CloudFail::Other(tr!(
-            "Máy chủ OfficeLLM trả lỗi {}.",
+            "OfficeLLM đang gặp sự cố (mã {}). Hãy thử lại sau ít phút.",
             "The OfficeLLM server returned error {}.",
             code
         )),
@@ -468,6 +474,52 @@ impl ProjectCloud for HttpCloud {
             "/v1/invites/accept",
             json!({ "token": invite }),
         )
+    }
+}
+
+impl crate::ports::CatalogSource for HttpCloud {
+    fn catalog(&self) -> AppResult<crate::domain::catalog::RemoteCatalog> {
+        let mut r = self
+            .agent
+            .get(self.url("/v1/market/catalog"))
+            .call()
+            .map_err(offline)?;
+        r.body_mut().read_json().map_err(offline)
+    }
+
+    fn template_archive(&self, id: &str) -> AppResult<SkillArchive> {
+        let path = format!("/v1/market/templates/{}/archive", urlencoding_path(id));
+        let mut r = match self.agent.get(self.url(&path)).call() {
+            Ok(r) => r,
+            Err(ureq::Error::StatusCode(404)) => {
+                return Err(tr!(
+                    "Mẫu này không còn nữa.",
+                    "This template is no longer on the server."
+                )
+                .into())
+            }
+            Err(e) => return Err(offline(e)),
+        };
+        let header = |name: &str| {
+            r.headers()
+                .get(name)
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or_default()
+                .to_string()
+        };
+        let version = header("x-template-version");
+        let sha256 = header("x-template-sha256");
+        let bytes = r
+            .body_mut()
+            .with_config()
+            .limit(MAX_ARCHIVE)
+            .read_to_vec()
+            .map_err(offline)?;
+        Ok(SkillArchive {
+            bytes,
+            version,
+            sha256,
+        })
     }
 }
 

@@ -26,6 +26,7 @@ pub struct InstalledSkill {
     pub scope: SkillScope,
     pub path: String,
     pub source: Option<SkillSource>,
+    pub languages: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
@@ -37,6 +38,8 @@ pub struct MarketSkill {
     pub description: String,
     pub version: String,
     pub tags: Vec<String>,
+    pub doc_types: Vec<String>,
+    pub languages: Vec<String>,
     pub author: String,
     pub size: u64,
     pub files: u64,
@@ -54,12 +57,30 @@ pub fn valid_name(name: &str) -> bool {
 pub struct Frontmatter {
     pub name: Option<String>,
     pub description: Option<String>,
+    pub languages: Vec<String>,
+}
+
+pub fn fits_language(languages: &[String], lang: &str) -> bool {
+    languages.is_empty() || languages.iter().any(|l| l.eq_ignore_ascii_case(lang))
+}
+
+fn list(v: &str) -> Vec<String> {
+    v.trim_matches(|c| c == '[' || c == ']')
+        .split(',')
+        .map(|x| {
+            x.trim()
+                .trim_matches(|c| c == '"' || c == '\'')
+                .to_lowercase()
+        })
+        .filter(|x| !x.is_empty())
+        .collect()
 }
 
 pub fn frontmatter(text: &str) -> Frontmatter {
     let mut out = Frontmatter {
         name: None,
         description: None,
+        languages: Vec::new(),
     };
     let Some(rest) = text.strip_prefix("---") else {
         return out;
@@ -73,6 +94,7 @@ pub fn frontmatter(text: &str) -> Frontmatter {
         match k.trim() {
             "name" if !v.is_empty() => out.name = Some(v),
             "description" if !v.is_empty() => out.description = Some(v),
+            "languages" => out.languages = list(&v),
             _ => {}
         }
     }
@@ -114,6 +136,18 @@ mod tests {
         assert_eq!(f.name.as_deref(), Some("ptit-do-an"));
         assert_eq!(f.description.as_deref(), Some("Quy cách: bìa"));
         assert!(frontmatter("# no frontmatter").name.is_none());
+        assert_eq!(
+            frontmatter("---\nname: a\nlanguages: [vi, \"EN\"]\n---").languages,
+            vec!["vi", "en"]
+        );
+        assert!(frontmatter("---\nname: a\n---").languages.is_empty());
+    }
+
+    #[test]
+    fn empty_languages_fit_every_language() {
+        assert!(fits_language(&[], "en"));
+        assert!(fits_language(&["vi".into(), "en".into()], "en"));
+        assert!(!fits_language(&["vi".into()], "en"));
     }
 
     #[test]
@@ -125,6 +159,7 @@ mod tests {
             scope: SkillScope::Global,
             path: "/g/a/SKILL.md".into(),
             source: None,
+            languages: Vec::new(),
         }]);
         assert!(s.ends_with("\n- a: /g/a/SKILL.md"));
     }

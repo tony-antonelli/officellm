@@ -423,19 +423,120 @@ fn share_copies_picked_external_truth_and_keeps_paths_portable() {
     let b = device(&cloud, "binh");
     let db = b.accept("inv_x", &temp()).unwrap();
     let mb = store.load(&db).unwrap();
-    assert_eq!(mb.truth.len(), 1);
+    assert_eq!(mb.truth.len(), 2);
+    let shared = mb.truth.iter().find(|t| t.id == "t-code").unwrap();
+    assert!(!shared.inactive);
     assert_eq!(
-        Path::new(&mb.truth[0].path),
+        Path::new(&shared.path),
         db.join("tri-thuc/ma-nguon").as_path()
     );
+    let left = mb.truth.iter().find(|t| t.id == "t-note").unwrap();
+    assert!(left.inactive && left.path.is_empty());
+    assert_eq!(left.label, "ghi-chu.md");
     assert_eq!(read(&db, "tri-thuc/ma-nguon/src/app.rs"), "fn main() {}");
 
+    let mine = outside.join("ghi-chu-binh.md");
+    std::fs::write(&mine, "cua binh").unwrap();
     std::fs::write(db.join("main.tex"), "b\n").unwrap();
     b.sync(&db);
     a.sync(&da);
     let m = store.load(&da).unwrap();
     assert_eq!(m.truth.len(), 2);
+    let note_a = m.truth.iter().find(|t| t.id == "t-note").unwrap();
+    assert!(!note_a.inactive && note_a.path == note.to_string_lossy());
+
+    let mut mb = store.load(&db).unwrap();
+    mb.apply(crate::domain::project::Change::AttachTruth {
+        id: "t-note".into(),
+        path: mine.to_string_lossy().to_string(),
+        kind: crate::domain::project::EntryKind::File,
+    });
+    store.save(&db, &mb).unwrap();
+    b.sync(&db);
+    a.sync(&da);
+    b.sync(&db);
+    let mb = store.load(&db).unwrap();
+    let attached = mb.truth.iter().find(|t| t.id == "t-note").unwrap();
+    assert!(!attached.inactive && attached.path == mine.to_string_lossy());
+    let m = store.load(&da).unwrap();
+    assert_eq!(
+        m.truth.iter().find(|t| t.id == "t-note").unwrap().path,
+        note.to_string_lossy()
+    );
     assert_eq!(read(&da, "main.tex"), "b\n");
+}
+
+#[test]
+fn shared_knowledge_can_change_after_sharing() {
+    let cloud = Arc::new(FakeCloud::default());
+    let a = device(&cloud, "an");
+    let da = project(DOC);
+    let outside = temp();
+    let code = outside.join("ma-nguon");
+    std::fs::create_dir_all(&code).unwrap();
+    std::fs::write(code.join("app.rs"), "fn main() {}").unwrap();
+    let note = outside.join("ghi-chu.md");
+    std::fs::write(&note, "rieng").unwrap();
+    let store = FsProjectStore::default();
+    let mut m = store.load(&da).unwrap();
+    for (id, p, kind) in [
+        ("t-code", &code, crate::domain::project::EntryKind::Folder),
+        ("t-note", &note, crate::domain::project::EntryKind::File),
+    ] {
+        m.truth.push(crate::domain::project::Truth {
+            id: id.into(),
+            kind,
+            path: p.to_string_lossy().to_string(),
+            ..Default::default()
+        });
+    }
+    store.save(&da, &m).unwrap();
+    a.share(&da, &["t-code".into()]).unwrap();
+
+    let pv = a.preview(&da).unwrap();
+    let shared = pv.external.iter().find(|e| e.id == "t-code").unwrap();
+    assert!(shared.shared && shared.path == code.to_string_lossy() && shared.bytes == 12);
+    assert!(
+        !pv.external
+            .iter()
+            .find(|e| e.id == "t-note")
+            .unwrap()
+            .shared
+    );
+
+    let b = device(&cloud, "binh");
+    let db = b.accept("inv_x", &temp()).unwrap();
+    assert!(store
+        .load(&db)
+        .unwrap()
+        .truth
+        .iter()
+        .all(|t| t.origin.is_empty()));
+
+    a.update_shared(&da, &["t-note".into()]).unwrap();
+    let m = store.load(&da).unwrap();
+    let c = m.truth.iter().find(|t| t.id == "t-code").unwrap();
+    assert!(c.path == code.to_string_lossy() && c.origin.is_empty());
+    assert!(!da.join("tri-thuc/ma-nguon").exists());
+    assert!(code.join("app.rs").is_file());
+    let n = m.truth.iter().find(|t| t.id == "t-note").unwrap();
+    assert_eq!(n.origin, note.to_string_lossy());
+    assert_eq!(read(&da, "tri-thuc/ghi-chu.md"), "rieng");
+
+    b.sync(&db);
+    let mb = store.load(&db).unwrap();
+    let bc = mb.truth.iter().find(|t| t.id == "t-code").unwrap();
+    assert!(bc.inactive && bc.label == "ma-nguon");
+    let bn = mb.truth.iter().find(|t| t.id == "t-note").unwrap();
+    assert!(!bn.inactive && bn.origin.is_empty());
+    assert_eq!(read(&db, "tri-thuc/ghi-chu.md"), "rieng");
+
+    a.sync(&da);
+    let m = store.load(&da).unwrap();
+    assert_eq!(
+        m.truth.iter().find(|t| t.id == "t-note").unwrap().origin,
+        note.to_string_lossy()
+    );
 }
 
 #[test]

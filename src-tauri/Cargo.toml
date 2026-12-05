@@ -26,6 +26,7 @@ sha2 = "0.10"
 ignore = "0.4"
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 similar = "2"
+zstd = { version = "0.13", default-features = false }
 diesel = { version = "2.4", default-features = false, features = ["sqlite", "returning_clauses_for_sqlite_3_35"] }
 diesel_migrations = { version = "2.4", features = ["sqlite"] }
 libsqlite3-sys = { version = "*", features = ["bundled"] }
