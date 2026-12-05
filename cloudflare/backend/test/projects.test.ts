@@ -125,7 +125,7 @@ describe('projects', () => {
     const bad = await a.call(`/v1/projects/${p.id}/blobs/${h}`, { method: 'PUT', body: bytes(text), headers: { 'x-blob-encoding': 'gzip' } });
     expect(bad.status).toBe(400);
 
-    await env.DB.prepare('UPDATE project_blobs SET size = ? WHERE project_id = ? AND sha256 = ?').bind(20 * 1024 * 1024, p.id, h).run();
+    await env.DB.prepare('UPDATE project_blobs SET size = ? WHERE project_id = ? AND sha256 = ?').bind(101 * 1024 * 1024, p.id, h).run();
     const big = await a.json(`/v1/projects/${p.id}/versions`, 'POST', { parent: null, files: { 'a.tex': h, 'b.tex': h } });
     expect(big.status).toBe(413);
     expect(((await big.json()) as { error: string }).error).toBe('project_too_large');

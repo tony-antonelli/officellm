@@ -39,7 +39,7 @@ Cloudflare Worker (Hono) cho đăng nhập và dữ liệu đám mây của Offi
 - `POST /v1/projects/<id>/invites` `{role}` → `{token, role, expiresAt}` (mã `inv_…`, dùng nhiều lần trong 7 ngày);
   `POST /v1/invites/accept` `{token}`
 - Quyền: `owner`, `editor` ghi được; `commenter`, `viewer` chỉ đọc. Người ngoài dự án nhận 404.
-- Giới hạn 25 MB cho tổng nội dung một phiên bản. Blob có thể gửi nén với `x-blob-encoding: gzip`; server giải nén để
+- Giới hạn 200 MB cho tổng nội dung một phiên bản, mỗi tệp tối đa 100 MB (`MAX_UPLOAD_MB`). Blob có thể gửi nén với `x-blob-encoding: gzip`; server giải nén để
   kiểm tra SHA-256, lưu bản nén và trả lại kèm header đó.
 - Dọn dẹp: khi số phiên bản vượt 90, server giữ 50 phiên bản mới nhất cùng bản cuối của mỗi ngày trong 30 ngày, xoá các
   phiên bản còn lại và blob không phiên bản nào dùng (chỉ blob tải lên quá 1 giờ, để không đụng lượt đẩy đang dở).

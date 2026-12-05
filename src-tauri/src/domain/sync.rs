@@ -5,7 +5,9 @@ use std::collections::HashMap;
 use super::history::FileMap;
 use super::project::{EntryKind, Resource, Truth};
 
-pub const SHARE_LIMIT: u64 = 25 * 1024 * 1024;
+pub const SHARE_LIMIT: u64 = 200 * 1024 * 1024;
+pub const RESOURCE_LIMIT: u64 = 100 * 1024 * 1024;
+pub const LOCAL_ONLY: [&str; 1] = ["AGENTS.md"];
 pub const SHARED_DIR: &str = "tri-thuc";
 
 pub const MARK_LOCAL: &str = "<<<<<<< bản trên máy này";
@@ -37,6 +39,43 @@ pub struct SyncMeta {
     pub template: String,
     pub truth: Vec<Truth>,
     pub resources: Vec<Resource>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub incoming: Vec<Incoming>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Incoming {
+    pub path: String,
+    pub files: usize,
+    pub bytes: u64,
+}
+
+pub const INCOMING_MAX: usize = 200;
+
+pub fn incoming_group(path: &str) -> String {
+    let mut parts = path.splitn(3, '/');
+    match (parts.next(), parts.next(), parts.next()) {
+        (Some(SHARED_DIR), Some(name), Some(_)) => format!("{SHARED_DIR}/{name}"),
+        _ => path.to_string(),
+    }
+}
+
+pub fn summarize_incoming(files: &[(String, u64)]) -> Vec<Incoming> {
+    let mut groups: std::collections::BTreeMap<String, Incoming> = Default::default();
+    for (path, bytes) in files {
+        let g = incoming_group(path);
+        let e = groups.entry(g.clone()).or_insert_with(|| Incoming {
+            path: g,
+            ..Default::default()
+        });
+        e.files += 1;
+        e.bytes += bytes;
+    }
+    let mut out: Vec<Incoming> = groups.into_values().collect();
+    out.sort_by_key(|i| std::cmp::Reverse(i.bytes));
+    out.truncate(INCOMING_MAX);
+    out
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -49,6 +88,8 @@ pub struct SyncState {
     pub base_meta: Option<SyncMeta>,
     pub conflicts: Vec<String>,
     pub last_sync: u64,
+    pub incoming: Vec<Incoming>,
+    pub outside_seen: Option<Vec<String>>,
 }
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,7 +101,50 @@ pub enum SyncPhase {
     Syncing,
     Offline,
     Conflict,
+    ReadOnly,
     Error,
+}
+
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum TransferKind {
+    Copy,
+    Upload,
+    Download,
+    Idle,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Transfer {
+    pub project: String,
+    pub kind: TransferKind,
+    pub item: Option<String>,
+    pub path: String,
+    pub done: usize,
+    pub total: usize,
+    pub bytes: u64,
+}
+
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum FetchStage {
+    Invite,
+    Project,
+    Files,
+    Prepare,
+    Done,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct FetchProgress {
+    pub key: String,
+    pub stage: FetchStage,
+    pub name: String,
+    pub done: usize,
+    pub total: usize,
+    pub bytes: u64,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -73,6 +157,7 @@ pub struct SyncStatus {
     pub last_sync: u64,
     pub conflicts: Vec<String>,
     pub message: String,
+    pub incoming: Vec<Incoming>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -203,6 +288,7 @@ pub struct SharePreview {
     pub files: u64,
     pub bytes: u64,
     pub limit: u64,
+    pub resource_limit: u64,
     pub external: Vec<ExternalItem>,
 }
 
@@ -433,6 +519,7 @@ pub fn merge_meta(base: Option<&SyncMeta>, local: &SyncMeta, remote: &SyncMeta) 
         ),
         truth: merge_by_id(&b.truth, &local.truth, &remote.truth, |t| &t.id),
         resources: merge_by_id(&b.resources, &local.resources, &remote.resources, |r| &r.id),
+        incoming: vec![],
     }
 }
 

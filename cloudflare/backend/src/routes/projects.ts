@@ -15,7 +15,7 @@ const MAX_META_JSON = 256 * 1024;
 const MAX_QUERY_HASHES = 1000;
 const LIST_LIMIT = 1000;
 const HASH = /^[0-9a-f]{64}$/;
-const MAX_PROJECT_BYTES = 25 * 1024 * 1024;
+const MAX_PROJECT_BYTES = 200 * 1024 * 1024;
 const GZIP = 'gzip';
 
 type ProjectRow = { id: string; owner_id: string; name: string; kind: string; head: string | null; created_at: number; updated_at: number };

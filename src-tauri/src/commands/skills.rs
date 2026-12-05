@@ -16,12 +16,13 @@ fn refresh(s: &State<'_, AppState>, scope: SkillScope, dir: Option<&Path>) {
 }
 
 #[tauri::command]
-pub fn skills_list(
+pub async fn skills_list(
     s: State<'_, AppState>,
     scope: SkillScope,
     path: Option<String>,
 ) -> AppResult<Vec<InstalledSkill>> {
-    s.skills.list(scope, project(&path).as_deref())
+    let s = s.inner().clone();
+    super::off_ui(move || s.skills.list(scope, project(&path).as_deref())).await
 }
 
 #[tauri::command]

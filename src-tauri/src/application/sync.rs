@@ -1,6 +1,7 @@
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -10,9 +11,10 @@ use crate::domain::blame::{blame, file_change, BlameRange, Stamp, TimelineEntry}
 use crate::domain::history::{as_text, compare, file_diff, ChangedFile, FileDiff, FileMap, Origin};
 use crate::domain::project::{EntryKind, Manifest, Resource, Truth};
 use crate::domain::sync::{
-    has_markers, merge_meta, merge_with, plan_path, CloudProject, CloudVersion, CloudVersionInfo,
-    ExternalItem, ExternalSource, Invite, Members, Overlap, Page, PathPlan, Peer, Presence, Role,
-    SharePreview, SyncMeta, SyncPhase, SyncState, SyncStatus, SHARED_DIR, SHARE_LIMIT,
+    has_markers, merge_meta, merge_with, plan_path, summarize_incoming, CloudProject, CloudVersion,
+    CloudVersionInfo, ExternalItem, ExternalSource, FetchProgress, FetchStage, Invite, Members,
+    Overlap, Page, PathPlan, Peer, Presence, Role, SharePreview, SyncMeta, SyncPhase, SyncState,
+    SyncStatus, Transfer, TransferKind, LOCAL_ONLY, RESOURCE_LIMIT, SHARED_DIR, SHARE_LIMIT,
 };
 use crate::error::{AppError, AppResult};
 use crate::ports::{
@@ -28,7 +30,7 @@ const BACKOFF_MIN: Duration = Duration::from_secs(2);
 const BACKOFF_MAX: Duration = Duration::from_secs(60);
 const QUIET_DIRS: [&str; 5] = [".officellm", ".git", "node_modules", "build", "target"];
 
-fn relevant(root: &Path, p: &Path) -> bool {
+pub(super) fn relevant(root: &Path, p: &Path) -> bool {
     let Ok(rel) = p.strip_prefix(root) else {
         return false;
     };
@@ -36,6 +38,7 @@ fn relevant(root: &Path, p: &Path) -> bool {
     match parts.next() {
         None => false,
         Some(first) if QUIET_DIRS.contains(&first.as_ref()) => false,
+        Some(first) if LOCAL_ONLY.contains(&first.as_ref()) && parts.next().is_none() => false,
         Some(first) => {
             !first.ends_with(".tmp")
                 && rel
@@ -45,6 +48,34 @@ fn relevant(root: &Path, p: &Path) -> bool {
     }
 }
 const ATTEMPTS: usize = 4;
+const LANES: usize = 6;
+const ANNOUNCE_FILES: usize = 10;
+const ANNOUNCE_BYTES: u64 = 2 * 1024 * 1024;
+
+fn lanes<T: Sync>(items: &[T], each: impl Fn(&T) -> Result<(), Fail> + Sync) -> Result<(), Fail> {
+    let next = AtomicUsize::new(0);
+    let failed: Mutex<Option<Fail>> = Mutex::new(None);
+    std::thread::scope(|s| {
+        for _ in 0..LANES.min(items.len()) {
+            s.spawn(|| loop {
+                if failed.lock().unwrap().is_some() {
+                    break;
+                }
+                let Some(item) = items.get(next.fetch_add(1, Ordering::Relaxed)) else {
+                    break;
+                };
+                if let Err(e) = each(item) {
+                    failed.lock().unwrap().get_or_insert(e);
+                    break;
+                }
+            });
+        }
+    });
+    match failed.into_inner().unwrap_or_else(|e| e.into_inner()) {
+        Some(e) => Err(e),
+        None => Ok(()),
+    }
+}
 const LIST_MAX: usize = 200;
 const TIMELINE_FILES: usize = 12;
 const BINARY_EXT: [&str; 9] = [
@@ -55,7 +86,34 @@ fn app(e: Fail) -> AppError {
     match e {
         Fail::Cloud(c) => AppError::from(c),
         Fail::App(a) => a,
+        Fail::ReadOnly => AppError::msg(read_only_note()),
     }
+}
+
+fn read_only_note() -> String {
+    tr!(
+        "Bạn chỉ có quyền xem nên những gì bạn sửa trên máy này không được đồng bộ. Hãy Fork để có bản riêng và tiếp tục sửa.",
+        "You can only view this project, so changes on this machine are not synced. Fork it to keep your own copy and keep editing."
+    )
+}
+
+fn copy_tree(from: &Path, to: &Path, skip: &[PathBuf]) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let src = entry.path();
+        if skip.iter().any(|s| s == &src) {
+            continue;
+        }
+        let dest = to.join(entry.file_name());
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            copy_tree(&src, &dest, skip)?;
+        } else if kind.is_file() {
+            std::fs::copy(&src, &dest)?;
+        }
+    }
+    Ok(())
 }
 
 pub type TokenFn = Arc<dyn Fn() -> Option<String> + Send + Sync>;
@@ -82,6 +140,7 @@ pub struct SyncService {
 enum Fail {
     Cloud(CloudFail),
     App(AppError),
+    ReadOnly,
 }
 
 impl From<CloudFail> for Fail {
@@ -173,6 +232,7 @@ pub fn meta_of(dir: &Path, m: &Manifest) -> SyncMeta {
                 })
             })
             .collect(),
+        incoming: vec![],
     }
 }
 
@@ -310,10 +370,44 @@ impl SyncService {
             last_sync: st.map(|s| s.last_sync).unwrap_or(0),
             conflicts: st.map(|s| s.conflicts.clone()).unwrap_or_default(),
             message,
+            incoming: st.map(|s| s.incoming.clone()).unwrap_or_default(),
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
+    fn moving(
+        &self,
+        dir: &Path,
+        kind: TransferKind,
+        item: Option<&str>,
+        path: &str,
+        done: usize,
+        total: usize,
+        bytes: u64,
+    ) {
+        self.sink.transfer(&Transfer {
+            project: key(dir),
+            kind,
+            item: item.map(str::to_string),
+            path: path.to_string(),
+            done,
+            total,
+            bytes,
+        });
+    }
+
     fn publish(&self, status: SyncStatus) -> SyncStatus {
+        if status.phase != SyncPhase::Syncing {
+            self.moving(
+                Path::new(&status.project),
+                TransferKind::Idle,
+                None,
+                "",
+                0,
+                0,
+                0,
+            );
+        }
         self.last
             .lock()
             .unwrap()
@@ -345,9 +439,11 @@ impl SyncService {
         let token = self.token()?;
         let m = self.store.load(dir)?;
         let p = self.cloud.create(&token, &m.name, m.kind())?;
+        let seen = self.externals(dir, &m).into_iter().map(|e| e.id).collect();
         let st = SyncState {
             cloud_id: p.id,
             role: p.role,
+            outside_seen: Some(seen),
             ..Default::default()
         };
         self.store.write_sync_state(dir, Some(&st))?;
@@ -451,6 +547,7 @@ impl SyncService {
             files: own.len() as u64,
             bytes: own.iter().map(|(_, n)| n).sum(),
             limit: SHARE_LIMIT,
+            resource_limit: RESOURCE_LIMIT,
             external: self.externals(dir, &m),
         })
     }
@@ -464,7 +561,17 @@ impl SyncService {
         ))
     }
 
-    fn copy_in(&self, dir: &Path, src: &Path) -> AppResult<PathBuf> {
+    fn too_many_resources(name: &str, bytes: u64) -> AppError {
+        AppError::msg(tr!(
+            "Mỗi tài nguyên bên ngoài được tối đa {} MB, \"{}\" là {:.1} MB. Hãy bỏ chọn nó.",
+            "Each outside resource can be at most {} MB; \"{}\" is {:.1} MB. Untick it.",
+            RESOURCE_LIMIT / 1024 / 1024,
+            name,
+            bytes as f64 / 1024.0 / 1024.0
+        ))
+    }
+
+    fn copy_in(&self, dir: &Path, src: &Path, id: &str) -> AppResult<PathBuf> {
         let base = dir.join(SHARED_DIR);
         let name = src
             .file_name()
@@ -480,7 +587,19 @@ impl SyncService {
             dest = base.join(format!("{stem} ({n}){ext}"));
             n += 1;
         }
-        for (f, _) in self.files.tree_files(src) {
+        let files = self.files.tree_files(src);
+        let total = files.len();
+        let mut copied = 0u64;
+        for (k, (f, n)) in files.into_iter().enumerate() {
+            let shown = match f.strip_prefix(src) {
+                Ok(rel) if !rel.as_os_str().is_empty() => rel.to_string_lossy().to_string(),
+                _ => f
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_default(),
+            };
+            self.moving(dir, TransferKind::Copy, Some(id), &shown, k, total, copied);
+            copied += n;
             let target = if src.is_file() {
                 dest.clone()
             } else {
@@ -500,13 +619,12 @@ impl SyncService {
     fn select(&self, dir: &Path, include: &[String]) -> AppResult<()> {
         let preview = self.preview(dir)?;
         let wanted = |e: &&ExternalItem| include.contains(&e.id) && (e.shared || e.exists);
-        let total = preview.bytes
-            + preview
-                .external
-                .iter()
-                .filter(wanted)
-                .map(|e| e.bytes)
-                .sum::<u64>();
+        let picked: Vec<&ExternalItem> = preview.external.iter().filter(wanted).collect();
+        if let Some(big) = picked.iter().find(|e| e.bytes > RESOURCE_LIMIT) {
+            return Err(Self::too_many_resources(&big.name, big.bytes));
+        }
+        let outside: u64 = picked.iter().map(|e| e.bytes).sum();
+        let total = preview.bytes + outside;
         if total > SHARE_LIMIT {
             return Err(Self::too_big(total));
         }
@@ -516,7 +634,7 @@ impl SyncService {
         for e in &preview.external {
             let keep = include.contains(&e.id);
             if !e.shared && keep && e.exists {
-                let dest = self.copy_in(dir, Path::new(&e.path))?;
+                let dest = self.copy_in(dir, Path::new(&e.path), &e.id)?;
                 let dest = dest.to_string_lossy().to_string();
                 match e.source {
                     ExternalSource::Truth => {
@@ -569,7 +687,46 @@ impl SyncService {
             return self.share(dir, include);
         }
         self.select(dir, include)?;
+        if let Some(mut st) = self.store.read_sync_state(dir) {
+            let m = self.store.load(dir)?;
+            st.outside_seen = Some(self.externals(dir, &m).into_iter().map(|e| e.id).collect());
+            self.store.write_sync_state(dir, Some(&st))?;
+        }
         Ok(self.sync(dir))
+    }
+
+    pub fn fork(&self, dir: &Path) -> AppResult<PathBuf> {
+        let mut m = self.store.load(dir)?;
+        let parent = dir
+            .parent()
+            .ok_or_else(|| AppError::msg("no parent folder"))?;
+        let name = tr!("{} (bản của tôi)", "{} (my copy)", m.name);
+        let base = folder_name(&name);
+        let mut dest = parent.join(&base);
+        let mut n = 2;
+        while dest.exists() {
+            dest = parent.join(format!("{base} ({n})"));
+            n += 1;
+        }
+        let data = dir.join(".officellm");
+        let skip = [data.join("sync.json"), data.join("history")];
+        if let Err(e) = copy_tree(dir, &dest, &skip) {
+            let _ = std::fs::remove_dir_all(&dest);
+            return Err(e.into());
+        }
+        for t in m.truth.iter_mut() {
+            if !Path::new(&t.path).is_absolute() {
+                continue;
+            }
+            if let Some(rel) = inside(dir, &t.path).filter(|r| !r.is_empty()) {
+                t.path = dest.join(rel).to_string_lossy().to_string();
+            }
+        }
+        m.id = new_id();
+        m.name = name;
+        m.created = now_ms();
+        self.store.save(&dest, &m)?;
+        Ok(dest)
     }
 
     pub fn unlink(&self, dir: &Path) -> AppResult<SyncStatus> {
@@ -813,6 +970,9 @@ impl SyncService {
                 self.status_of(dir, st.as_ref(), SyncPhase::Error, msg)
             }
             Err(Fail::App(e)) => self.status_of(dir, st.as_ref(), SyncPhase::Error, e.to_string()),
+            Err(Fail::ReadOnly) => {
+                self.status_of(dir, st.as_ref(), SyncPhase::ReadOnly, read_only_note())
+            }
         };
         self.publish(status)
     }
@@ -832,11 +992,77 @@ impl SyncService {
         Ok(bytes)
     }
 
+    fn fetch_blobs(
+        &self,
+        token: &str,
+        dir: &Path,
+        id: &str,
+        wanted: &[(String, String)],
+        tick: impl Fn(&str, usize, usize, u64) + Sync,
+    ) -> Result<u64, Fail> {
+        let mut seen = HashSet::new();
+        let todo: Vec<&(String, String)> = wanted
+            .iter()
+            .filter(|(_, h)| seen.insert(h.as_str()))
+            .filter(|(_, h)| !self.files.has_blob(dir, h))
+            .collect();
+        let total = todo.len();
+        if total == 0 {
+            return Ok(0);
+        }
+        tick("", 0, total, 0);
+        let done = Mutex::new((0usize, 0u64));
+        lanes(&todo, |(path, hash)| {
+            let n = self.ensure_blob(token, dir, id, hash)?.len() as u64;
+            let mut d = done.lock().unwrap();
+            d.0 += 1;
+            d.1 += n;
+            tick(path, d.0, total, d.1);
+            Ok(())
+        })?;
+        let bytes = done.into_inner().unwrap_or_else(|e| e.into_inner()).1;
+        Ok(bytes)
+    }
+
+    fn send_blobs(
+        &self,
+        token: &str,
+        dir: &Path,
+        id: &str,
+        missing: &[String],
+        names: &HashMap<&String, &String>,
+    ) -> Result<(), Fail> {
+        let total = missing.len();
+        if total == 0 {
+            return Ok(());
+        }
+        let name_of = |h: &String| names.get(h).map(|s| s.as_str()).unwrap_or_default();
+        self.moving(
+            dir,
+            TransferKind::Upload,
+            None,
+            name_of(&missing[0]),
+            0,
+            total,
+            0,
+        );
+        let done = Mutex::new((0usize, 0u64));
+        lanes(missing, |h| {
+            let bytes = self.files.read_blob(dir, h)?;
+            self.cloud.upload(token, id, h, &bytes)?;
+            let mut d = done.lock().unwrap();
+            d.0 += 1;
+            d.1 += bytes.len() as u64;
+            self.moving(dir, TransferKind::Upload, None, name_of(h), d.0, total, d.1);
+            Ok(())
+        })
+    }
+
     fn push(
         &self,
         token: &str,
         dir: &Path,
-        st: &SyncState,
+        st: &mut SyncState,
         files: &FileMap,
         meta: &SyncMeta,
     ) -> Result<CloudVersion, Fail> {
@@ -846,13 +1072,87 @@ impl SyncService {
             .collect::<BTreeSet<_>>()
             .into_iter()
             .collect();
-        for h in self.cloud.missing(token, &st.cloud_id, &hashes)? {
-            let bytes = self.files.read_blob(dir, &h)?;
-            self.cloud.upload(token, &st.cloud_id, &h, &bytes)?;
+        let names: HashMap<&String, &String> = files.iter().map(|(p, h)| (h, p)).collect();
+        let missing = self.cloud.missing(token, &st.cloud_id, &hashes)?;
+        let gone: HashSet<&String> = missing.iter().collect();
+        let pending: Vec<(String, u64)> = files
+            .iter()
+            .filter(|(_, h)| gone.contains(h))
+            .map(|(p, _)| {
+                let n = std::fs::metadata(dir.join(p)).map(|m| m.len()).unwrap_or(0);
+                (p.clone(), n)
+            })
+            .collect();
+        let heavy = pending.len() > ANNOUNCE_FILES
+            || pending.iter().map(|(_, n)| n).sum::<u64>() > ANNOUNCE_BYTES;
+        if heavy {
+            let early: FileMap = files
+                .iter()
+                .filter_map(|(p, h)| {
+                    if gone.contains(h) {
+                        st.base_files.get(p).map(|old| (p.clone(), old.clone()))
+                    } else {
+                        Some((p.clone(), h.clone()))
+                    }
+                })
+                .collect();
+            let mut told = meta.clone();
+            told.incoming = summarize_incoming(&pending);
+            let v =
+                self.cloud
+                    .commit(token, &st.cloud_id, st.base.as_deref(), "", &told, &early)?;
+            st.base = Some(v.id);
+            st.base_files = early;
+            st.base_meta = Some(meta.clone());
+            st.last_sync = now_ms();
+            self.store.write_sync_state(dir, Some(st))?;
         }
+        self.send_blobs(token, dir, &st.cloud_id, &missing, &names)?;
         Ok(self
             .cloud
             .commit(token, &st.cloud_id, st.base.as_deref(), "", meta, files)?)
+    }
+
+    fn include_new(&self, dir: &Path, st: &mut SyncState) -> Option<String> {
+        let preview = self.preview(dir).ok()?;
+        let all: Vec<String> = preview.external.iter().map(|e| e.id.clone()).collect();
+        let seen = st.outside_seen.replace(all)?;
+        if !st.role.can_write() {
+            return None;
+        }
+        let known: HashSet<&str> = st
+            .base_meta
+            .iter()
+            .flat_map(|m| {
+                m.truth
+                    .iter()
+                    .map(|t| t.id.as_str())
+                    .chain(m.resources.iter().map(|r| r.id.as_str()))
+            })
+            .collect();
+        let fresh: Vec<&str> = preview
+            .external
+            .iter()
+            .filter(|e| !e.shared && e.exists && !seen.contains(&e.id))
+            .filter(|e| !known.contains(e.id.as_str()))
+            .map(|e| e.id.as_str())
+            .collect();
+        if fresh.is_empty() {
+            return None;
+        }
+        let keep: Vec<String> = preview
+            .external
+            .iter()
+            .filter(|e| e.shared || fresh.contains(&e.id.as_str()))
+            .map(|e| e.id.clone())
+            .collect();
+        self.select(dir, &keep).err().map(|e| {
+            tr!(
+                "Tài liệu mới chưa được chia sẻ tự động: {}",
+                "New knowledge was not shared automatically: {}",
+                e
+            )
+        })
     }
 
     fn run(&self, dir: &Path, token: &str) -> Result<String, Fail> {
@@ -863,6 +1163,9 @@ impl SyncService {
             };
             let (project, head) = self.cloud.head(token, &st.cloud_id)?;
             st.role = project.role;
+            if let Some(note) = self.include_new(dir, &mut st) {
+                notes.push(note);
+            }
             st.conflicts.retain(|p| {
                 self.files
                     .read_file(dir, p)
@@ -880,17 +1183,14 @@ impl SyncService {
                     return Err(Fail::App(Self::too_big(bytes)));
                 }
                 if !dirty || !st.role.can_write() || !st.conflicts.is_empty() {
-                    if dirty && !st.role.can_write() {
-                        notes.push(tr!(
-                            "Bạn chỉ có quyền xem, nên những gì bạn sửa trên máy này sẽ không được tải lên.",
-                            "You can only view: changes on this machine are not uploaded."
-                        ));
-                    }
                     st.last_sync = now_ms();
                     self.store.write_sync_state(dir, Some(&st))?;
+                    if dirty && !st.role.can_write() {
+                        return Err(Fail::ReadOnly);
+                    }
                     return Ok(notes.join(" "));
                 }
-                match self.push(token, dir, &st, &local, &local_meta) {
+                match self.push(token, dir, &mut st, &local, &local_meta) {
                     Ok(v) => {
                         st.base = Some(v.id);
                         st.base_files = local;
@@ -904,7 +1204,7 @@ impl SyncService {
                 }
             }
 
-            let remote = head.unwrap_or(CloudVersion {
+            let mut remote = head.unwrap_or(CloudVersion {
                 id: String::new(),
                 parent: None,
                 author: None,
@@ -914,6 +1214,7 @@ impl SyncService {
                 file_count: 0,
                 created_at: 0,
             });
+            let incoming = std::mem::take(&mut remote.meta.incoming);
             if local != remote.files {
                 let _ = self.history.checkpoint(
                     dir,
@@ -933,15 +1234,43 @@ impl SyncService {
                 .keys()
                 .chain(local.keys())
                 .chain(remote.files.keys())
+                .filter(|p| !LOCAL_ONLY.contains(&p.as_str()))
                 .collect();
             let conflicts: Vec<String> = st.conflicts.clone();
+            let plan_of = |path: &String| {
+                plan_path(
+                    st.base_files.get(path),
+                    local.get(path),
+                    remote.files.get(path),
+                )
+            };
+            let wanted: Vec<(String, String)> = paths
+                .iter()
+                .filter_map(|path| match plan_of(path) {
+                    PathPlan::Take(h) => Some(((*path).clone(), h)),
+                    PathPlan::Merge => remote
+                        .files
+                        .get(*path)
+                        .map(|h| ((*path).clone(), h.clone())),
+                    _ => None,
+                })
+                .collect();
+            self.fetch_blobs(
+                token,
+                dir,
+                &st.cloud_id,
+                &wanted,
+                |p, done, total, bytes| {
+                    self.moving(dir, TransferKind::Download, None, p, done, total, bytes)
+                },
+            )?;
             for path in paths {
                 let (b, l, r) = (
                     st.base_files.get(path),
                     local.get(path),
                     remote.files.get(path),
                 );
-                match plan_path(b, l, r) {
+                match plan_of(path) {
                     PathPlan::Keep => {}
                     PathPlan::Delete => self.files.remove_file(dir, path)?,
                     PathPlan::Take(h) => {
@@ -996,6 +1325,7 @@ impl SyncService {
             st.base_files = remote.files;
             st.base_meta = Some(remote.meta);
             st.conflicts = conflicts;
+            st.incoming = incoming;
             st.last_sync = now_ms();
             self.store.write_sync_state(dir, Some(&st))?;
             if let Some(a) = &remote.author {
@@ -1300,7 +1630,27 @@ impl SyncService {
         Ok(self.cloud.list(&self.token()?)?)
     }
 
-    pub fn clone_project(&self, id: &str, parent: &Path) -> AppResult<PathBuf> {
+    fn report(
+        &self,
+        key: &str,
+        stage: FetchStage,
+        name: &str,
+        done: usize,
+        total: usize,
+        bytes: u64,
+    ) {
+        self.sink.fetch(&FetchProgress {
+            key: key.to_string(),
+            stage,
+            name: name.to_string(),
+            done,
+            total,
+            bytes,
+        });
+    }
+
+    pub fn clone_project(&self, id: &str, parent: &Path, key: &str) -> AppResult<PathBuf> {
+        self.report(key, FetchStage::Project, "", 0, 0, 0);
         let token = self.token()?;
         let (project, head) = self.cloud.head(&token, id)?;
         let meta = head.as_ref().map(|v| v.meta.clone()).unwrap_or_default();
@@ -1317,6 +1667,40 @@ impl SyncService {
             n += 1;
         }
         std::fs::create_dir_all(&dir)?;
+        let made = self.fill_clone(&token, &dir, project, head, name, key);
+        if made.is_err() {
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+        made?;
+        self.report(key, FetchStage::Done, "", 0, 0, 0);
+        self.watch(&dir);
+        Ok(dir)
+    }
+
+    fn fill_clone(
+        &self,
+        token: &str,
+        dir: &Path,
+        project: CloudProject,
+        head: Option<CloudVersion>,
+        name: String,
+        key: &str,
+    ) -> AppResult<()> {
+        let meta = head.as_ref().map(|v| v.meta.clone()).unwrap_or_default();
+        if let Some(v) = &head {
+            let wanted: Vec<(String, String)> = v
+                .files
+                .iter()
+                .filter(|(p, _)| !LOCAL_ONLY.contains(&p.as_str()))
+                .map(|(p, h)| (p.clone(), h.clone()))
+                .collect();
+            self.fetch_blobs(token, dir, &project.id, &wanted, |p, done, total, bytes| {
+                let shown = if p.is_empty() { name.as_str() } else { p };
+                self.report(key, FetchStage::Files, shown, done, total, bytes)
+            })
+            .map_err(app)?;
+        }
+        self.report(key, FetchStage::Prepare, &name, 0, 0, 0);
         let mut m = Manifest::new(
             name,
             project.kind.clone(),
@@ -1326,27 +1710,28 @@ impl SyncService {
             new_id(),
             now_ms(),
         );
-        apply_meta(&dir, &mut m, &meta);
-        self.store.save(&dir, &m)?;
+        apply_meta(dir, &mut m, &meta);
+        self.store.save(dir, &m)?;
         let st = SyncState {
             cloud_id: project.id,
             role: project.role,
-            base_meta: Some(meta_of(&dir, &m)),
+            base_meta: Some(meta_of(dir, &m)),
+            outside_seen: Some(vec![]),
             ..Default::default()
         };
-        self.store.write_sync_state(&dir, Some(&st))?;
-        let status = self.sync(&dir);
+        self.store.write_sync_state(dir, Some(&st))?;
+        let status = self.sync(dir);
         if matches!(status.phase, SyncPhase::Error | SyncPhase::Offline) {
             return Err(AppError::msg(status.message));
         }
-        self.watch(&dir);
-        Ok(dir)
+        Ok(())
     }
 
-    pub fn accept(&self, invite: &str, parent: &Path) -> AppResult<PathBuf> {
+    pub fn accept(&self, invite: &str, parent: &Path, key: &str) -> AppResult<PathBuf> {
+        self.report(key, FetchStage::Invite, "", 0, 0, 0);
         let token = self.token()?;
         let p = self.cloud.accept(&token, invite.trim())?;
-        self.clone_project(&p.id, parent)
+        self.clone_project(&p.id, parent, key)
     }
 
     fn cloud_id(&self, dir: &Path) -> AppResult<String> {

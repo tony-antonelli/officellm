@@ -4,14 +4,9 @@ use std::process::{Command, Stdio};
 use crate::domain::catalog::{FolderMap, MapNode};
 
 pub fn fix_path_env() {
-    let mut parts: Vec<String> = std::env::var("PATH")
-        .unwrap_or_default()
-        .split(':')
-        .filter(|s| !s.is_empty())
-        .map(String::from)
-        .collect();
-    let mut add = |d: String, front: bool| {
-        if !d.is_empty() && !parts.contains(&d) {
+    let mut parts = path_dirs();
+    let mut add = |d: PathBuf, front: bool| {
+        if !d.as_os_str().is_empty() && !parts.contains(&d) {
             if front {
                 parts.insert(0, d);
             } else {
@@ -19,6 +14,7 @@ pub fn fix_path_env() {
             }
         }
     };
+    let home = dirs::home_dir().unwrap_or_default();
     if cfg!(unix) {
         let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
         if let Ok(out) = Command::new(&shell)
@@ -30,14 +26,13 @@ pub fn fix_path_env() {
             let s = String::from_utf8_lossy(&out.stdout);
             if let Some(p) = s.split("__OFFICELLM__").nth(1) {
                 for d in p.split(':').rev() {
-                    add(d.to_string(), true);
+                    add(PathBuf::from(d), true);
                 }
             }
         }
         for d in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"] {
-            add(d.to_string(), false);
+            add(PathBuf::from(d), false);
         }
-        let home = dirs::home_dir().unwrap_or_default();
         for rel in [
             ".local/bin",
             ".cargo/bin",
@@ -45,29 +40,216 @@ pub fn fix_path_env() {
             ".bun/bin",
             ".volta/bin",
         ] {
-            add(home.join(rel).to_string_lossy().to_string(), false);
+            add(home.join(rel), false);
         }
     }
-    std::env::set_var("PATH", parts.join(":"));
+    if cfg!(windows) {
+        for d in registry_path() {
+            add(d, false);
+        }
+        add(home.join(".local").join("bin"), false);
+        add(home.join(".bun").join("bin"), false);
+        add(home.join(".cargo").join("bin"), false);
+        if let Some(d) = dirs::data_dir() {
+            add(d.join("npm"), false);
+        }
+        if let Some(d) = dirs::data_local_dir() {
+            add(d.join("Volta").join("bin"), false);
+            add(d.join("pnpm"), false);
+        }
+        if let Some(d) = std::env::var_os("ProgramFiles") {
+            add(PathBuf::from(d).join("nodejs"), false);
+        }
+    }
+    if let Some(dir) = bundled_dir() {
+        parts.retain(|d| d != &dir);
+        parts.insert(0, dir);
+    }
+    if let Ok(joined) = std::env::join_paths(&parts) {
+        std::env::set_var("PATH", joined);
+    }
+}
+
+fn bundled_dir() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?.to_path_buf();
+    let names = names_for("tectonic");
+    names.iter().any(|n| dir.join(n).is_file()).then_some(dir)
+}
+
+fn path_dirs() -> Vec<PathBuf> {
+    std::env::var_os("PATH")
+        .map(|p| {
+            std::env::split_paths(&p)
+                .filter(|d| !d.as_os_str().is_empty())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+const WINDOWS_ENV_KEYS: [&str; 2] = [
+    r"HKCU\Environment",
+    r"HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment",
+];
+
+fn registry_path() -> Vec<PathBuf> {
+    let mut out = vec![];
+    for key in WINDOWS_ENV_KEYS {
+        let Ok(o) = quiet(Command::new("reg").args(["query", key, "/v", "Path"]))
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+        else {
+            continue;
+        };
+        out.extend(parse_reg_path(&String::from_utf8_lossy(&o.stdout)));
+    }
+    out
+}
+
+fn parse_reg_path(text: &str) -> Vec<PathBuf> {
+    let Some(value) = text.lines().find_map(|l| {
+        let l = l.trim_start();
+        l.get(..4)
+            .filter(|h| h.eq_ignore_ascii_case("path"))
+            .and_then(|_| l.split_once("REG_"))
+            .and_then(|(_, rest)| rest.split_once(char::is_whitespace))
+            .map(|(_, v)| v.trim().to_string())
+    }) else {
+        return vec![];
+    };
+    value
+        .split(';')
+        .map(|d| expand_env(d.trim()))
+        .filter(|d| !d.is_empty())
+        .map(PathBuf::from)
+        .collect()
+}
+
+fn expand_env(s: &str) -> String {
+    let mut out = String::new();
+    let mut rest = s;
+    while let Some(i) = rest.find('%') {
+        out.push_str(&rest[..i]);
+        let after = &rest[i + 1..];
+        match after.find('%') {
+            Some(j) => {
+                let name = &after[..j];
+                match std::env::var(name) {
+                    Ok(v) if !name.is_empty() => out.push_str(&v),
+                    _ => {
+                        out.push('%');
+                        out.push_str(name);
+                        out.push('%');
+                    }
+                }
+                rest = &after[j + 1..];
+            }
+            None => {
+                out.push('%');
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+const RUNNABLE: [&str; 4] = [".exe", ".cmd", ".bat", ".com"];
+
+fn names_for(bin: &str) -> Vec<String> {
+    if !cfg!(windows) || Path::new(bin).extension().is_some() {
+        return vec![bin.to_string()];
+    }
+    let exts = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into());
+    let mut names: Vec<String> = exts
+        .split(';')
+        .map(|e| e.trim().to_ascii_lowercase())
+        .filter(|e| RUNNABLE.contains(&e.as_str()))
+        .map(|e| format!("{bin}{e}"))
+        .collect();
+    if names.is_empty() {
+        names = RUNNABLE.iter().map(|e| format!("{bin}{e}")).collect();
+    }
+    names
 }
 
 pub fn which_all(bin: &str) -> Vec<PathBuf> {
-    let path = std::env::var("PATH").unwrap_or_default();
     let mut out: Vec<PathBuf> = vec![];
     let mut seen = std::collections::HashSet::new();
-    for dir in path.split(':').filter(|d| !d.is_empty()) {
-        let mut names = vec![bin.to_string()];
-        if cfg!(windows) {
-            names.push(format!("{bin}.exe"));
-        }
-        for name in names {
-            let p = Path::new(dir).join(name);
+    let names = names_for(bin);
+    for dir in path_dirs() {
+        for name in &names {
+            let p = dir.join(name);
             if p.is_file() && seen.insert(std::fs::canonicalize(&p).unwrap_or_else(|_| p.clone())) {
                 out.push(p);
             }
         }
     }
     out
+}
+
+pub fn quiet(cmd: &mut Command) -> &mut Command {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
+    cmd
+}
+
+pub fn command(bin: &Path) -> Command {
+    let mut cmd = match shim_target(bin) {
+        Some((program, script)) => {
+            let mut c = Command::new(program);
+            c.args(script);
+            c
+        }
+        None => Command::new(bin),
+    };
+    quiet(&mut cmd);
+    cmd
+}
+
+fn shim_target(bin: &Path) -> Option<(PathBuf, Option<PathBuf>)> {
+    let ext = bin.extension()?.to_str()?.to_ascii_lowercase();
+    if ext != "cmd" && ext != "bat" {
+        return None;
+    }
+    let dir = bin.parent()?;
+    let target = shim_script(&std::fs::read_to_string(bin).ok()?, dir)?;
+    let kind = target.extension()?.to_str()?.to_ascii_lowercase();
+    if kind == "exe" {
+        return Some((target, None));
+    }
+    let local = dir.join("node.exe");
+    let node = if local.is_file() {
+        local
+    } else {
+        which("node")?
+    };
+    Some((node, Some(target)))
+}
+
+fn shim_script(text: &str, dir: &Path) -> Option<PathBuf> {
+    text.split('"')
+        .filter_map(|s| {
+            s.strip_prefix("%dp0%\\")
+                .or_else(|| s.strip_prefix("%~dp0\\"))
+                .or_else(|| s.strip_prefix("%~dp0"))
+        })
+        .map(|rel| {
+            rel.split('\\')
+                .filter(|c| !c.is_empty())
+                .fold(dir.to_path_buf(), |p, c| p.join(c))
+        })
+        .rfind(|p| {
+            p.extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| matches!(e, "js" | "mjs" | "cjs" | "exe"))
+                && p.file_stem().is_some_and(|s| s != "node")
+                && p.is_file()
+        })
 }
 
 pub fn version_key(text: &str) -> Vec<u64> {
@@ -83,24 +265,11 @@ pub fn version_key(text: &str) -> Vec<u64> {
 }
 
 pub fn which(bin: &str) -> Option<PathBuf> {
-    let path = std::env::var("PATH").ok()?;
-    for dir in path.split(':') {
-        let p = Path::new(dir).join(bin);
-        if p.is_file() {
-            return Some(p);
-        }
-        if cfg!(windows) {
-            let pe = Path::new(dir).join(format!("{bin}.exe"));
-            if pe.is_file() {
-                return Some(pe);
-            }
-        }
-    }
-    None
+    which_all(bin).into_iter().next()
 }
 
 pub fn version_of(bin: &Path) -> String {
-    Command::new(bin)
+    command(bin)
         .arg("--version")
         .stdin(Stdio::null())
         .stderr(Stdio::null())
@@ -123,11 +292,7 @@ pub fn default_projects_dir() -> PathBuf {
 }
 
 pub fn local_time_label() -> String {
-    Command::new("date")
-        .arg("+%Y-%m-%d %H:%M")
-        .output()
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-        .unwrap_or_default()
+    chrono::Local::now().format("%Y-%m-%d %H:%M").to_string()
 }
 
 pub fn copy_dir(src: &Path, dst: &Path) -> std::io::Result<()> {
@@ -271,7 +436,7 @@ fn git_files(root: &Path, skip: &[&str]) -> Option<Vec<PathBuf>> {
     if !root.join(".git").exists() {
         return None;
     }
-    let out = Command::new("git")
+    let out = quiet(&mut Command::new("git"))
         .arg("-C")
         .arg(root)
         .args(["ls-files", "-co", "--exclude-standard", "-z"])
@@ -541,5 +706,66 @@ mod tests {
         assert_eq!(got, names);
         assert_eq!(from_list.nodes[0].key, ["README.md", "go.mod"]);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn windows_path_from_the_registry_is_split_and_expanded() {
+        std::env::set_var("OFFICELLM_TEST_HOME", "C:\\Users\\an");
+        let out = "\r\nHKEY_CURRENT_USER\\Environment\r\n    Path    REG_EXPAND_SZ    %OFFICELLM_TEST_HOME%\\.local\\bin;C:\\Program Files\\nodejs;;%NOPE_UNSET%\\x\r\n\r\n";
+        let got: Vec<String> = parse_reg_path(out)
+            .into_iter()
+            .map(|p| p.to_string_lossy().to_string())
+            .collect();
+        assert_eq!(
+            got,
+            [
+                "C:\\Users\\an\\.local\\bin",
+                "C:\\Program Files\\nodejs",
+                "%NOPE_UNSET%\\x"
+            ]
+        );
+        assert!(parse_reg_path("ERROR: not found").is_empty());
+    }
+
+    #[test]
+    fn an_npm_cmd_shim_runs_its_script_directly() {
+        let dir = std::env::temp_dir().join(format!("officellm-shim-{}", std::process::id()));
+        let pkg = dir
+            .join("node_modules")
+            .join("@anthropic-ai")
+            .join("claude-code");
+        std::fs::create_dir_all(&pkg).unwrap();
+        std::fs::write(pkg.join("cli.js"), "").unwrap();
+        let shim = "@ECHO off\r\nIF EXIST \"%dp0%\\node.exe\" (\r\n  SET \"_prog=%dp0%\\node.exe\"\r\n)\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & \"%_prog%\"  \"%dp0%\\node_modules\\@anthropic-ai\\claude-code\\cli.js\" %*\r\n";
+        assert_eq!(shim_script(shim, &dir), Some(pkg.join("cli.js")));
+        assert_eq!(shim_script("@echo off\r\n", &dir), None);
+        std::fs::write(dir.join("claude.cmd"), shim).unwrap();
+        std::fs::write(dir.join("node.exe"), "").unwrap();
+        assert_eq!(
+            shim_target(&dir.join("claude.cmd")),
+            Some((dir.join("node.exe"), Some(pkg.join("cli.js"))))
+        );
+        assert_eq!(shim_target(&dir.join("claude")), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn path_lookup_uses_the_platform_separator() {
+        let dir = std::env::temp_dir().join(format!("officellm-which-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let name = if cfg!(windows) {
+            "zz-officellm.cmd"
+        } else {
+            "zz-officellm"
+        };
+        std::fs::write(dir.join(name), "").unwrap();
+        let before = std::env::var_os("PATH").unwrap_or_default();
+        let mut dirs: Vec<PathBuf> = std::env::split_paths(&before).collect();
+        dirs.push(dir.clone());
+        std::env::set_var("PATH", std::env::join_paths(&dirs).unwrap());
+        let found = which("zz-officellm");
+        std::env::set_var("PATH", before);
+        assert_eq!(found, Some(dir.join(name)));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

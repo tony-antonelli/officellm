@@ -325,7 +325,7 @@ function CloudHistory({ path, tabs, locked, onChanged, onError }: {
 }) {
   const t = useT();
   const [tick, setTick] = useState(0);
-  const { items: versions, more, busy, error, loadMore } = usePaged((o, l) => syncApi.versions(path, o, l), path, tick, 30);
+  const { items: versions, more, busy, error, loadMore } = usePaged((o, l) => syncApi.versions(path, o, l), path, tick, 30, 'versions');
   const [selected, setSelected] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
   useEffect(() => { if (error) onError(error); }, [error]);

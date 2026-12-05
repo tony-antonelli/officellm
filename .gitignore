@@ -6,3 +6,4 @@ src-tauri/gen
 .claude
 .agents
 dist-bundle.zip
+src-tauri/binaries

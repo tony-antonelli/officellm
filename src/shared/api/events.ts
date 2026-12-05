@@ -1,5 +1,5 @@
 import { listen } from '@tauri-apps/api/event';
-import type { BuildState, ChatEvent, Presence, SyncStatus, UiNotice, PackageEvent } from '../types';
+import type { BuildState, ChatEvent, FetchProgress, Presence, SyncStatus, Transfer, UiNotice, PackageEvent } from '../types';
 
 type Unsubscribe = () => void;
 
@@ -16,6 +16,10 @@ export const onBuild = (cb: (state: BuildState) => void) => subscribe<BuildState
 export const onPresence = (cb: (p: Presence) => void) => subscribe<Presence>('presence', cb);
 
 export const onSync = (cb: (status: SyncStatus) => void) => subscribe<SyncStatus>('sync', cb);
+
+export const onFetch = (cb: (p: FetchProgress) => void) => subscribe<FetchProgress>('fetch', cb);
+
+export const onTransfer = (cb: (t: Transfer) => void) => subscribe<Transfer>('transfer', cb);
 
 import type { AppAction } from '../appActions';
 

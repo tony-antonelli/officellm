@@ -6,7 +6,7 @@ mod process;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use super::system::{version_key, version_of, which_all};
@@ -67,7 +67,7 @@ pub(crate) fn supports_flag(bin: &Path, flag: &str) -> bool {
     if let Some(v) = seen.lock().unwrap().get(&key) {
         return *v;
     }
-    let ok = Command::new(bin)
+    let ok = super::system::command(bin)
         .arg("--help")
         .stdin(Stdio::null())
         .stderr(Stdio::null())

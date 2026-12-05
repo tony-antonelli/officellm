@@ -74,7 +74,7 @@ export default function CollabPanel({ path, build, syncedAt, onOpen, onClose }: 
 }) {
   const t = useT();
   const faces = useFaces(path, true);
-  const { items: entries, more, busy, error, loadMore } = usePaged((o, l) => syncApi.timeline(path, o, l), path, syncedAt, 15);
+  const { items: entries, more, busy, error, loadMore } = usePaged((o, l) => syncApi.timeline(path, o, l), path, syncedAt, 15, 'timeline');
   const [pages, setPages] = useState<string[]>([]);
 
   useEffect(() => {

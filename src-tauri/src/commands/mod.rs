@@ -24,6 +24,7 @@ use crate::application::sync::SyncService;
 use crate::application::tools::AppTools;
 use crate::infrastructure::mcp_http;
 
+#[derive(Clone)]
 pub struct AppState {
     pub projects: Arc<ProjectService>,
     pub builds: Arc<BuildService>,
@@ -36,6 +37,14 @@ pub struct AppState {
     pub sync: Arc<SyncService>,
     pub tools: Arc<AppTools>,
     pub data_dir: PathBuf,
+}
+
+pub(crate) async fn off_ui<T: Send + 'static>(
+    f: impl FnOnce() -> crate::error::AppResult<T> + Send + 'static,
+) -> crate::error::AppResult<T> {
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .map_err(|e| crate::error::AppError::msg(e.to_string()))?
 }
 
 impl AppState {

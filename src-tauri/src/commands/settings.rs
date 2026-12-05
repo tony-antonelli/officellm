@@ -46,13 +46,17 @@ pub struct Assistant {
 }
 
 #[tauri::command]
-pub fn assistant_dir(s: State<'_, AppState>, llm: String) -> AppResult<Assistant> {
-    let dir = s.data_dir.join("assistant");
-    let manifest = s.projects.ensure_assistant(&dir, &llm)?;
-    Ok(Assistant {
-        path: dir.to_string_lossy().to_string(),
-        manifest,
+pub async fn assistant_dir(s: State<'_, AppState>, llm: String) -> AppResult<Assistant> {
+    let s = s.inner().clone();
+    super::off_ui(move || {
+        let dir = s.data_dir.join("assistant");
+        let manifest = s.projects.ensure_assistant(&dir, &llm)?;
+        Ok(Assistant {
+            path: dir.to_string_lossy().to_string(),
+            manifest,
+        })
     })
+    .await
 }
 
 #[tauri::command]

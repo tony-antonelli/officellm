@@ -17,6 +17,7 @@ import { DOC_KINDS } from './docKinds';
 import NewProjectDialog from './NewProjectDialog';
 import AssistantBox, { AssistantPage, type AssistantChat } from './AssistantBox';
 import { onAppSignal } from '../../shared/appActions';
+import { JoinScreen, ProgressRing, percentOf, useFetchProgress } from './Fetching';
 import appMark from '../../assets/app-mark.svg';
 
 function greeting(t: Dict) {
@@ -58,6 +59,10 @@ export default function Home({ llms, onOpen, intent, onIntentDone }: {
   const openSettings = useOpenSettings();
   const [cloud, setCloud] = useState<CloudProject[] | null>(null);
   const [fetching, setFetching] = useState('');
+  const busy = fetching.split('#')[0];
+  const last = useFetchProgress(fetching);
+  const progress = last && (!fetching || last.key === fetching) ? last : null;
+  const [joinError, setJoinError] = useState('');
   const [code, setCode] = useState('');
   const [assist, setAssist] = useState<AssistantChat | null>(null);
   const reload = () => projectsApi.listRecent().then(setRecent);
@@ -67,11 +72,15 @@ export default function Home({ llms, onOpen, intent, onIntentDone }: {
     if (!visible || !account) { setCloud(null); return; }
     syncApi.cloud().then((all) => setCloud(all.filter((p) => p.role !== 'owner'))).catch(() => setCloud(null));
   }, [visible, account?.id]);
-  const download = async (key: string, f: (parent: string) => Promise<string>) => {
+  const download = async (key: string, f: (parent: string, key: string) => Promise<string>) => {
     const parent = await open({ directory: true, title: t.sync.pickFolder, defaultPath: await projectsApi.defaultParentDir() });
-    if (!parent || Array.isArray(parent)) return;
-    setFetching(key); setError('');
-    try { onOpen(await f(parent)); } catch (e) { setError(String(e)); } finally { setFetching(''); }
+    if (!parent || Array.isArray(parent)) return false;
+    const run = `${key}#${Date.now()}`;
+    setFetching(run); setError(''); setJoinError('');
+    try { onOpen(await f(parent, run)); return true; } catch (e) {
+      if (key === 'code') setJoinError(String(e)); else setError(String(e));
+      return false;
+    } finally { setFetching(''); }
   };
 
   const shown = useMemo(() => recent.filter((r) => !q || r.name.toLowerCase().includes(q.toLowerCase()) || r.path.toLowerCase().includes(q.toLowerCase())), [recent, q]);
@@ -119,6 +128,7 @@ export default function Home({ llms, onOpen, intent, onIntentDone }: {
         </>
       )}
     >
+      {(busy === 'code' || joinError) && <JoinScreen progress={progress} error={joinError} onBack={() => setJoinError('')} />}
       {assist ? <AssistantPage chat={assist} llms={llms} onBack={() => setAssist(null)} onNew={() => { localStorage.removeItem('officellm.assistant.conv'); setAssist(null); }} /> : (
       <div className="home">
         <div className="home-inner">
@@ -171,10 +181,10 @@ export default function Home({ llms, onOpen, intent, onIntentDone }: {
             <section>
               <div className="section-head">
                 <h2>{t.sync.sharedTitle}</h2>
-                <form className="search join" onSubmit={(e) => { e.preventDefault(); if (code.trim()) download('code', (p) => syncApi.accept(code.trim(), p)).then(() => setCode('')); }}>
+                <form className="search join" onSubmit={(e) => { e.preventDefault(); if (code.trim()) download('code', (p, k) => syncApi.accept(code.trim(), p, k)).then((ok) => { if (ok) setCode(''); }); }}>
                   <ICloud />
                   <input placeholder={t.sync.joinPlaceholder} value={code} onChange={(e) => setCode(e.target.value)} />
-                  <button className="btn sm" disabled={!code.trim() || !!fetching}>{fetching === 'code' ? t.sync.downloading : t.sync.join}</button>
+                  <button className="btn sm" disabled={!code.trim() || !!fetching}>{t.sync.join}</button>
                 </form>
               </div>
               {cloud && cloud.length === 0 && <div className="home-empty-line"><ICloud size={15} /> {t.sync.sharedEmpty}</div>}
@@ -188,8 +198,13 @@ export default function Home({ llms, onOpen, intent, onIntentDone }: {
                         <span className="ellipsis cloud-sub">{c.owner ? t.sync.ownedBy(c.owner) : t.sync.roles[c.role]} · {timeAgo(c.updatedAt)}</span>
                       </span>
                       <span className={`role-chip ${c.role}`}>{t.sync.roles[c.role]}</span>
-                      <button className="icon-btn cloud-get" title={t.sync.download} disabled={!!fetching} onClick={() => download(c.id, (p) => syncApi.clone(c.id, p))}>
-                        {fetching === c.id ? <span className="spin" /> : <IDownload size={15} />}
+                      <button
+                        className={`icon-btn cloud-get ${busy === c.id ? 'busy' : ''}`}
+                        title={busy === c.id && percentOf(progress) !== null ? t.sync.fetchPct(percentOf(progress)!) : t.sync.download}
+                        disabled={!!fetching}
+                        onClick={() => download(c.id, (p, k) => syncApi.clone(c.id, p, k))}
+                      >
+                        {busy === c.id ? <ProgressRing pct={percentOf(progress)} /> : <IDownload size={15} />}
                       </button>
                     </div>
                   ))}
