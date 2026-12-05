@@ -3,6 +3,7 @@ name = "officellm"
 version = "0.1.8"
 description = "Viết báo cáo cùng LLM cài sẵn trên máy"
 edition = "2021"
+license-file = "../LICENSE"
 
 [lib]
 name = "officellm_lib"

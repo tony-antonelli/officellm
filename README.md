@@ -145,3 +145,14 @@ cd src-tauri && cargo test            # Rust tests
 cd src-tauri && cargo clippy          # lint
 cd cloudflare/backend && npm test     # backend tests
 ```
+
+## License
+
+OfficeLLM is source-available under the [OfficeLLM License](LICENSE): the Apache License 2.0 with supplementary
+terms. You may use, modify and share it, for yourself or inside your organization. Running it as a service for
+others, or shipping it inside a commercial product, needs a commercial license; write to support@officellm.vn.
+Builds must keep the OfficeLLM name, logo and notices shown in the app, and may not present themselves as the
+official OfficeLLM ([TRADEMARKS.md](TRADEMARKS.md)).
+
+The skills, plugins and templates of the OfficeLLM Market are not part of this repository. Third-party software
+is listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). To contribute, see [CONTRIBUTING.md](CONTRIBUTING.md).

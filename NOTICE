@@ -1,0 +1,16 @@
+OfficeLLM
+Copyright 2026 Antony
+
+This product includes software developed by Antony for OfficeLLM
+(https://github.com/tony-antonelli/officellm).
+
+OfficeLLM is distributed under the OfficeLLM License: the Apache License,
+Version 2.0, together with supplementary terms on running the software as a
+service or inside a commercial product, on the name, logo and notices shown
+in the interface, and on attribution when the interface is not used. The
+full text is in the LICENSE file.
+
+Third-party software included in OfficeLLM is listed in
+THIRD_PARTY_NOTICES.md.
+
+This file is for attribution only and does not change the OfficeLLM License.
