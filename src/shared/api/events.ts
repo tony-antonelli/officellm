@@ -1,5 +1,5 @@
 import { listen } from '@tauri-apps/api/event';
-import type { AppRelease, AppUpdateProgress, BuildState, ChatEvent, FetchProgress, Presence, SyncStatus, Transfer, UiNotice, PackageEvent, RuntimeProgress } from '../types';
+import type { AppRelease, AppUpdateProgress, BuildState, ChatEvent, FetchProgress, Presence, SyncStatus, Transfer, UiNotice, PackageEvent, RuntimeProgress, PluginProgress } from '../types';
 
 type Unsubscribe = () => void;
 
@@ -38,3 +38,8 @@ export const onAppUpdateProgress = (cb: (p: AppUpdateProgress) => void) => subsc
 export const onPackage = (cb: (e: PackageEvent) => void) => subscribe<PackageEvent>('package', cb);
 export const onPackageOpen = (cb: () => void) => subscribe<null>('package-open', () => cb());
 export const onRuntimeProgress = (cb: (p: RuntimeProgress) => void) => subscribe<RuntimeProgress>('runtime-progress', cb);
+export const onPluginProgress = (cb: (p: PluginProgress) => void) => subscribe<PluginProgress>('plugin-progress', cb);
+
+export type ReelsProgress = { id?: string; path?: string; stage: string; done: number; total: number };
+export const onReelsExport = (cb: (p: ReelsProgress) => void) => subscribe<ReelsProgress>('reels-export-progress', cb);
+export const onReelsInstall = (cb: (p: ReelsProgress) => void) => subscribe<ReelsProgress>('reels-install-progress', cb);

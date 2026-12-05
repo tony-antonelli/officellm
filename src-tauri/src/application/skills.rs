@@ -105,6 +105,22 @@ impl SkillService {
             })
     }
 
+    pub fn import(
+        &self,
+        from: &Path,
+        scope: SkillScope,
+        project: Option<&Path>,
+    ) -> AppResult<Vec<InstalledSkill>> {
+        let root = self.root(scope, project)?;
+        let names = self.store.import(&root, from, now_ms())?;
+        Ok(self
+            .store
+            .list(&root, scope)
+            .into_iter()
+            .filter(|s| names.contains(&s.name))
+            .collect())
+    }
+
     pub fn remove(&self, name: &str, scope: SkillScope, project: Option<&Path>) -> AppResult<()> {
         self.store.remove(&self.root(scope, project)?, name)
     }

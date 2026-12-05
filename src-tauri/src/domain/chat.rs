@@ -233,6 +233,48 @@ pub fn permission_key(tool: &str, input: &Value) -> String {
     }
 }
 
+pub const RISKY_COMMANDS: [&str; 37] = [
+    "sudo",
+    "su",
+    "doas",
+    "curl",
+    "wget",
+    "ssh",
+    "scp",
+    "sftp",
+    "rsync",
+    "nc",
+    "ncat",
+    "telnet",
+    "ftp",
+    "chmod",
+    "chown",
+    "chgrp",
+    "kill",
+    "killall",
+    "pkill",
+    "osascript",
+    "open",
+    "launchctl",
+    "defaults",
+    "security",
+    "dd",
+    "mkfs",
+    "diskutil",
+    "shutdown",
+    "reboot",
+    "crontab",
+    "brew",
+    "pip",
+    "pip3",
+    "npm",
+    "npx",
+    "pnpm",
+    "yarn",
+];
+
+pub const RISKY_GIT: [&str; 6] = ["push", "remote", "config", "clone", "fetch", "pull"];
+
 pub fn is_plain_call(command: &str, prefix: &str) -> bool {
     let Some(rest) = command.trim().strip_prefix(prefix) else {
         return false;

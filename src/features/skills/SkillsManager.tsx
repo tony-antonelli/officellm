@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { open } from '@tauri-apps/plugin-dialog';
 import { skillsApi } from '../../shared/api/client';
 import { fmtSize } from '../../shared/format';
 import { useT } from '../../shared/i18n';
@@ -9,7 +10,7 @@ import { onAppSignal } from '../../shared/appActions';
 import { EditorBadge, useEditors } from '../collab/Editors';
 import HelpTip from '../../shared/ui/HelpTip';
 import {
-  IBox, ICheck, IFiles, IFolder, IGlobe, IRefresh, ISearch, ISkill, IStore, ITag, ITrash, IVerified, IVersion,
+  IBox, ICheck, IFiles, IFolder, IGlobe, ILaptop, IPlus, IRefresh, ISearch, ISkill, IStore, ITag, ITrash, IVerified, IVersion,
 } from '../../shared/ui/Icons';
 
 type Tab = SkillScope | 'market';
@@ -106,7 +107,9 @@ function InstalledList({ items, scope, project, onChanged, onMarket }: {
               <div className="skill-row-name">{k.name}</div>
               {k.description && <div className="skill-row-desc">{k.description}</div>}
               <div className="skill-metas">
-                {k.source
+                {k.source?.id.startsWith('local:')
+                  ? <Meta icon={<ILaptop size={12} />}>{s.fromDisk}</Meta>
+                  : k.source
                   ? <Meta icon={<IStore size={12} />} title={k.source.version}>{s.fromMarket(shortVersion(k.source.version))}</Meta>
                   : <Meta icon={<IBox size={12} />}>{s.bundled}</Meta>}
                 <Meta icon={scope === 'project' ? <IFolder size={12} /> : <IGlobe size={12} />}>{scope === 'project' ? s.inProject : s.inGlobal}</Meta>
@@ -119,6 +122,39 @@ function InstalledList({ items, scope, project, onChanged, onMarket }: {
           </div>
         ))}
       </div>
+    </>
+  );
+}
+
+function AddFolder({ scope, project, onAdded }: { scope: SkillScope; project?: string; onAdded: () => void }) {
+  const s = useT().skills;
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [note, setNote] = useState('');
+  useEffect(() => { if (!note) return; const h = setTimeout(() => setNote(''), 5000); return () => clearTimeout(h); }, [note]);
+  const pick = async () => {
+    const from = await open({ directory: true, title: s.addFolderTitle }).catch(() => null);
+    if (typeof from !== 'string') return;
+    setBusy(true); setError(''); setNote('');
+    try {
+      const added = await skillsApi.import(from, scope, project);
+      setNote(s.added(added.map((k) => k.name).join(', ')));
+      onAdded();
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <div className="skills-add">
+        <button className="btn primary sm" disabled={busy} title={s.addFolderTitle} onClick={() => void pick()}>
+          {busy ? <span className="spinner sm" /> : <IPlus size={13} />} {s.addFolder}
+        </button>
+        {note && <span className="muted skills-add-note">{note}</span>}
+      </div>
+      {error && <div className="agent-error" role="alert">{error}</div>}
     </>
   );
 }
@@ -309,6 +345,7 @@ export default function SkillsManager({ project, docTypes, onOpenGlobal }: { pro
 
       {tab !== 'market' && (
         <>
+          <AddFolder scope={scope} project={project} onAdded={() => reload(scope)} />
           {scope === 'global' && project && onOpenGlobal && (
             <div className="skills-manage"><button className="btn ghost sm" onClick={onOpenGlobal}><IGlobe size={13} /> {s.manageGlobal}</button></div>
           )}

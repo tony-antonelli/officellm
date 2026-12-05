@@ -4,5 +4,6 @@
   { "id": "paper", "kind": "docs", "label": { "vi": "Bài báo khoa học", "en": "Research paper" }, "hint": { "vi": "Bài báo hội nghị, tạp chí", "en": "Conference or journal paper" } },
   { "id": "essay", "kind": "docs", "label": { "vi": "Tiểu luận, bài tập", "en": "Essay, coursework" }, "hint": { "vi": "Tiểu luận, bài tập lớn môn học", "en": "Essays and course assignments" } },
   { "id": "defense", "kind": "slides", "label": { "vi": "Slide bảo vệ", "en": "Defense deck" }, "hint": { "vi": "Slide bảo vệ đồ án trước hội đồng", "en": "Slides for a thesis defense" } },
-  { "id": "talk", "kind": "slides", "label": { "vi": "Thuyết trình", "en": "Presentation" }, "hint": { "vi": "Thuyết trình, seminar, báo cáo nhóm", "en": "Talks, seminars, team updates" } }
+  { "id": "talk", "kind": "slides", "label": { "vi": "Thuyết trình", "en": "Presentation" }, "hint": { "vi": "Thuyết trình, seminar, báo cáo nhóm", "en": "Talks, seminars, team updates" } },
+  { "id": "short", "kind": "reels", "label": { "vi": "Video ngắn", "en": "Short video" }, "hint": { "vi": "Reels, TikTok, Shorts dọc 9:16", "en": "Vertical 9:16 Reels, TikTok, Shorts" } }
 ]

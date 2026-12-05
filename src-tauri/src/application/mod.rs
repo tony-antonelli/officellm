@@ -7,6 +7,7 @@ pub mod history;
 pub mod plugins;
 pub mod projects;
 pub mod registry;
+pub mod scope;
 pub mod setup;
 pub mod skills;
 pub mod sync;

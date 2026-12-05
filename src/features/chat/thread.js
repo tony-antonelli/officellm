@@ -233,7 +233,7 @@ export class Thread {
     if (text) div.innerHTML = md(text);
     if (images.length) {
       const wrap = el('div', 'user-images');
-      for (const u of images) { const img = el('img'); img.src = u; img.loading = 'lazy'; wrap.append(img); }
+      for (const u of images) { const img = el('img'); img.onerror = () => img.remove(); img.src = u; img.loading = 'lazy'; wrap.append(img); }
       div.append(wrap);
     }
     for (const a of attachments) {
@@ -249,7 +249,7 @@ export class Thread {
       const card = el('div', 'quote-card');
       card.append(el('div', 'where', a.where));
       if (a.text) card.append(el('div', 'body', a.text));
-      if (a.url) { const img = el('img'); img.src = a.url; img.loading = 'lazy'; card.append(img); }
+      if (a.url) { const img = el('img'); img.onerror = () => img.remove(); img.src = a.url; img.loading = 'lazy'; card.append(img); }
       div.append(card);
     }
     this.endText();

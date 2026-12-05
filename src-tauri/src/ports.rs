@@ -40,6 +40,9 @@ pub trait ProjectStore: Send + Sync {
     fn import_resource(&self, dir: &Path, src: &Path) -> AppResult<String>;
     fn save_attachment(&self, dir: &Path, name: &str, bytes: &[u8]) -> AppResult<PathBuf>;
     fn attachments_dir(&self, dir: &Path) -> PathBuf;
+    fn prune_attachments(&self, _dir: &Path, _min_age_ms: u64) -> usize {
+        0
+    }
     fn source_files(&self, dir: &Path, extensions: &[&str]) -> Vec<SourceFile>;
     fn read_source(&self, dir: &Path, rel: &str) -> AppResult<String>;
     fn write_source(&self, dir: &Path, rel: &str, text: &str) -> AppResult<()>;
@@ -87,6 +90,9 @@ pub trait HistoryStore: Send + Sync {
     fn read_file(&self, dir: &Path, rel: &str) -> Option<Vec<u8>>;
     fn write_file(&self, dir: &Path, rel: &str, bytes: &[u8]) -> AppResult<()>;
     fn remove_file(&self, dir: &Path, rel: &str) -> AppResult<()>;
+    fn remove_blob(&self, _dir: &Path, _hash: &str) -> AppResult<()> {
+        Ok(())
+    }
 }
 
 pub trait DocumentPacker: Send + Sync {
@@ -244,6 +250,7 @@ pub trait SkillStore: Send + Sync {
         source: &SkillSource,
     ) -> AppResult<()>;
     fn remove(&self, root: &Path, name: &str) -> AppResult<()>;
+    fn import(&self, root: &Path, from: &Path, installed: u64) -> AppResult<Vec<String>>;
 }
 
 pub struct SkillArchive {
@@ -267,6 +274,17 @@ pub struct PluginArchive {
 pub trait PluginMarket: Send + Sync {
     fn list(&self, query: &str, platform: &str) -> AppResult<Vec<MarketPlugin>>;
     fn archive(&self, id: &str, platform: &str) -> AppResult<PluginArchive>;
+    fn archive_with(
+        &self,
+        id: &str,
+        platform: &str,
+        progress: &dyn Fn(u64, u64),
+    ) -> AppResult<PluginArchive> {
+        let a = self.archive(id, platform)?;
+        let n = a.bytes.len() as u64;
+        progress(n, n);
+        Ok(a)
+    }
 }
 
 pub trait PluginStore: Send + Sync {

@@ -245,7 +245,7 @@ fn terms(query: &str) -> Vec<String> {
     seen
 }
 
-fn fold(s: &str) -> String {
+pub(crate) fn fold(s: &str) -> String {
     s.to_lowercase()
         .chars()
         .map(|c| match c {

@@ -483,6 +483,29 @@ pub fn brief_section(skills: &[(String, PathBuf)]) -> String {
 mod tests {
     use super::*;
 
+    #[test]
+    fn bundled_plugins_have_no_problems() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../content/resources/plugins");
+        if !root.is_dir() {
+            return;
+        }
+        let mut seen = 0;
+        for e in std::fs::read_dir(&root).unwrap().flatten() {
+            let dir = e.path();
+            let Ok(text) = std::fs::read_to_string(dir.join("plugin.json")) else {
+                continue;
+            };
+            let m: PluginManifest = serde_json::from_str(&text).unwrap();
+            let folder = e.file_name().to_string_lossy().to_string();
+            assert_eq!(problems(&m, &dir, &folder), Vec::<String>::new(), "{folder}");
+            for s in skill_dirs(&m, &dir) {
+                assert!(s.join("SKILL.md").is_file(), "{}", s.display());
+            }
+            seen += 1;
+        }
+        assert!(seen >= 2);
+    }
+
     fn manifest(json: &str) -> PluginManifest {
         serde_json::from_str(json).unwrap()
     }

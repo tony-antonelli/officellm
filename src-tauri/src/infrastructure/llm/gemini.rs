@@ -12,6 +12,30 @@ use crate::shared::head;
 const ID: &str = "gemini";
 const MAX_RESULT_TEXT: usize = 6000;
 const SETTINGS_ENV: &str = "GEMINI_CLI_SYSTEM_DEFAULTS_PATH";
+const PROJECT_SHELL: [&str; 22] = [
+    "tectonic",
+    "latexmk",
+    "typst",
+    "pandoc",
+    "ls",
+    "cat",
+    "head",
+    "tail",
+    "wc",
+    "grep",
+    "find",
+    "mkdir",
+    "plantuml",
+    "dot",
+    "mmdc",
+    "python3",
+    "python",
+    "java",
+    "node",
+    "magick",
+    "rsvg-convert",
+    "pdftoppm",
+];
 const MODELS: [(&str, &str); 2] = [
     ("gemini-2.5-pro", "Gemini 2.5 Pro"),
     ("gemini-2.5-flash", "Gemini 2.5 Flash"),
@@ -47,6 +71,19 @@ fn args(turn: &TurnRequest) -> Vec<String> {
             "--include-directories".into(),
             d.to_string_lossy().to_string(),
         ]);
+    }
+    if !matches!(turn.options.access, Some(Access::Plan) | Some(Access::Full)) {
+        let dirs = turn
+            .extra_dirs
+            .iter()
+            .map(|d| d.to_string_lossy().to_string());
+        let allowed = PROJECT_SHELL
+            .iter()
+            .map(|c| c.to_string())
+            .chain(dirs.flat_map(|d| [format!("\"{d}"), d]));
+        for c in allowed {
+            a.extend(["--allowed-tools".into(), format!("run_shell_command({c})")]);
+        }
     }
     if !turn.session.is_empty() {
         a.extend(["--resume".into(), turn.session.clone()]);
@@ -292,6 +329,34 @@ mod tests {
             option_args(&TurnOptions::default()),
             ["--approval-mode", "auto_edit"]
         );
+    }
+
+    #[test]
+    fn edit_allows_project_commands_only() {
+        let mut t = TurnRequest {
+            dir: "/p".into(),
+            session: String::new(),
+            text: String::new(),
+            files: vec![],
+            extra_dirs: vec!["/plugins/uml".into()],
+            system_note: String::new(),
+            env: vec![],
+            options: Default::default(),
+            tools: None,
+        };
+        let has =
+            |a: &[String], v: &str| a.windows(2).any(|w| w[0] == "--allowed-tools" && w[1] == v);
+        let edit = args(&t);
+        assert!(has(&edit, "run_shell_command(tectonic)"));
+        assert!(has(&edit, "run_shell_command(/plugins/uml)"));
+        assert!(has(&edit, "run_shell_command(\"/plugins/uml)"));
+        assert!(!edit
+            .iter()
+            .any(|x| x.contains("run_shell_command(rm") || x.contains("run_shell_command(curl")));
+        for access in [Access::Plan, Access::Full] {
+            t.options.access = Some(access);
+            assert!(!args(&t).contains(&"--allowed-tools".to_string()));
+        }
     }
 
     #[test]

@@ -66,7 +66,7 @@ fn data_url(dir: &Path, rel: &str) -> Option<String> {
     ))
 }
 
-fn inline_assets(dir: &Path, html: &str) -> String {
+pub(crate) fn inline_assets(dir: &Path, html: &str) -> String {
     let mut out = String::with_capacity(html.len());
     let mut rest = html;
     let markers = ["src=\"", "href=\"", "url(\"", "url('", "url("];
@@ -99,7 +99,7 @@ fn inline_assets(dir: &Path, html: &str) -> String {
     }
 }
 
-fn escape(s: &str) -> String {
+pub(crate) fn escape(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")

@@ -347,6 +347,7 @@ export class PdfPane {
       void this.jumpToSource(span);
     });
     this.addSel.addEventListener('mousedown', (e) => e.preventDefault());
+    this.addSel.addEventListener('animationend', (e) => { if (e.animationName === 'note-auto') this.addSel.hidden = true; });
     this.selChat.onclick = () => this.addSelection();
     this.selNote.onclick = () => this.noteSelection();
   }
@@ -358,6 +359,11 @@ export class PdfPane {
     this.selNote.textContent = getT().pdf.comment;
     this.selNote.hidden = !this.canComment;
     this.addSel.hidden = !chat && this.selNote.hidden;
+    this.addSel.classList.remove('auto');
+    if (!chat && !this.addSel.hidden) {
+      void this.addSel.offsetWidth;
+      this.addSel.classList.add('auto');
+    }
   }
 
   async noteSelection() {

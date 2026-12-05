@@ -182,6 +182,7 @@ export type UiInfo = { enabled: boolean; channel: string; appVersion: string; bu
 export type UiOutcome = 'disabled' | 'upToDate' | 'skipped' | 'staged' | 'applied';
 export type UiNotice = { version: string | null; message: string; force: boolean };
 export type AppRelease = { version: string; current: string; notes: string };
+export type AppDownload = { version: string; current: string; notes: string; name: string; url: string; size: number };
 export type AppUpdateInfo = { enabled: boolean; current: string; available: AppRelease | null };
 export type AppUpdateProgress = { done: number; total: number | null };
 
@@ -211,4 +212,5 @@ export interface Transfer {
   bytes: number;
 }
 export type RuntimeStatus = { id: string; path: string | null; managed: boolean; canInstall: boolean; loggedIn: boolean | null };
+export type PluginProgress = { name: string; scope: PluginScope; done: number; total: number };
 export type RuntimeProgress = { id: string; stage: 'resolve' | 'download' | 'extract' | 'done'; done: number; total: number };

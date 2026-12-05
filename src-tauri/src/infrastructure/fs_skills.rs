@@ -11,6 +11,8 @@ use crate::shared::new_id;
 
 const MAX_ENTRIES: usize = 5_000;
 const MAX_UNPACKED: u64 = 200 * 1024 * 1024;
+const SKIP_DIRS: [&str; 4] = [".git", "node_modules", "__pycache__", ".venv"];
+pub const LOCAL_PREFIX: &str = "local:";
 
 pub struct FsSkillStore;
 
@@ -80,6 +82,75 @@ pub(crate) fn unpack_limited(archive: &[u8], dest: &Path, max: u64) -> AppResult
     Ok(())
 }
 
+fn slug(text: &str) -> String {
+    let mut out = String::new();
+    for c in super::search_index::fold(text).chars() {
+        if c.is_ascii_alphanumeric() || c == '_' {
+            out.push(c);
+        } else if !out.ends_with('-') {
+            out.push('-');
+        }
+    }
+    out.trim_matches('-').chars().take(64).collect()
+}
+
+fn local_name(dir: &Path) -> Option<String> {
+    let text = fs::read_to_string(dir.join(SKILL_FILE)).ok()?;
+    frontmatter(&text)
+        .name
+        .map(|n| n.trim().to_string())
+        .filter(|n| valid_name(n))
+        .or_else(|| dir.file_name().map(|n| slug(&n.to_string_lossy())))
+        .filter(|n| valid_name(n))
+}
+
+fn copy_tree(src: &Path, dest: &Path, count: &mut usize, total: &mut u64) -> AppResult<()> {
+    fs::create_dir_all(dest)?;
+    for e in fs::read_dir(src)?.flatten() {
+        let name = e.file_name();
+        let kind = e.file_type()?;
+        let to = dest.join(&name);
+        if kind.is_symlink() {
+            continue;
+        }
+        if kind.is_dir() {
+            if !SKIP_DIRS.iter().any(|s| name == *s) {
+                copy_tree(&e.path(), &to, count, total)?;
+            }
+            continue;
+        }
+        if !kind.is_file() || name == ".DS_Store" || name == SOURCE_FILE {
+            continue;
+        }
+        *count += 1;
+        *total += e.metadata()?.len();
+        if *count > MAX_ENTRIES {
+            return Err(tr!("Kỹ năng có quá nhiều tệp.", "The skill has too many files.").into());
+        }
+        if *total > MAX_UNPACKED {
+            return Err(tr!("Kỹ năng quá lớn.", "The skill is too large.").into());
+        }
+        fs::copy(e.path(), &to)?;
+    }
+    Ok(())
+}
+
+fn candidates(from: &Path) -> Vec<PathBuf> {
+    if from.join(SKILL_FILE).is_file() {
+        return vec![from.to_path_buf()];
+    }
+    let mut out: Vec<PathBuf> = fs::read_dir(from)
+        .map(|rd| {
+            rd.flatten()
+                .map(|e| e.path())
+                .filter(|p| p.is_dir() && p.join(SKILL_FILE).is_file())
+                .collect()
+        })
+        .unwrap_or_default();
+    out.sort();
+    out
+}
+
 fn staging(root: &Path, name: &str) -> PathBuf {
     root.join(format!(".{name}.{}", new_id()))
 }
@@ -131,6 +202,62 @@ impl SkillStore for FsSkillStore {
             let _ = fs::remove_dir_all(&tmp);
         }
         result
+    }
+
+    fn import(&self, root: &Path, from: &Path, installed: u64) -> AppResult<Vec<String>> {
+        let found = candidates(from);
+        if found.is_empty() {
+            return Err(tr!(
+                "Thư mục này không có tệp SKILL.md, hãy chọn thư mục của một kỹ năng hoặc thư mục chứa nhiều kỹ năng.",
+                "This folder has no SKILL.md. Pick a skill folder or a folder that holds skills."
+            )
+            .into());
+        }
+        fs::create_dir_all(root)?;
+        let home = fs::canonicalize(root)?;
+        let mut names = vec![];
+        for dir in found {
+            let Some(name) = local_name(&dir) else {
+                return Err(tr!(
+                    "Không đặt được tên cho kỹ năng ở \"{}\". Hãy thêm dòng name: vào SKILL.md.",
+                    "Could not name the skill in \"{}\". Add a name: line to its SKILL.md.",
+                    dir.display()
+                )
+                .into());
+            };
+            let src = fs::canonicalize(&dir)?;
+            if src.starts_with(&home) {
+                return Err(tr!(
+                    "\"{}\" đã nằm sẵn trong thư mục kỹ năng.",
+                    "\"{}\" is already in the skills folder.",
+                    name
+                )
+                .into());
+            }
+            let tmp = staging(root, &name);
+            let result = (|| {
+                let (mut count, mut total) = (0usize, 0u64);
+                copy_tree(&src, &tmp, &mut count, &mut total)?;
+                let source = SkillSource {
+                    id: format!("{LOCAL_PREFIX}{name}"),
+                    version: String::new(),
+                    installed,
+                };
+                fs::write(tmp.join(SOURCE_FILE), serde_json::to_vec_pretty(&source)?)?;
+                let target = root.join(&name);
+                if target.exists() {
+                    fs::remove_dir_all(&target)?;
+                }
+                fs::rename(&tmp, &target)?;
+                Ok(())
+            })();
+            if let Err(e) = result {
+                let _ = fs::remove_dir_all(&tmp);
+                return Err(e);
+            }
+            names.push(name);
+        }
+        Ok(names)
     }
 
     fn remove(&self, root: &Path, name: &str) -> AppResult<()> {
@@ -219,5 +346,49 @@ mod tests {
         assert!(store.install(&r, "junk", b"not a zip", &source()).is_err());
         assert_eq!(fs::read_dir(&r).map(|d| d.count()).unwrap_or(0), 0);
         let _ = fs::remove_dir_all(r);
+    }
+
+    #[test]
+    fn imports_one_skill_or_a_folder_of_skills_from_disk() {
+        let base = root();
+        let r = base.join("project/.claude/skills");
+        let one = base.join("Viết Báo Cáo");
+        fs::create_dir_all(one.join("refs")).unwrap();
+        fs::write(one.join(SKILL_FILE), "---\ndescription: x\n---\nbody").unwrap();
+        fs::write(one.join("refs/a.md"), "a").unwrap();
+        fs::create_dir_all(one.join(".git")).unwrap();
+        fs::write(one.join(".git/HEAD"), "x").unwrap();
+        let store = FsSkillStore;
+        assert_eq!(
+            store.import(&r, &one, 7).unwrap(),
+            vec!["viet-bao-cao".to_string()]
+        );
+        let got = store.list(&r, SkillScope::Project);
+        assert_eq!(got.len(), 1);
+        assert!(got[0].source.as_ref().unwrap().id.starts_with(LOCAL_PREFIX));
+        assert!(r.join("viet-bao-cao/refs/a.md").is_file());
+        assert!(!r.join("viet-bao-cao/.git").exists());
+        assert!(one.join(SKILL_FILE).is_file());
+
+        let many = base.join("bo");
+        for n in ["a", "b"] {
+            fs::create_dir_all(many.join(n)).unwrap();
+            fs::write(
+                many.join(n).join(SKILL_FILE),
+                format!("---\nname: ky-{n}\n---\n"),
+            )
+            .unwrap();
+        }
+        fs::create_dir_all(many.join("rac")).unwrap();
+        assert_eq!(
+            store.import(&r, &many, 7).unwrap(),
+            vec!["ky-a".to_string(), "ky-b".to_string()]
+        );
+        assert_eq!(store.list(&r, SkillScope::Project).len(), 3);
+
+        assert!(store.import(&r, &many.join("rac"), 7).is_err());
+        assert!(store.import(&r, &r.join("ky-a"), 7).is_err());
+        assert!(r.join("ky-a").join(SKILL_FILE).is_file());
+        let _ = fs::remove_dir_all(base);
     }
 }

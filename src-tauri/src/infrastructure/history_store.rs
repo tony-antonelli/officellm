@@ -239,6 +239,18 @@ impl HistoryStore for FsHistoryStore {
         }
         Ok(())
     }
+
+    fn remove_blob(&self, dir: &Path, hash: &str) -> AppResult<()> {
+        if !self.has_blob(dir, hash) {
+            return Ok(());
+        }
+        let p = blob_path(dir, hash);
+        fs::remove_file(&p)?;
+        if let Some(parent) = p.parent() {
+            let _ = fs::remove_dir(parent);
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]

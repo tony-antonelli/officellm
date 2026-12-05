@@ -30,6 +30,7 @@ const QUICK: Duration = Duration::from_millis(150);
 const PING: Duration = Duration::from_secs(25);
 const BACKOFF_MIN: Duration = Duration::from_secs(2);
 const BACKOFF_MAX: Duration = Duration::from_secs(60);
+const LOCAL_ONLY_KINDS: [&str; 1] = ["reels"];
 const QUIET_DIRS: [&str; 5] = [".officellm", ".git", "node_modules", "build", "target"];
 
 pub(super) fn relevant(root: &Path, p: &Path) -> bool {
@@ -525,7 +526,22 @@ impl SyncService {
         self.status_of(dir, st.as_ref(), phase, String::new())
     }
 
+    fn ensure_syncable(&self, dir: &Path) -> AppResult<()> {
+        if self
+            .store
+            .load(dir)
+            .is_ok_and(|m| LOCAL_ONLY_KINDS.contains(&m.kind()))
+        {
+            return Err(AppError::msg(tr!(
+                "Dự án Reels chỉ lưu trên máy này, không đồng bộ hay chia sẻ lên cloud.",
+                "Reels projects stay on this computer and cannot be synced or shared."
+            )));
+        }
+        Ok(())
+    }
+
     pub fn link(&self, dir: &Path) -> AppResult<SyncStatus> {
+        self.ensure_syncable(dir)?;
         if self.store.read_sync_state(dir).is_some() {
             return Ok(self.sync(dir));
         }
@@ -628,6 +644,7 @@ impl SyncService {
     }
 
     pub fn preview(&self, dir: &Path) -> AppResult<SharePreview> {
+        self.ensure_syncable(dir)?;
         let m = self.store.load(dir)?;
         let copies: Vec<PathBuf> = Self::copies(dir, &m).into_iter().map(|c| c.3).collect();
         let own: Vec<(PathBuf, u64)> = self
@@ -796,6 +813,7 @@ impl SyncService {
     }
 
     pub fn share(&self, dir: &Path, include: &[String]) -> AppResult<SyncStatus> {
+        self.ensure_syncable(dir)?;
         if self.store.read_sync_state(dir).is_none() {
             self.token()?;
             self.select(dir, include)?;
@@ -804,6 +822,7 @@ impl SyncService {
     }
 
     pub fn update_shared(&self, dir: &Path, include: &[String]) -> AppResult<SyncStatus> {
+        self.ensure_syncable(dir)?;
         if self.store.read_sync_state(dir).is_none() {
             return self.share(dir, include);
         }
@@ -860,7 +879,7 @@ impl SyncService {
     }
 
     pub fn watch(&self, dir: &Path) {
-        if self.store.read_sync_state(dir).is_none() {
+        if self.store.read_sync_state(dir).is_none() || self.ensure_syncable(dir).is_err() {
             return;
         }
         let mut w = self.watchers.lock().unwrap();

@@ -31,6 +31,7 @@ import TruthView from '../library/TruthView';
 import UnsharedNotice from '../library/UnsharedNotice';
 import PdfPanel, { type PdfHandle } from '../pdf/PdfPanel';
 import SlidesPanel from '../slides/SlidesPanel';
+import ReelsPanel from '../reels/ReelsPanel';
 import ProjectPanel, { type ConvPatch, type Mode } from './ProjectPanel';
 import { useFileDrop, type DropTarget } from './useFileDrop';
 import { usePanel } from './usePanel';
@@ -366,7 +367,7 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
       readOnly={joining ? t.dock.viewOnlyShort : undefined}
     />
   );
-  const collabPanel = covering && <CollabPanel path={path} build={build} syncedAt={sync?.lastSync ?? 0} file={focusFile} line={picked?.line ?? source.line} quote={picked?.quote ?? ''} tabNonce={commentNonce} audit={auditFocus} onComment={() => { setPicked(null); setCommentRev((n) => n + 1); }} onOpen={(f, l) => openSource(f, l)} onClose={() => setCollab(false)} />;
+  const collabPanel = covering && <CollabPanel path={path} build={build} syncedAt={sync?.lastSync ?? 0} file={focusFile} line={picked?.line ?? source.line} quote={picked?.quote ?? ''} tabNonce={commentNonce} audit={auditFocus} onComment={() => { setPicked(null); setCommentRev((n) => n + 1); }} onOpen={(f, l) => openSource(f, l)} onPreview={m?.kind === 'slides' ? undefined : (c) => setPdfFocus((f) => ({ id: c.id, nonce: (f?.nonce ?? 0) + 1 }))} onClose={() => setCollab(false)} />;
   const dock = () => float.set('off', () => { setView({ kind: 'chat', conv: activeConv }); panel.show(); });
 
   return (
@@ -423,7 +424,9 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
         </section>
         <div className="splitter" onMouseDown={startDrag} />
         </>}
-        {m.kind === 'slides'
+        {m.kind === 'reels'
+          ? <ReelsPanel path={path} m={m} build={build} />
+          : m.kind === 'slides'
           ? <SlidesPanel path={path} m={m} build={build} onAttach={attachFromPdf} onSource={openSource}
             canComment={shared && !joining} notes={notes} onChanged={() => setCommentRev((n) => n + 1)} />
           : <PdfPanel ref={pdf} path={path} name={m.name} build={build} onAttach={attachFromPdf}
@@ -454,7 +457,7 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
       {dropHint && <div className="drop-hint">{dropHint}</div>}
       <UnsharedNotice m={m} onOpen={() => setView({ kind: 'truth' })} />
       {tabOn && slot && createPortal(<>
-        <ShareMenu path={path} name={m.name} status={sync} setStatus={setSync} people={people} onOpenFile={(f) => openSource(f)} onFork={onOpenProject && fork} />
+        {m.kind !== 'reels' && <ShareMenu path={path} name={m.name} status={sync} setStatus={setSync} people={people} onOpenFile={(f) => openSource(f)} onFork={onOpenProject && fork} />}
       </>, slot)}
     </AppFrame>
   );

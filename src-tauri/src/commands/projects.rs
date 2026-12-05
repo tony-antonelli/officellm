@@ -34,13 +34,15 @@ pub async fn remove_recent(s: State<'_, AppState>, path: String) -> AppResult<()
 }
 
 #[tauri::command]
-pub fn list_doc_types(s: State<'_, AppState>) -> Vec<DocType> {
-    s.projects.doc_types()
+pub async fn list_doc_types(s: State<'_, AppState>) -> AppResult<Vec<DocType>> {
+    let s = s.inner().clone();
+    super::off_ui(move || Ok(s.projects.doc_types())).await
 }
 
 #[tauri::command]
-pub fn list_templates(s: State<'_, AppState>) -> Vec<Template> {
-    s.projects.list_templates()
+pub async fn list_templates(s: State<'_, AppState>) -> AppResult<Vec<Template>> {
+    let s = s.inner().clone();
+    super::off_ui(move || Ok(s.projects.list_templates())).await
 }
 
 #[tauri::command]

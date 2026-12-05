@@ -420,3 +420,6 @@ details.steps.live ~ .spark { display: none; }
 .mc-acts .muted { flex: 1; min-width: 0; font-size: 11px; }
 .mc-err { color: var(--danger, #c33); font-size: 11.5px; margin-top: 6px; }
 .sl-margin { position: absolute; top: 0; width: 0; height: 0; z-index: 7; }
+.add-selection.auto, .sl-note-add.auto { animation: note-auto 5.3s linear forwards; }
+.add-selection.auto:hover, .sl-note-add.auto:hover { animation-play-state: paused; }
+@keyframes note-auto { 0%, 94% { opacity: 1; } 100% { opacity: 0; } }

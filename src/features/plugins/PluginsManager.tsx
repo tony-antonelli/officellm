@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ask, open } from '@tauri-apps/plugin-dialog';
 import { pluginsApi } from '../../shared/api/client';
+import { onPluginProgress } from '../../shared/api/events';
 import { fmtSize } from '../../shared/format';
 import { getT, useT } from '../../shared/i18n';
 import { useSettings } from '../../shared/settings';
@@ -9,7 +10,7 @@ import { onAppSignal, signalApp } from '../../shared/appActions';
 import { EditorBadge, useEditors } from '../collab/Editors';
 import HelpTip from '../../shared/ui/HelpTip';
 import {
-  IBox, ICheck, IFolder, IGlobe, IPlug, IRefresh, ISearch, IShield, IStore, ITag, ITrash, IVerified, IVersion,
+  IBox, ICheck, IDots, IFolder, IGlobe, IPlug, IRefresh, ISearch, IShield, IStore, ITag, ITrash, IVerified, IVersion,
 } from '../../shared/ui/Icons';
 
 type Tab = PluginScope | 'market';
@@ -40,6 +41,55 @@ function Meta({ icon, children, title }: { icon: ReactNode; children: ReactNode;
 
 export const changed = () => signalApp({ type: 'plugins' });
 
+type Tick = { done: number; total: number };
+
+function useProgress(name: string, scope: PluginScope, active: boolean) {
+  const [tick, setTick] = useState<Tick | null>(null);
+  useEffect(() => {
+    setTick(null);
+    if (!active) return;
+    return onPluginProgress((p) => {
+      if (p.name === name && p.scope === scope) setTick({ done: p.done, total: p.total });
+    });
+  }, [name, scope, active]);
+  return tick;
+}
+
+function Progress({ tick }: { tick: Tick | null }) {
+  const s = useT().plugins;
+  const pct = tick && tick.total > 0 ? Math.min(100, Math.round((tick.done * 100) / tick.total)) : null;
+  const finished = !!tick && tick.total > 0 && tick.done >= tick.total;
+  const label = !tick
+    ? s.preparing
+    : finished
+      ? s.unpacking
+      : tick.total > 0
+        ? `${fmtSize(tick.done)} / ${fmtSize(tick.total)} · ${pct}%`
+        : fmtSize(tick.done);
+  return (
+    <div className="plugin-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={finished ? undefined : pct ?? undefined} aria-label={label}>
+      <div className={`plugin-progress-track ${pct === null || finished ? 'indet' : ''}`}>
+        <span style={pct === null || finished ? undefined : { width: `${pct}%` }} />
+      </div>
+      <span className="plugin-progress-label">{label}</span>
+    </div>
+  );
+}
+
+function useMenu() {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', esc); };
+  }, [open]);
+  return { open, setOpen, ref };
+}
+
 function useInstalled(scope: PluginScope, project?: string) {
   const [items, setItems] = useState<InstalledPlugin[] | null>(null);
   const [error, setError] = useState('');
@@ -67,11 +117,16 @@ export async function confirmTrust(p: InstalledPlugin, project?: string) {
   return true;
 }
 
-function Row({ p, project, editors, onError }: { p: InstalledPlugin; project?: string; editors: ReturnType<typeof useEditors>; onError: (e: string) => void }) {
+function Row({ p, project, editors, latest, onError }: { p: InstalledPlugin; project?: string; editors: ReturnType<typeof useEditors>; latest?: string; onError: (e: string) => void }) {
   const s = useT().plugins;
   const [busy, setBusy] = useState(false);
-  const act = async (f: () => Promise<unknown>) => {
+  const [fetching, setFetching] = useState(false);
+  const tick = useProgress(p.name, p.scope, fetching);
+  const menu = useMenu();
+  const act = async (f: () => Promise<unknown>, download = false) => {
     setBusy(true);
+    setFetching(download);
+    menu.setOpen(false);
     onError('');
     try {
       await f();
@@ -80,13 +135,16 @@ function Row({ p, project, editors, onError }: { p: InstalledPlugin; project?: s
       onError(`${p.title}: ${errText(e)}`);
     } finally {
       setBusy(false);
+      setFetching(false);
     }
   };
   const remove = () => {
+    menu.setOpen(false);
     if (!confirm(s.removeConfirm(p.title))) return;
     void act(() => pluginsApi.remove(p.name, p.scope, project));
   };
   const broken = p.problems.length > 0;
+  const stale = !!p.source && !!latest && latest !== p.source.version;
   return (
     <div className={`skill-row plugin-row ${!p.enabled || broken ? 'dim' : ''}`}>
       <Tile id={p.name} />
@@ -95,6 +153,7 @@ function Row({ p, project, editors, onError }: { p: InstalledPlugin; project?: s
           {p.title} <span className="plugin-ver">{p.version}</span>
           {!p.trusted && <span className="tag warn"><IShield size={11} /> {s.untrusted}</span>}
           {!p.enabled && <span className="tag">{s.off}</span>}
+          {stale && latest && <span className="tag" title={latest}><IRefresh size={11} /> {s.newVersion(shortVersion(latest))}</span>}
         </div>
         {p.description && <div className="skill-row-desc">{p.description}</div>}
         <div className="skill-metas">
@@ -110,7 +169,8 @@ function Row({ p, project, editors, onError }: { p: InstalledPlugin; project?: s
             <ul>{p.problems.map((x) => <li key={x}>{x}</li>)}</ul>
           </div>
         )}
-        {p.missing.length > 0 && (
+        {fetching && <Progress tick={tick} />}
+        {p.missing.length > 0 && !fetching && (
           <div className="plugin-issues">
             <b>{s.missing}</b>
             <ul>{p.missing.map((x) => <li key={x}>{x}</li>)}</ul>
@@ -123,12 +183,22 @@ function Row({ p, project, editors, onError }: { p: InstalledPlugin; project?: s
           <button className="btn sm soft" disabled={busy} onClick={() => void act(() => confirmTrust(p, project))}><IShield size={13} /> {s.trust}</button>
         )}
         {p.missing.length > 0 && (p.source || (p.scope === 'project' && p.trusted)) && (
-          <button className="btn sm" disabled={busy} onClick={() => void act(() => pluginsApi.repair(p.name, p.scope, project))}><IRefresh size={13} /> {s.repair}</button>
+          <button className="btn sm" disabled={busy} onClick={() => void act(() => pluginsApi.repair(p.name, p.scope, project), true)}>{fetching ? <span className="spinner sm" /> : <IRefresh size={13} />} {s.repair}</button>
         )}
-        <button className="btn ghost sm" disabled={busy || broken} onClick={() => void act(() => pluginsApi.setEnabled(p.name, p.scope, !p.enabled, project))}>
-          {p.enabled ? s.disable : s.enable}
-        </button>
-        <button className="btn ghost sm skill-remove" disabled={busy} onClick={remove}><ITrash size={13} /> {s.remove}</button>
+        {stale && (
+          <button className="btn sm primary" disabled={busy} onClick={() => void act(() => pluginsApi.install(p.name, p.scope, project), true)}>{fetching ? <span className="spinner sm" /> : <IRefresh size={13} />} {fetching ? s.installing : s.update}</button>
+        )}
+        <div className="plugin-more" ref={menu.ref}>
+          <button className="icon-btn sm" disabled={busy} title={s.more} aria-label={s.more} aria-haspopup="menu" aria-expanded={menu.open} onClick={() => menu.setOpen((v) => !v)}><IDots /></button>
+          {menu.open && (
+            <div className="menu" role="menu">
+              <button role="menuitem" disabled={broken} onClick={() => void act(() => pluginsApi.setEnabled(p.name, p.scope, !p.enabled, project))}>
+                <IPlug size={13} /> {p.enabled ? s.disable : s.enable}
+              </button>
+              <button role="menuitem" className="danger" onClick={remove}><ITrash size={13} /> {s.remove}</button>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -141,6 +211,14 @@ function Installed({ items, scope, project, onMarket }: {
   const s = useT().plugins;
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [market, setMarket] = useState<MarketPlugin[]>([]);
+  useEffect(() => {
+    if (!items?.some((p) => p.source)) return;
+    let live = true;
+    pluginsApi.market('').then((m) => { if (live) setMarket(m); }).catch(() => {});
+    return () => { live = false; };
+  }, [items]);
+  const latest = (name: string) => market.find((m) => m.id === name)?.version;
 
   const local = async (zip: boolean) => {
     const picked = await open(zip
@@ -184,7 +262,7 @@ function Installed({ items, scope, project, onMarket }: {
       ) : (
         <>
           <div className="skill-rows">
-            {items.map((p) => <Row key={p.name} p={p} project={project} editors={editors} onError={setError} />)}
+            {items.map((p) => <Row key={p.name} p={p} project={project} editors={editors} latest={latest(p.name)} onError={setError} />)}
           </div>
           {tools}
         </>
@@ -198,6 +276,8 @@ function MarketCard({ m, project, globals, locals, busy, onInstall }: {
   busy: string; onInstall: (m: MarketPlugin, scope: PluginScope) => void;
 }) {
   const s = useT().plugins;
+  const mine = busy.endsWith(`:${m.id}`) ? (busy.slice(0, busy.indexOf(':')) as PluginScope) : null;
+  const tick = useProgress(m.id, mine ?? 'global', !!mine);
   const have = (list: InstalledPlugin[] | null) => {
     const hit = list?.find((p) => p.name === m.id);
     return hit ? hit.source?.version ?? '' : null;
@@ -208,10 +288,11 @@ function MarketCard({ m, project, globals, locals, busy, onInstall }: {
     const icon = scope === 'project' ? <IFolder size={13} /> : <IGlobe size={13} />;
     if (current === m.version) return <span key={scope} className="skill-done"><ICheck size={12} /> {where}</span>;
     const working = busy === `${scope}:${m.id}`;
+    if (working) return <Progress key={scope} tick={tick} />;
     return (
       <button key={scope} className={`btn sm ${current === null ? 'soft' : ''}`} disabled={!!busy} onClick={() => onInstall(m, scope)}>
-        {working ? <span className="spinner sm" /> : current === null ? icon : <IRefresh size={13} />}
-        {working ? s.installing : current === null ? (scope === 'project' ? s.addProject : s.addGlobal) : `${s.update} · ${where}`}
+        {current === null ? icon : <IRefresh size={13} />}
+        {current === null ? (scope === 'project' ? s.addProject : s.addGlobal) : `${s.update} · ${where}`}
       </button>
     );
   };

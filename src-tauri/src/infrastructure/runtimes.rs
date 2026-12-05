@@ -24,6 +24,10 @@ pub fn init(dir: PathBuf) {
     let _ = ROOT.set(dir);
 }
 
+pub fn root() -> Option<PathBuf> {
+    ROOT.get().cloned()
+}
+
 fn exe(name: &str) -> String {
     if cfg!(windows) {
         format!("{name}.exe")

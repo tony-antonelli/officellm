@@ -34,7 +34,7 @@ export default function StatusBar({ path, kind, build, sync, slot }: {
     <footer className="statusbar" aria-label={s.label}>
       <span className="sb-item" title={s.kindTip}>
         {kind === 'slides' ? <ISlides size={12} /> : <IDoc size={12} />}
-        {kind === 'slides' ? 'Slides' : 'Docs'}
+        {kind === 'reels' ? 'Reels' : kind === 'slides' ? 'Slides' : 'Docs'}
       </span>
 
       <button

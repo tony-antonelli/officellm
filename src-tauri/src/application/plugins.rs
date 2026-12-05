@@ -264,14 +264,25 @@ impl PluginService {
         })
     }
 
+    #[cfg(test)]
     pub fn install(
         &self,
         id: &str,
         scope: PluginScope,
         project: Option<&Path>,
     ) -> AppResult<InstalledPlugin> {
+        self.install_with(id, scope, project, &|_, _| {})
+    }
+
+    pub fn install_with(
+        &self,
+        id: &str,
+        scope: PluginScope,
+        project: Option<&Path>,
+        progress: &dyn Fn(u64, u64),
+    ) -> AppResult<InstalledPlugin> {
         let root = self.root(scope, project)?;
-        let archive = self.market.archive(id, &self.platform)?;
+        let archive = self.market.archive_with(id, &self.platform, progress)?;
         if !archive.sha256.is_empty() && hex(&Sha256::digest(&archive.bytes)) != archive.sha256 {
             return Err(tr!(
                 "Plugin tải về bị lỗi. Hãy thử lại.",
@@ -303,29 +314,30 @@ impl PluginService {
         Ok(self.one(&name, scope, project)?.info)
     }
 
-    pub fn repair(
+    pub fn repair_with(
         &self,
         name: &str,
         scope: PluginScope,
         project: Option<&Path>,
+        progress: &dyn Fn(u64, u64),
     ) -> AppResult<InstalledPlugin> {
         let f = self.one(name, scope, project)?;
         if scope == PluginScope::Project && !f.info.trusted {
             return Err(untrusted(&f.info.title));
         }
         if f.info.source.is_none() {
-            self.fill_binaries(&f.dir)?;
+            self.fill_binaries(&f.dir, progress)?;
             return Ok(self.one(name, scope, project)?.info);
         }
-        self.install(name, scope, project)
+        self.install_with(name, scope, project, progress)
     }
 
-    fn fill_binaries(&self, dir: &Path) -> AppResult<()> {
+    fn fill_binaries(&self, dir: &Path, progress: &dyn Fn(u64, u64)) -> AppResult<()> {
         let name = dir
             .file_name()
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_default();
-        let archive = self.market.archive(&name, &self.platform)?;
+        let archive = self.market.archive_with(&name, &self.platform, progress)?;
         if !archive.sha256.is_empty() && hex(&Sha256::digest(&archive.bytes)) != archive.sha256 {
             return Err(tr!(
                 "Plugin tải về bị lỗi. Hãy thử lại.",
@@ -377,7 +389,7 @@ impl PluginService {
             st.trusted.insert(key.clone(), print);
         })?;
         if !f.info.missing.is_empty() && f.info.source.is_none() {
-            let _ = self.fill_binaries(&f.dir);
+            let _ = self.fill_binaries(&f.dir, &|_, _| {});
         }
         Ok(self.one(name, scope, project)?.info)
     }

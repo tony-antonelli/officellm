@@ -287,6 +287,15 @@ impl PluginMarket for HttpCloud {
     }
 
     fn archive(&self, id: &str, platform: &str) -> AppResult<PluginArchive> {
+        self.archive_with(id, platform, &|_, _| {})
+    }
+
+    fn archive_with(
+        &self,
+        id: &str,
+        platform: &str,
+        progress: &dyn Fn(u64, u64),
+    ) -> AppResult<PluginArchive> {
         let path = format!("/v1/market/plugins/{}/archive", urlencoding_path(id));
         let mut r = match self
             .agent
@@ -315,12 +324,24 @@ impl PluginMarket for HttpCloud {
         let version = header("x-plugin-version");
         let sha256 = header("x-plugin-sha256");
         let platform = header("x-plugin-platform");
-        let bytes = r
+        let total = header("content-length").parse::<u64>().unwrap_or(0);
+        let mut body = r
             .body_mut()
             .with_config()
             .limit(MAX_PLUGIN_ARCHIVE)
-            .read_to_vec()
-            .map_err(offline)?;
+            .reader();
+        let mut bytes = Vec::with_capacity(total as usize);
+        let mut chunk = vec![0u8; 256 * 1024];
+        progress(0, total);
+        loop {
+            let n = std::io::Read::read(&mut body, &mut chunk)
+                .map_err(|e| offline(ureq::Error::Io(e)))?;
+            if n == 0 {
+                break;
+            }
+            bytes.extend_from_slice(&chunk[..n]);
+            progress(bytes.len() as u64, total);
+        }
         Ok(PluginArchive {
             bytes,
             version,

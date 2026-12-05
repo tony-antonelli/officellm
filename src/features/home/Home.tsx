@@ -12,7 +12,7 @@ import { LlmIcon } from '../../shared/ui/LlmIcon';
 import type { CloudProject, Llm, Recent } from '../../shared/types';
 import HelpMenu from '../../shared/ui/HelpMenu';
 import { AppFrame, RailButton, RailGroup, RailSpace, SettingsButton } from '../../shared/ui/Frame';
-import { ICloud, IDoc, IDownload, IPlus, ISearch, ISlides, ITrash, IUser } from '../../shared/ui/Icons';
+import { ICloud, IDoc, IDownload, IPlay, IPlus, ISearch, ISlides, ITrash, IUser } from '../../shared/ui/Icons';
 import { useOpenSettings } from '../../shared/ui/SettingsContext';
 import LlmStatus from '../../shared/ui/LlmStatus';
 import { useTabActive } from '../../shared/ui/TabContext';
@@ -224,7 +224,7 @@ export default function Home({ llms, onOpen, intent, onIntentDone }: {
                     <Thumb project={r.path} has={r.hasPdf} kind={r.kind} />
                     {!r.exists && <span className="gone-chip">{t.home.missingFolder}</span>}
                     <div className="recent-meta">
-                      <div className="recent-name"><span className={`kind-dot ${artOf(r.kind)}`}>{artOf(r.kind) === 'slides' ? <ISlides size={12} /> : <IDoc size={12} />}</span><span className="ellipsis">{r.name}</span></div>
+                      <div className="recent-name"><span className={`kind-dot ${r.kind === 'reels' ? 'reels' : artOf(r.kind)}`}>{r.kind === 'reels' ? <IPlay size={12} /> : artOf(r.kind) === 'slides' ? <ISlides size={12} /> : <IDoc size={12} />}</span><span className="ellipsis">{r.name}</span></div>
                       <div className="recent-sub"><LlmIcon id={r.llm} size={11} /> {llmName(r.llm, llms)} · {timeAgo(r.opened)}</div>
                     </div>
                     <button className="card-x" title={t.home.removeRecent} onClick={(e) => { e.stopPropagation(); projectsApi.removeRecent(r.path).then(reload); }}><ITrash size={14} /></button>

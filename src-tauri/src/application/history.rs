@@ -1,3 +1,4 @@
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -12,6 +13,10 @@ use crate::shared::{new_id, now_ms};
 
 const AUTO_GAP_MS: u64 = 10 * 60 * 1000;
 const CONTEXT: usize = 3;
+const KEEP_PDFS: usize = 20;
+const TIDY_GAP_MS: u64 = 60 * 60 * 1000;
+const ATTACHMENT_GRACE_MS: u64 = 24 * 60 * 60 * 1000;
+const SYNC_STATE: &str = ".officellm/sync.json";
 
 pub type AuthorFn = Arc<dyn Fn(&Path) -> Option<Author> + Send + Sync>;
 
@@ -21,6 +26,7 @@ pub struct HistoryService {
     history: Arc<dyn HistoryStore>,
     compilers: Compilers,
     lock: Mutex<()>,
+    tidied: Mutex<HashMap<PathBuf, u64>>,
 }
 
 pub struct Checkpoint<'a> {
@@ -42,6 +48,7 @@ impl HistoryService {
             history,
             compilers,
             lock: Mutex::new(()),
+            tidied: Mutex::new(HashMap::new()),
         }
     }
 
@@ -104,7 +111,60 @@ impl HistoryService {
             author: self.author_of(dir, cp.author),
         };
         self.history.save(dir, &v)?;
+        self.tidy_locked(dir);
         Ok(Some(v))
+    }
+
+    fn tidy_locked(&self, dir: &Path) {
+        let now = now_ms();
+        {
+            let mut t = self.tidied.lock().unwrap();
+            if t.get(dir)
+                .is_some_and(|&at| now.saturating_sub(at) < TIDY_GAP_MS)
+            {
+                return;
+            }
+            t.insert(dir.to_path_buf(), now);
+        }
+        let _ = self.prune_pdfs(dir);
+        self.store.prune_attachments(dir, ATTACHMENT_GRACE_MS);
+    }
+
+    fn prune_pdfs(&self, dir: &Path) -> AppResult<usize> {
+        let mut all = self.history.list(dir);
+        let mut kept = 0;
+        let mut dropped = HashSet::new();
+        for v in all.iter_mut().rev() {
+            let Some(h) = v.pdf.clone() else { continue };
+            if v.origin == Origin::Manual {
+                continue;
+            }
+            kept += 1;
+            if kept <= KEEP_PDFS {
+                continue;
+            }
+            v.pdf = None;
+            self.history.save(dir, v)?;
+            dropped.insert(h);
+        }
+        if dropped.is_empty() {
+            return Ok(0);
+        }
+        for v in &all {
+            for h in v.files.values().chain(v.pdf.iter()) {
+                dropped.remove(h);
+            }
+        }
+        let synced = self
+            .history
+            .read_file(dir, SYNC_STATE)
+            .map(|b| String::from_utf8_lossy(&b).into_owned())
+            .unwrap_or_default();
+        Ok(dropped
+            .into_iter()
+            .filter(|h| !synced.contains(h.as_str()))
+            .filter(|h| self.history.remove_blob(dir, h).is_ok())
+            .count())
     }
 
     pub fn checkpoint(&self, dir: &Path, cp: Checkpoint) -> AppResult<Option<VersionSummary>> {
@@ -303,5 +363,129 @@ impl HistoryService {
             "This version has no PDF."
         ))?;
         self.history.read_blob(dir, &h)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::infrastructure::fs_store::FsProjectStore;
+    use crate::infrastructure::history_store::FsHistoryStore;
+    use std::fs;
+    use std::time::{Duration, SystemTime};
+
+    fn temp(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("officellm-tidy-{tag}-{}", new_id()));
+        fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn service() -> (HistoryService, Arc<FsHistoryStore>) {
+        let h = Arc::new(FsHistoryStore);
+        (
+            HistoryService::new(
+                Arc::new(FsProjectStore::default()),
+                h.clone(),
+                Compilers::default(),
+            ),
+            h,
+        )
+    }
+
+    fn version(i: u64, origin: Origin, files: FileMap, pdf: Option<String>) -> Version {
+        Version {
+            id: format!("{i:013}-test"),
+            at: i,
+            origin,
+            label: String::new(),
+            conv: None,
+            files,
+            pdf,
+            author: None,
+        }
+    }
+
+    #[test]
+    fn old_pdfs_leave_history_but_named_and_recent_ones_stay() {
+        let dir = temp("pdf");
+        let (svc, h) = service();
+        let shared = h.put_blob(&dir, b"%PDF shared with a source file").unwrap();
+        let synced = h.put_blob(&dir, b"%PDF the cloud still points at").unwrap();
+        let mut files = FileMap::new();
+        files.insert("build/main.pdf".into(), shared.clone());
+        fs::create_dir_all(dir.join(".officellm")).unwrap();
+        fs::write(dir.join(SYNC_STATE), format!("{{\"base\":\"{synced}\"}}")).unwrap();
+        let mut pdfs = vec![];
+        for i in 0..30u64 {
+            let p = match i {
+                0 => shared.clone(),
+                1 => synced.clone(),
+                _ => h.put_blob(&dir, format!("%PDF {i}").as_bytes()).unwrap(),
+            };
+            let origin = if i == 2 { Origin::Manual } else { Origin::Auto };
+            h.save(
+                &dir,
+                &version(i + 1, origin, files.clone(), Some(p.clone())),
+            )
+            .unwrap();
+            pdfs.push(p);
+        }
+        let removed = svc.prune_pdfs(&dir).unwrap();
+        let after = h.list(&dir);
+        let with_pdf: Vec<u64> = after
+            .iter()
+            .filter(|v| v.pdf.is_some())
+            .map(|v| v.at)
+            .collect();
+        assert_eq!(with_pdf.len(), KEEP_PDFS + 1);
+        assert!(with_pdf.contains(&3));
+        assert!(with_pdf.contains(&30));
+        assert!(!with_pdf.contains(&4));
+        assert!(h.has_blob(&dir, &shared));
+        assert!(h.has_blob(&dir, &synced));
+        assert!(!h.has_blob(&dir, &pdfs[3]));
+        assert!(h.has_blob(&dir, &pdfs[2]));
+        assert!(h.has_blob(&dir, &pdfs[29]));
+        assert_eq!(removed, 7);
+        assert_eq!(svc.prune_pdfs(&dir).unwrap(), 0);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn only_old_attachments_nothing_points_at_are_removed() {
+        let dir = temp("att");
+        let store = FsProjectStore::default();
+        let att = store.attachments_dir(&dir);
+        fs::create_dir_all(&att).unwrap();
+        fs::create_dir_all(dir.join(".officellm/conversations")).unwrap();
+        let old = SystemTime::now() - Duration::from_secs(3 * 24 * 3600);
+        for name in ["1-sent.png", "2-unsent.png", "3-in-doc.png", "4-fresh.png"] {
+            let p = att.join(name);
+            fs::write(&p, b"png").unwrap();
+            if name != "4-fresh.png" {
+                fs::File::options()
+                    .write(true)
+                    .open(&p)
+                    .unwrap()
+                    .set_modified(old)
+                    .unwrap();
+            }
+        }
+        fs::write(
+            dir.join(".officellm/conversations/c.jsonl"),
+            "{\"display\":{\"attachments\":[{\"url\":\"/x/.officellm/attachments/1-sent.png\"}]}}\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.join("main.tex"),
+            "\\includegraphics{.officellm/attachments/3-in-doc.png}",
+        )
+        .unwrap();
+        assert_eq!(store.prune_attachments(&dir, ATTACHMENT_GRACE_MS), 1);
+        assert!(att.join("1-sent.png").is_file());
+        assert!(!att.join("2-unsent.png").exists());
+        assert!(att.join("3-in-doc.png").is_file());
+        assert!(att.join("4-fresh.png").is_file());
+        let _ = fs::remove_dir_all(&dir);
     }
 }

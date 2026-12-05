@@ -3,7 +3,7 @@ import { syncApi } from '../../shared/api/client';
 import { timeAgo } from '../../shared/format';
 import { useT } from '../../shared/i18n';
 import { tint, useFaces } from '../../shared/people';
-import type { BuildState, TimelineEntry, TimelineFile } from '../../shared/types';
+import type { BuildState, Comment, TimelineEntry, TimelineFile } from '../../shared/types';
 import { IClose, IUsers } from '../../shared/ui/Icons';
 import { CommentList } from './Comments';
 import { pageOf, pageTexts } from '../pdf/pageText';
@@ -77,9 +77,9 @@ function FileChange({ f, page, onOpen }: { f: TimelineFile; page: number | null;
   );
 }
 
-export default function CollabPanel({ path, build, syncedAt, file, line, quote = '', tabNonce = 0, audit = null, onComment, onOpen, onClose }: {
+export default function CollabPanel({ path, build, syncedAt, file, line, quote = '', tabNonce = 0, audit = null, onComment, onOpen, onPreview, onClose }: {
   path: string; build: BuildState | null; syncedAt: number; file: string | null; line: number; quote?: string; audit?: AuditFocus | null;
-  tabNonce?: number; onComment?: () => void; onOpen: (file: string, line?: number) => void; onClose: () => void;
+  tabNonce?: number; onComment?: () => void; onOpen: (file: string, line?: number) => void; onPreview?: (c: Comment) => void; onClose: () => void;
 }) {
   const t = useT();
   const faces = useFaces(path, true);
@@ -175,7 +175,7 @@ export default function CollabPanel({ path, build, syncedAt, file, line, quote =
       ) : (
         <CommentList
           path={path} file={file} line={line} quote={quote} refresh={tick}
-          onOpen={(f, l) => onOpen(f, l)}
+          onOpen={(f, l) => onOpen(f, l)} onPreview={onPreview}
           onAdded={() => { setTick((n) => n + 1); onComment?.(); }}
         />
       )}

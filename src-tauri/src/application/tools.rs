@@ -214,7 +214,7 @@ impl ToolHost for AppTools {
                 "Create a new project and, by default, open it in a new tab. kind is docs (LaTeX report to PDF) or slides. If prompt is given it is sent as the first chat message in the new project.",
                 json!({
                     "name": { "type": "string" },
-                    "kind": { "type": "string", "enum": ["docs", "slides"] },
+                    "kind": { "type": "string", "enum": ["docs", "slides", "reels"] },
                     "template": { "type": "string", "description": "Template id from list_templates." },
                     "doc_type": { "type": "string", "description": "Document type id from list_templates, such as thesis, report or defense." },
                     "llm": { "type": "string", "description": "LLM id from list_llms." },

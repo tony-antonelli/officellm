@@ -48,10 +48,10 @@ export default function NewProjectDialog({ kind, llms, onClose, onCreated }: {
   const t = useT();
   const f = t.newFlow;
   const { lang } = useSettings();
-  const slides = kind === 'slides';
+  const slides = kind === 'slides' || kind === 'reels';
   const allTypes = useDocTypes();
   const types = allTypes.filter((d) => d.kind === kind);
-  const [step, setStep] = useState<Step>('type');
+  const [step, setStep] = useState<Step>(kind === 'reels' ? 'template' : 'type');
   const [docType, setDocType] = useState('');
   const [templates, setTemplates] = useState<Template[] | null>(null);
   const [template, setTemplate] = useState('');
@@ -70,11 +70,15 @@ export default function NewProjectDialog({ kind, llms, onClose, onCreated }: {
   const [from, setFrom] = useState('');
   const [origin, setOrigin] = useState<'new' | 'word'>('new');
   const [word, setWord] = useState('');
-  const steps = STEPS.filter((s) => !(slides && s === 'origin') && !(!slides && origin === 'word' && s === 'template'));
+  const steps = STEPS.filter((s) => !(kind === 'reels' && s === 'type') && !(slides && s === 'origin') && !(!slides && origin === 'word' && s === 'template'));
   const base = (p: string) => p.split(/[\\/]/).pop() || p;
 
-  useEffect(() => {
+  const loadTemplates = () => {
+    setTemplates(null);
     projectsApi.listTemplates().then((all) => setTemplates(all.filter((x) => !x.kind || x.kind === kind))).catch(() => setTemplates([]));
+  };
+  useEffect(() => {
+    loadTemplates();
     projectsApi.defaultParentDir().then(setParent);
     if (slides) projectsApi.listRecent().then((r) => setDocs(r.filter((x) => x.exists && (x.kind || 'docs') === 'docs'))).catch(() => {});
   }, []);
@@ -110,7 +114,7 @@ export default function NewProjectDialog({ kind, llms, onClose, onCreated }: {
     if (!name.trim()) setName(base(p).replace(/\.docx$/i, ''));
     return true;
   };
-  const title = slides ? t.newProject.titleSlides : t.newProject.title;
+  const title = kind === 'reels' ? t.newProject.titleReels : slides ? t.newProject.titleSlides : t.newProject.title;
 
   const pick = async () => {
     const d = await open({ directory: true, title: t.newProject.chooseTitle, defaultPath: parent });
@@ -225,6 +229,12 @@ export default function NewProjectDialog({ kind, llms, onClose, onCreated }: {
                         />
                       ))}
                     </div>
+                    )}
+                    {templates !== null && templates.length === 0 && (
+                      <div className="np-offline">
+                        <span>{f.templatesOffline}</span>
+                        <button className="btn soft" onClick={loadTemplates}>{f.templatesRetry}</button>
+                      </div>
                     )}
                     {!none && templates && fitting.length < templates.length && (
                       <button className="np-more" onClick={() => setShowAll((v) => !v)}>{showAll ? f.showFitting : f.showAll}</button>

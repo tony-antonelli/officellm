@@ -4,6 +4,7 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::SystemTime;
 
 use super::history_store::safe_rel;
 use sha2::{Digest, Sha256};
@@ -31,6 +32,9 @@ const GITIGNORE: &str =
 const TEXT_DIR: &str = ".officellm/truth-text";
 const SYNC_FILE: &str = ".officellm/sync.json";
 const SEARCH_DB: &str = ".officellm/search.db";
+const REFERENCING: &[&str] = &[
+    "tex", "md", "typ", "html", "htm", "css", "js", "json", "puml", "bib", "txt", "yaml", "yml",
+];
 const MAX_DOC_BYTES: u64 = 100 * 1024 * 1024;
 const INDEX_OUTLINE: usize = 60;
 
@@ -279,6 +283,52 @@ impl ProjectStore for FsProjectStore {
 
     fn attachments_dir(&self, dir: &Path) -> PathBuf {
         dir.join(DATA).join("attachments")
+    }
+
+    fn prune_attachments(&self, dir: &Path, min_age_ms: u64) -> usize {
+        let Ok(rd) = fs::read_dir(self.attachments_dir(dir)) else {
+            return 0;
+        };
+        let now = SystemTime::now();
+        let old: Vec<(PathBuf, String)> = rd
+            .flatten()
+            .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+            .filter(|e| {
+                e.metadata()
+                    .and_then(|m| m.modified())
+                    .ok()
+                    .and_then(|t| now.duration_since(t).ok())
+                    .is_some_and(|age| age.as_millis() as u64 >= min_age_ms)
+            })
+            .map(|e| (e.path(), e.file_name().to_string_lossy().to_string()))
+            .collect();
+        if old.is_empty() {
+            return 0;
+        }
+        let mut seen = String::new();
+        for e in fs::read_dir(Self::conversations(dir))
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            if let Ok(t) = fs::read_to_string(e.path()) {
+                seen.push_str(&t);
+            }
+        }
+        for name in ["sync.json", "package.json"] {
+            if let Ok(t) = fs::read_to_string(dir.join(DATA).join(name)) {
+                seen.push_str(&t);
+            }
+        }
+        for f in walk_files(dir, REFERENCING) {
+            if let Ok(t) = fs::read_to_string(&f) {
+                seen.push_str(&t);
+            }
+        }
+        old.into_iter()
+            .filter(|(_, name)| !seen.contains(name.as_str()))
+            .filter(|(p, _)| fs::remove_file(p).is_ok())
+            .count()
     }
 
     fn source_files(&self, dir: &Path, extensions: &[&str]) -> Vec<SourceFile> {

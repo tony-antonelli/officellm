@@ -352,7 +352,7 @@ mod tests {
         let ids: Vec<String> = catalog.doc_types().into_iter().map(|d| d.id).collect();
         assert_eq!(
             ids,
-            ["thesis", "report", "paper", "essay", "defense", "talk"]
+            ["thesis", "report", "paper", "essay", "defense", "talk", "short"]
         );
         let _ = fs::remove_dir_all(&root);
     }

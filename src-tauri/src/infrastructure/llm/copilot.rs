@@ -4,22 +4,14 @@ use std::sync::Arc;
 use super::process::spawn;
 use super::{detect, file_ref_line, Step};
 use crate::domain::catalog::{Access, LlmInfo, RuntimeChoices, TurnOptions};
-use crate::domain::chat::ChatEvent;
+use crate::domain::chat::{ChatEvent, RISKY_COMMANDS, RISKY_GIT};
 use crate::error::AppResult;
 use crate::ports::{AgentRuntime, ToolServer, TurnHandle, TurnRequest, TurnSink, TOOL_SERVER_NAME};
 use crate::shared::head;
 
 const ID: &str = "copilot";
 const MAX_RESULT_TEXT: usize = 6000;
-const EDIT_TOOLS: [&str; 7] = [
-    "write",
-    "shell(tectonic)",
-    "shell(ls)",
-    "shell(cat)",
-    "shell(grep)",
-    "shell(head)",
-    "shell(wc)",
-];
+const EDIT_TOOLS: [&str; 2] = ["write", "shell"];
 const HIDDEN: [&str; 1] = ["report_intent"];
 
 pub struct Copilot;
@@ -43,6 +35,12 @@ fn option_args(o: &TurnOptions, tools: bool) -> Vec<String> {
         _ => {
             for t in EDIT_TOOLS {
                 a.extend(["--allow-tool".into(), t.into()]);
+            }
+            for c in RISKY_COMMANDS {
+                a.extend(["--deny-tool".into(), format!("shell({c})")]);
+            }
+            for g in RISKY_GIT {
+                a.extend(["--deny-tool".into(), format!("shell(git {g})")]);
             }
             if tools {
                 a.extend(["--allow-tool".into(), TOOL_SERVER_NAME.into()]);
@@ -316,6 +314,14 @@ mod tests {
             .windows(2)
             .any(|w| w == ["--allow-tool", TOOL_SERVER_NAME]));
         assert!(!edit.contains(&"--allow-all".to_string()));
+        assert!(edit.windows(2).any(|w| w == ["--allow-tool", "shell"]));
+        assert!(edit.windows(2).any(|w| w == ["--deny-tool", "shell(sudo)"]));
+        assert!(edit
+            .windows(2)
+            .any(|w| w == ["--deny-tool", "shell(git push)"]));
+        assert!(!edit
+            .iter()
+            .any(|x| x.contains("all-paths") || x.contains("all-urls")));
     }
 
     #[test]

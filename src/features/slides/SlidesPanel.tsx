@@ -334,7 +334,7 @@ export default function SlidesPanel({ path, m, build, onAttach, onSource, canCom
                   <div className="sl-overlay" onMouseMove={onMove} onMouseDown={onDown} onMouseUp={onUp} onMouseLeave={() => { setHover(null); }}
                     onDoubleClick={() => tool === 'none' && setPlayKey((k) => k + 1)}>
                     {picked && canComment && !drag && (
-                      <button className="sl-note-add" style={{ left: Math.max(0, (picked.box.x + picked.box.w) * scale - 110), top: Math.min((picked.box.y + picked.box.h) * scale + 6, stageW * (SLIDE_H / SLIDE_W) - 30) }}
+                      <button key={`${picked.box.x}:${picked.box.y}:${picked.box.w}:${picked.box.h}`} className="sl-note-add auto" onAnimationEnd={(e) => { if (e.animationName === 'note-auto') setPicked(null); }} style={{ left: Math.max(0, (picked.box.x + picked.box.w) * scale - 110), top: Math.min((picked.box.y + picked.box.h) * scale + 6, stageW * (SLIDE_H / SLIDE_W) - 30) }}
                         onMouseDown={(e) => e.stopPropagation()} onMouseUp={(e) => e.stopPropagation()}
                         onClick={(e) => { e.stopPropagation(); setPicked(null); setDraft({ file: picked.file, line: picked.line, quote: picked.quote, page: current + 1, y: picked.box.y }); }}>{t.pdf.comment}</button>
                     )}

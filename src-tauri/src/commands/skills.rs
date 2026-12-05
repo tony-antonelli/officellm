@@ -60,6 +60,26 @@ pub async fn skill_install(
 }
 
 #[tauri::command]
+pub async fn skill_import(
+    s: State<'_, AppState>,
+    from: String,
+    scope: SkillScope,
+    path: Option<String>,
+) -> AppResult<Vec<InstalledSkill>> {
+    let svc = s.skills.clone();
+    let dir = project(&path);
+    ready(&s, scope, dir.as_deref())?;
+    let d = dir.clone();
+    let added = tauri::async_runtime::spawn_blocking(move || {
+        svc.import(Path::new(&from), scope, d.as_deref())
+    })
+    .await
+    .map_err(|e| crate::error::AppError::msg(e.to_string()))??;
+    refresh(&s, scope, dir.as_deref());
+    Ok(added)
+}
+
+#[tauri::command]
 pub fn skill_remove(
     s: State<'_, AppState>,
     name: String,

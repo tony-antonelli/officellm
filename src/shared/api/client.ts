@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import type {
-  Account, AccountState, AppRelease, AppUpdateInfo, Agent, AgentDraft, DocType, AgentSession, AuthProvider, BuildState, BlameRange, ChangedFile, CloudProject, CloudVersionInfo, Comment, Page, TimelineEntry, Conversation, FileDiff, FileRef, FileStat, InstalledPlugin, InstalledSkill, EmailInvite, Invite, InviteInfo, Invitee, InvitePreview, MarketPlugin, PluginContributions, PluginOutcome, PluginScope, Llm, LogEntry, Manifest, MarketSkill, Members, Peer, ProjectCommand, Recent, RuntimeChoices, SetupItem, SharePreview, SkillScope, SourceFile, SyncRole, SyncStatus, Template, TemplatePreview, TurnOptions, PackageOpened, UiInfo, UiOutcome, VersionSummary, EventPage, Notices, NotifyPrefs, RuntimeStatus,
+  Account, AccountState, AppDownload, AppRelease, AppUpdateInfo, Agent, AgentDraft, DocType, AgentSession, AuthProvider, BuildState, BlameRange, ChangedFile, CloudProject, CloudVersionInfo, Comment, Page, TimelineEntry, Conversation, FileDiff, FileRef, FileStat, InstalledPlugin, InstalledSkill, EmailInvite, Invite, InviteInfo, Invitee, InvitePreview, MarketPlugin, PluginContributions, PluginOutcome, PluginScope, Llm, LogEntry, Manifest, MarketSkill, Members, Peer, ProjectCommand, Recent, RuntimeChoices, SetupItem, SharePreview, SkillScope, SourceFile, SyncRole, SyncStatus, Template, TemplatePreview, TurnOptions, PackageOpened, UiInfo, UiOutcome, VersionSummary, EventPage, Notices, NotifyPrefs, RuntimeStatus,
 } from '../types';
 
 export const projectsApi = {
@@ -28,6 +28,16 @@ export const filesApi = {
   exportPdf: (path: string, dest: string) => invoke<void>('export_pdf', { path, dest }),
   stat: (paths: string[]) => invoke<FileStat[]>('file_info', { paths }),
   inspectPaths: (path: string, inputs: string[]) => invoke<FileStat[]>('inspect_paths', { path, inputs }),
+};
+
+export type ReelsTools = { ffmpeg: string | null; chrome: string | null; ffmpegManaged: boolean; chromeManaged: boolean; canInstall: boolean };
+
+export const reelsApi = {
+  tools: () => invoke<ReelsTools>('reels_tools'),
+  install: () => invoke<ReelsTools>('reels_install'),
+  bundle: (path: string) => invoke<string>('reels_bundle', { path }),
+  video: (path: string) => invoke<string | null>('reels_video', { path }),
+  export: (path: string) => invoke<string>('reels_export', { path }),
 };
 
 export const buildApi = {
@@ -126,6 +136,7 @@ export const skillsApi = {
   list: (scope: SkillScope, path?: string) => invoke<InstalledSkill[]>('skills_list', { scope, path: path ?? null }),
   market: (query: string) => invoke<MarketSkill[]>('skills_market', { query }),
   install: (id: string, scope: SkillScope, path?: string) => invoke<InstalledSkill>('skill_install', { id, scope, path: path ?? null }),
+  import: (from: string, scope: SkillScope, path?: string) => invoke<InstalledSkill[]>('skill_import', { from, scope, path: path ?? null }),
   remove: (name: string, scope: SkillScope, path?: string) => invoke<void>('skill_remove', { name, scope, path: path ?? null }),
 };
 
@@ -160,6 +171,7 @@ export const appUpdateApi = {
   info: () => invoke<AppUpdateInfo>('app_update_info'),
   check: () => invoke<AppRelease | null>('app_update_check'),
   install: () => invoke<void>('app_update_install'),
+  download: () => invoke<AppDownload | null>('app_download_latest'),
 };
 
 export const packagesApi = {

@@ -6,7 +6,7 @@ import { timeAgo } from '../../shared/format';
 import { useT } from '../../shared/i18n';
 import { tint, useFaces } from '../../shared/people';
 import type { Comment, SyncRole } from '../../shared/types';
-import { ICheck, IDots, IEdit, IReply, IRestore, ITrash } from '../../shared/ui/Icons';
+import { ICheck, IDots, IEdit, IOutward, IReply, IRestore, ITrash } from '../../shared/ui/Icons';
 import { Body, MentionBox, Reactions, handToAgents, plainBody, useMentionOptions } from './Thread';
 
 const PAGE = /^(?:Page|Trang) (\S+) · /;
@@ -18,9 +18,9 @@ export const splitPage = (quote: string) => {
 
 type Faces = Record<string, { name: string; avatarUrl: string | null }>;
 
-export function CommentRow({ c, path, reply, mine, canDelete, faces, busy, onOpen, onChange, onDelete, onReact, onReply }: {
+export function CommentRow({ c, path, reply, mine, canDelete, faces, busy, onOpen, onPreview, onChange, onDelete, onReact, onReply }: {
   c: Comment; path: string; reply?: boolean; mine: boolean; canDelete: boolean; busy: boolean; faces: Faces;
-  onOpen: () => void; onChange: (patch: { body?: string; resolved?: boolean }) => void; onDelete: () => void;
+  onOpen: () => void; onPreview?: () => void; onChange: (patch: { body?: string; resolved?: boolean }) => void; onDelete: () => void;
   onReact: (emoji: string) => void; onReply?: () => void;
 }) {
   const dict = useT();
@@ -78,6 +78,7 @@ export function CommentRow({ c, path, reply, mine, canDelete, faces, busy, onOpe
           )}
           <div className="cm-acts">
             <Reactions c={c} busy={busy} onReact={onReact} />
+            {onPreview && <button className="cm-icon" onClick={onPreview} title={t.commentPreview} aria-label={t.commentPreview}><IOutward size={14} /></button>}
             {onReply && <button className="cm-icon" disabled={busy} onClick={onReply} title={t.commentReply} aria-label={t.commentReply}><IReply size={14} /></button>}
             {!reply && (
               <button className="cm-icon ok" disabled={busy} onClick={() => onChange({ resolved: !c.resolved })} title={c.resolved ? t.commentReopen : t.commentResolve} aria-label={c.resolved ? t.commentReopen : t.commentResolve}>
@@ -91,9 +92,10 @@ export function CommentRow({ c, path, reply, mine, canDelete, faces, busy, onOpe
   );
 }
 
-export function CommentThread({ root, replies, path, faces, busy, role, run, onOpen, onRemove }: {
+export function CommentThread({ root, replies, path, faces, busy, role, run, onOpen, onPreview, onRemove }: {
   root: Comment; replies: Comment[]; path: string; faces: Faces; busy: boolean; role: SyncRole | null;
   run: (f: () => Promise<unknown>) => Promise<boolean>; onOpen: (file: string, line: number) => void; onRemove: (c: Comment) => void;
+  onPreview?: (c: Comment) => void;
 }) {
   const t = useT().sync;
   const { account } = useAccount();
@@ -113,6 +115,7 @@ export function CommentThread({ root, replies, path, faces, busy, role, run, onO
       mine={!!account && c.author.id === account.id}
       canDelete={!!account && (c.author.id === account.id || role === 'owner')}
       onOpen={() => onOpen(c.path, c.line)}
+      onPreview={!reply && onPreview && !c.resolved && c.quote ? () => onPreview(c) : undefined}
       onChange={(patch) => void run(async () => {
         const next = await syncApi.commentEdit(path, c.id, patch.body, patch.resolved);
         if (patch.body) {
@@ -156,9 +159,9 @@ export const groupThreads = (items: Comment[]) => {
   return { roots: items.filter((c) => !c.parentId), replies: (id: string) => replies.get(id) ?? [] };
 };
 
-export function CommentList({ path, file, line, quote, refresh, onOpen, onAdded }: {
+export function CommentList({ path, file, line, quote, refresh, onOpen, onPreview, onAdded }: {
   path: string; file: string | null; line: number; quote: string; refresh: number;
-  onOpen: (file: string, line: number) => void; onAdded?: () => void;
+  onOpen: (file: string, line: number) => void; onPreview?: (c: Comment) => void; onAdded?: () => void;
 }) {
   const dict = useT();
   const t = dict.sync;
@@ -229,7 +232,7 @@ export function CommentList({ path, file, line, quote, refresh, onOpen, onAdded 
               {shown.map((c) => (
                 <CommentThread
                   key={c.id} root={c} replies={replies(c.id)} path={path} faces={faces} busy={busy} role={role}
-                  run={run} onOpen={onOpen} onRemove={(x) => void remove(x)}
+                  run={run} onOpen={onOpen} onPreview={onPreview} onRemove={(x) => void remove(x)}
                 />
               ))}
             </div>

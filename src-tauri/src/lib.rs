@@ -45,6 +45,7 @@ use infrastructure::history_store::FsHistoryStore;
 use infrastructure::loopback::LoopbackListener;
 use infrastructure::market_catalog::MarketCatalog;
 use infrastructure::opener::BrowserOpener;
+use infrastructure::reels::ReelsCompiler;
 use infrastructure::run_host::LocalRunHost;
 use infrastructure::slides::SlidesCompiler;
 use infrastructure::system::{default_projects_dir, fix_path_env, local_time_label};
@@ -66,7 +67,8 @@ fn compose(app: &tauri::AppHandle) -> AppState {
     let sink = Arc::new(TauriEvents::new(app.clone()));
     let compilers = Compilers::default()
         .with(Arc::new(TectonicCompiler))
-        .with(Arc::new(SlidesCompiler));
+        .with(Arc::new(SlidesCompiler))
+        .with(Arc::new(ReelsCompiler));
     let data_dir = app
         .path()
         .app_data_dir()
@@ -363,6 +365,7 @@ pub fn run() {
             commands::skills::skills_list,
             commands::skills::skills_market,
             commands::skills::skill_install,
+            commands::skills::skill_import,
             commands::skills::skill_remove,
             commands::plugins::plugins_list,
             commands::plugins::plugins_market,
@@ -436,6 +439,11 @@ pub fn run() {
             commands::sync::sync_notifications_read,
             commands::sync::sync_notify_prefs,
             commands::sync::pending_links,
+            commands::reels::reels_tools,
+            commands::reels::reels_install,
+            commands::reels::reels_bundle,
+            commands::reels::reels_video,
+            commands::reels::reels_export,
             commands::runtimes::runtime_status,
             commands::runtimes::runtime_install,
             commands::runtimes::runtime_login,
@@ -444,6 +452,7 @@ pub fn run() {
             commands::updates::ui_check,
             commands::updates::ui_apply,
             commands::updates::app_update_info,
+            commands::updates::app_download_latest,
             commands::updates::app_update_check,
             commands::updates::app_update_install,
             commands::packages::package_open,

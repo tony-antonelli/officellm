@@ -8,8 +8,9 @@ use super::guide;
 use super::history::{Checkpoint, HistoryService};
 use super::plugins::PluginService;
 use super::registry::{Compilers, Hosts, Llms};
+use super::scope::ProjectScope;
 use super::skills::SkillService;
-use crate::domain::catalog::{LlmInfo, RuntimeChoices, TurnOptions};
+use crate::domain::catalog::{Access, LlmInfo, RuntimeChoices, TurnOptions};
 use crate::domain::chat::{
     is_plain_call, permission_key, ChatEvent, FileRef, LogEntry, UsageRecord,
 };
@@ -260,6 +261,15 @@ impl ChatService {
                 return Err(e);
             }
         };
+        let attachments = self.store.attachments_dir(&dir);
+        let options = options.clean();
+        let scope = (options.access != Some(Access::Plan)).then(|| {
+            ProjectScope::new(
+                workspace.workdir(),
+                vec![dir.clone(), attachments.clone()],
+                workspace.extra_dirs(),
+            )
+        });
         let turn = TurnRequest {
             dir: workspace.workdir().to_path_buf(),
             session: session.runtime_session.clone(),
@@ -268,7 +278,7 @@ impl ChatService {
             extra_dirs: workspace.extra_dirs(),
             system_note: brief,
             env: workspace.env(),
-            options: options.clean(),
+            options,
             tools: self.tools.get().cloned(),
         };
 
@@ -289,6 +299,7 @@ impl ChatService {
             label,
             runtime: runtime.id().to_string(),
             shared: self.shared.clone(),
+            scope,
             buf: Default::default(),
         });
         self.sink.chat(&conv, &ChatEvent::Start);
@@ -414,6 +425,7 @@ struct TurnRecorder {
     label: String,
     runtime: String,
     shared: Arc<Shared>,
+    scope: Option<ProjectScope>,
     buf: Mutex<Buffers>,
 }
 
@@ -495,6 +507,7 @@ impl TurnSink for TurnRecorder {
                     .is_some_and(|c| is_plain_call(c, &prefix))
             });
         search
+            || self.scope.as_ref().is_some_and(|s| s.allows(tool, input))
             || self
                 .shared
                 .always

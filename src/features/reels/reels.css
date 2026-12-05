@@ -1,0 +1,47 @@
+.reels-side { display: flex; flex-direction: column; min-width: 0; }
+.reels-tools { display: flex; align-items: center; gap: 12px; padding: 10px 14px; font-size: 12.5px; background: var(--surface-2, rgba(127,127,127,.08)); border-bottom: 1px solid var(--border, rgba(127,127,127,.2)); }
+.reels-tools span { flex: 1; }
+.reels-stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 16px; background: var(--canvas, rgba(127,127,127,.06)); }
+.reels-screen { height: 100%; max-width: 100%; max-height: 100%; border-radius: 14px; overflow: hidden; background: #000; box-shadow: 0 8px 30px rgba(0,0,0,.25); }
+video.reels-screen { width: auto; }
+.reels-screen iframe { width: 100%; height: 100%; border: 0; display: block; }
+.reels-empty { font-size: 13px; text-align: center; max-width: 260px; }
+.reels-bar { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-top: 1px solid var(--border, rgba(127,127,127,.2)); }
+.reels-bar input[type=range] { flex: 1; }
+.reels-pause { display: inline-block; width: 10px; height: 12px; border-left: 3px solid currentColor; border-right: 3px solid currentColor; box-sizing: border-box; }
+.reels-scenes { display: flex; gap: 6px; padding: 0 14px 12px; overflow-x: auto; }
+.reels-scenes button { flex: none; font-size: 12px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border, rgba(127,127,127,.3)); background: transparent; color: inherit; cursor: pointer; }
+.reels-scenes button.on { background: var(--accent, #6b5cff); border-color: transparent; color: #fff; }
+
+:root[data-kind="reels"] {
+  --accent: #d6337f; --accent-hover: #b8256a; --accent-soft: #fdebf4; --accent-line: #f6c4dd;
+  --row-active: #fdebf4;
+  --siri: #ff5fa8, #ffb3d9, #c9a7ff, #8fe3ff, #ff5fa8;
+}
+:root[data-theme="dark"][data-kind="reels"] {
+  --accent: #ff7ab8; --accent-hover: #ff9cc9; --accent-soft: rgba(255, 122, 184, .15); --accent-line: rgba(255, 122, 184, .38);
+}
+:root[data-kind="reels"] .btn.primary,
+:root[data-kind="reels"] .reels-scenes button.on {
+  background: linear-gradient(120deg, #ff5fa8 0%, #ffb3d9 30%, #c9a7ff 55%, #8fe3ff 75%, #ff5fa8 100%);
+  background-size: 220% 100%;
+  animation: reels-shimmer 6s linear infinite;
+  color: #fff;
+  border-color: transparent;
+  text-shadow: 0 1px 2px rgba(120, 20, 70, .35);
+}
+@keyframes reels-shimmer { to { background-position: 220% 0; } }
+@media (prefers-reduced-motion: reduce) {
+  :root[data-kind="reels"] .btn.primary, :root[data-kind="reels"] .reels-scenes button.on { animation: none; }
+}
+
+.new-art.reels, .kind-dot.reels {
+  background: linear-gradient(135deg, #ffe1ef 0%, #ffd0e6 35%, #ecdcff 65%, #dff4ff 100%);
+  color: #d6337f;
+  box-shadow: inset 0 0 0 1px rgba(214, 51, 127, .14);
+}
+.new-card:hover .new-art.reels { background: linear-gradient(135deg, #ff5fa8, #ffb3d9 40%, #c9a7ff 70%, #8fe3ff); color: #fff; }
+:root[data-theme="dark"] .new-art.reels, :root[data-theme="dark"] .kind-dot.reels {
+  background: linear-gradient(135deg, rgba(255, 95, 168, .22), rgba(201, 167, 255, .2) 60%, rgba(143, 227, 255, .18));
+  color: #ff7ab8;
+}

@@ -1,11 +1,43 @@
+use serde::Serialize;
 use std::path::{Path, PathBuf};
-use tauri::State;
+use std::sync::atomic::{AtomicU64, Ordering};
+use tauri::{AppHandle, Emitter, State};
 
 use super::{off_ui, AppState};
 use crate::domain::plugin::{
     Contributions, InstalledPlugin, MarketPlugin, PluginScope, RunOutcome,
 };
 use crate::error::AppResult;
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct PluginProgress<'a> {
+    name: &'a str,
+    scope: PluginScope,
+    done: u64,
+    total: u64,
+}
+
+fn reporter<'a>(app: &'a AppHandle, name: &'a str, scope: PluginScope) -> impl Fn(u64, u64) + 'a {
+    let last = AtomicU64::new(u64::MAX);
+    move |done, total| {
+        let step = (done * 100)
+            .checked_div(total)
+            .unwrap_or(done / (1024 * 1024));
+        if last.swap(step, Ordering::Relaxed) == step && done != total {
+            return;
+        }
+        let _ = app.emit(
+            "plugin-progress",
+            PluginProgress {
+                name,
+                scope,
+                done,
+                total,
+            },
+        );
+    }
+}
 
 fn project(path: &Option<String>) -> Option<PathBuf> {
     path.as_ref().filter(|p| !p.is_empty()).map(PathBuf::from)
@@ -51,6 +83,7 @@ pub async fn plugins_contributions(
 
 #[tauri::command]
 pub async fn plugin_install(
+    app: AppHandle,
     s: State<'_, AppState>,
     id: String,
     scope: PluginScope,
@@ -60,7 +93,9 @@ pub async fn plugin_install(
     off_ui(move || {
         let dir = project(&path);
         ready(&s, scope, dir.as_deref())?;
-        let p = s.plugins.install(&id, scope, dir.as_deref())?;
+        let p = s
+            .plugins
+            .install_with(&id, scope, dir.as_deref(), &reporter(&app, &id, scope))?;
         refresh(&s, scope, dir.as_deref());
         Ok(p)
     })
@@ -89,13 +124,22 @@ pub async fn plugin_install_local(
 
 #[tauri::command]
 pub async fn plugin_repair(
+    app: AppHandle,
     s: State<'_, AppState>,
     name: String,
     scope: PluginScope,
     path: Option<String>,
 ) -> AppResult<InstalledPlugin> {
     let s = s.inner().clone();
-    off_ui(move || s.plugins.repair(&name, scope, project(&path).as_deref())).await
+    off_ui(move || {
+        s.plugins.repair_with(
+            &name,
+            scope,
+            project(&path).as_deref(),
+            &reporter(&app, &name, scope),
+        )
+    })
+    .await
 }
 
 #[tauri::command]

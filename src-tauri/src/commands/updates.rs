@@ -43,6 +43,18 @@ pub async fn app_update_check(
 }
 
 #[tauri::command]
+pub async fn app_download_latest(
+    app: AppHandle,
+) -> AppResult<Option<crate::infrastructure::download_feed::Download>> {
+    let current = app.package_info().version.to_string();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::infrastructure::download_feed::latest(&current)
+    })
+    .await
+    .map_err(|e| crate::error::AppError::msg(e.to_string()))?
+}
+
+#[tauri::command]
 pub async fn app_update_install(
     app: AppHandle,
     updater: State<'_, Arc<AppUpdater>>,
