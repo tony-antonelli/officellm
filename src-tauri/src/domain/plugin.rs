@@ -287,7 +287,10 @@ pub fn skill_dirs(m: &PluginManifest, dir: &Path) -> Vec<PathBuf> {
 
 pub fn binary_path(m: &PluginManifest, dir: &Path, id: &str, platform: &str) -> Option<PathBuf> {
     let b = m.contributes.binaries.iter().find(|b| b.id == id)?;
-    let rel = b.platforms.get(platform).or_else(|| b.platforms.get("any"))?;
+    let rel = b
+        .platforms
+        .get(platform)
+        .or_else(|| b.platforms.get("any"))?;
     inside(rel).map(|r| dir.join(r))
 }
 
@@ -500,7 +503,13 @@ mod tests {
         );
         assert_eq!(m.contributes.commands.len(), 3);
         assert_eq!(m.contributes.commands[1].when, When::Always);
-        assert!(matches!(m.contributes.commands[0].run, Action::Exec { timeout_secs: Some(60), .. }));
+        assert!(matches!(
+            m.contributes.commands[0].run,
+            Action::Exec {
+                timeout_secs: Some(60),
+                ..
+            }
+        ));
         assert_eq!(m.contributes.menus[0].items[1].separator, true);
         assert_eq!(m.contributes.binaries[0].platforms.len(), 2);
     }
@@ -533,7 +542,10 @@ mod tests {
             platform: "darwin-aarch64",
             manifest: &m,
         };
-        assert_eq!(expand("${plugin}/a ${project}", &v).unwrap(), "/p/x/a /proj");
+        assert_eq!(
+            expand("${plugin}/a ${project}", &v).unwrap(),
+            "/p/x/a /proj"
+        );
         assert_eq!(
             expand("${bin:tool}", &v).unwrap(),
             Path::new("/p/x").join("bin/tool").to_string_lossy()
@@ -546,7 +558,10 @@ mod tests {
     #[test]
     fn keeps_paths_inside_the_plugin() {
         assert_eq!(inside("bin/a"), Some(PathBuf::from("bin/a")));
-        assert_eq!(inside("./ui/index.html"), Some(PathBuf::from("ui/index.html")));
+        assert_eq!(
+            inside("./ui/index.html"),
+            Some(PathBuf::from("ui/index.html"))
+        );
         assert_eq!(inside("../x"), None);
         assert_eq!(inside("/abs"), None);
         assert_eq!(inside(""), None);

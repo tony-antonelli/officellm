@@ -28,6 +28,7 @@ use application::agents::{AgentService, SessionService};
 use application::builds::BuildService;
 use application::chat::{AgentDeps, ChatService};
 use application::history::HistoryService;
+use application::plugins::PluginService;
 use application::projects::ProjectService;
 use application::registry::{Compilers, Hosts};
 use application::skills::SkillService;
@@ -37,6 +38,7 @@ use infrastructure::app_ui::TauriUi;
 use infrastructure::catalog::{BundledCatalog, JsonRecentStore};
 use infrastructure::cloud_api::HttpCloud;
 use infrastructure::db::Database;
+use infrastructure::fs_plugins::{FsPluginStore, ProcessRunner};
 use infrastructure::fs_skills::FsSkillStore;
 use infrastructure::fs_store::FsProjectStore;
 use infrastructure::history_store::FsHistoryStore;
@@ -85,6 +87,13 @@ fn compose(app: &tauri::AppHandle) -> AppState {
         cloud.clone(),
         data_dir.join("skills-home"),
     ));
+    let plugins = Arc::new(PluginService::new(
+        Arc::new(FsPluginStore),
+        cloud.clone(),
+        Arc::new(ProcessRunner),
+        db.clone(),
+        data_dir.join("plugins"),
+    ));
     let accounts = Arc::new(AccountService::new(
         db,
         cloud.clone(),
@@ -120,6 +129,7 @@ fn compose(app: &tauri::AppHandle) -> AppState {
             agents: agents.clone(),
             sessions: sessions.clone(),
             skills: skills.clone(),
+            plugins: Some(plugins.clone()),
             hosts,
         },
         compilers,
@@ -166,6 +176,7 @@ fn compose(app: &tauri::AppHandle) -> AppState {
         agents,
         sessions,
         skills,
+        plugins,
         sync,
         tools,
         data_dir,
@@ -308,6 +319,16 @@ pub fn run() {
             commands::skills::skills_market,
             commands::skills::skill_install,
             commands::skills::skill_remove,
+            commands::plugins::plugins_list,
+            commands::plugins::plugins_market,
+            commands::plugins::plugins_contributions,
+            commands::plugins::plugin_install,
+            commands::plugins::plugin_install_local,
+            commands::plugins::plugin_repair,
+            commands::plugins::plugin_remove,
+            commands::plugins::plugin_set_enabled,
+            commands::plugins::plugin_trust,
+            commands::plugins::plugin_run,
             commands::chat::chat_send,
             commands::chat::llm_choices,
             commands::chat::chat_permission,

@@ -7,6 +7,8 @@ const SKIP_TOP: [&str; 2] = ["build", ".officellm"];
 const MANIFEST: &str = "officellm.json";
 const GENERATED: &str = "AGENTS.md";
 const SKILLS: &str = ".claude/skills";
+const PLUGINS: &str = ".claude/plugins";
+const PLUGIN_BIN: &str = "bin";
 
 fn walker(root: &Path) -> WalkBuilder {
     let mut b = WalkBuilder::new(root);
@@ -50,6 +52,19 @@ pub fn project_files(dir: &Path) -> Vec<(PathBuf, u64)> {
     let skills = dir.join(SKILLS);
     if skills.is_dir() {
         collect(walker(&skills), &mut out);
+    }
+    let plugins = dir.join(PLUGINS);
+    if plugins.is_dir() {
+        let mut b = walker(&plugins);
+        let top = plugins.clone();
+        b.filter_entry(move |e| {
+            let name = e.file_name().to_string_lossy();
+            if SKIP_ANYWHERE.contains(&name.as_ref()) {
+                return false;
+            }
+            !(name == PLUGIN_BIN && e.path().parent().and_then(Path::parent) == Some(top.as_path()))
+        });
+        collect(b, &mut out);
     }
     out.retain(|(p, _)| {
         p.parent() != Some(dir)
@@ -113,6 +128,9 @@ mod tests {
             (".officellm/sync.json", "x"),
             (".claude/skills/viet/SKILL.md", "x"),
             (".claude/settings.json", "x"),
+            (".claude/plugins/uml/plugin.json", "x"),
+            (".claude/plugins/uml/bin/java", "x"),
+            (".claude/plugins/uml/scripts/bin/keep.sh", "x"),
             ("officellm.json", "{}"),
             ("hinh/a.png", "xx"),
         ] {
@@ -123,9 +141,15 @@ mod tests {
         let files = project_files(&dir);
         assert_eq!(
             names(&dir, &files),
-            vec![".claude/skills/viet/SKILL.md", "hinh/a.png", "main.tex"]
+            vec![
+                ".claude/plugins/uml/plugin.json",
+                ".claude/plugins/uml/scripts/bin/keep.sh",
+                ".claude/skills/viet/SKILL.md",
+                "hinh/a.png",
+                "main.tex"
+            ]
         );
-        assert_eq!(files.iter().map(|(_, n)| n).sum::<u64>(), 4);
+        assert_eq!(files.iter().map(|(_, n)| n).sum::<u64>(), 6);
         let _ = fs::remove_dir_all(&dir);
     }
 }

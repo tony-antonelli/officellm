@@ -181,6 +181,7 @@ fn create_build_and_chat() {
                 Arc::new(NoMarket),
                 root.join("skills-home"),
             )),
+            plugins: None,
             hosts: Hosts::default().with(Arc::new(LocalRunHost::new(root.join("runs")))),
         },
         compilers,

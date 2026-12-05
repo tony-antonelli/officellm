@@ -4,6 +4,7 @@ pub mod build;
 pub mod chat;
 pub mod history;
 pub mod packages;
+pub mod plugins;
 pub mod projects;
 pub mod settings;
 pub mod skills;
@@ -18,6 +19,7 @@ use crate::application::agents::{AgentService, SessionService};
 use crate::application::builds::BuildService;
 use crate::application::chat::ChatService;
 use crate::application::history::HistoryService;
+use crate::application::plugins::PluginService;
 use crate::application::projects::ProjectService;
 use crate::application::skills::SkillService;
 use crate::application::sync::SyncService;
@@ -34,6 +36,7 @@ pub struct AppState {
     pub agents: Arc<AgentService>,
     pub sessions: Arc<SessionService>,
     pub skills: Arc<SkillService>,
+    pub plugins: Arc<PluginService>,
     pub sync: Arc<SyncService>,
     pub tools: Arc<AppTools>,
     pub data_dir: PathBuf,

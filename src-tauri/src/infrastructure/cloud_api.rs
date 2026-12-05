@@ -4,12 +4,13 @@ use std::time::Duration;
 
 use crate::domain::account::Account;
 use crate::domain::history::FileMap;
+use crate::domain::plugin::MarketPlugin;
 use crate::domain::skill::MarketSkill;
 use crate::domain::sync::{CloudProject, CloudVersion, Invite, Members, Role, SyncMeta};
 use crate::error::{AppError, AppResult};
 use crate::ports::{
-    CloudAuth, CloudFail, CloudResult, Exchanged, LiveConn, ProjectCloud, Remote, SkillArchive,
-    SkillMarket,
+    CloudAuth, CloudFail, CloudResult, Exchanged, LiveConn, PluginArchive, PluginMarket,
+    ProjectCloud, Remote, SkillArchive, SkillMarket,
 };
 
 const DEFAULT_API: &str = match option_env!("OFFICELLM_API") {
@@ -84,6 +85,13 @@ impl From<User> for Account {
 }
 
 const MAX_ARCHIVE: u64 = 60 * 1024 * 1024;
+
+const MAX_PLUGIN_ARCHIVE: u64 = 110 * 1024 * 1024;
+
+#[derive(Deserialize)]
+struct PluginList {
+    plugins: Vec<MarketPlugin>,
+}
 
 #[derive(Deserialize)]
 struct MarketList {
@@ -255,6 +263,63 @@ impl SkillMarket for HttpCloud {
             bytes,
             version,
             sha256,
+        })
+    }
+}
+
+impl PluginMarket for HttpCloud {
+    fn list(&self, query: &str) -> AppResult<Vec<MarketPlugin>> {
+        let mut req = self.agent.get(self.url("/v1/market/plugins"));
+        if !query.trim().is_empty() {
+            req = req.query("q", query.trim());
+        }
+        let mut r = req.call().map_err(offline)?;
+        Ok(r.body_mut()
+            .read_json::<PluginList>()
+            .map_err(offline)?
+            .plugins)
+    }
+
+    fn archive(&self, id: &str, platform: &str) -> AppResult<PluginArchive> {
+        let path = format!("/v1/market/plugins/{}/archive", urlencoding_path(id));
+        let mut r = match self
+            .agent
+            .get(self.url(&path))
+            .query("platform", platform)
+            .call()
+        {
+            Ok(r) => r,
+            Err(ureq::Error::StatusCode(404)) => {
+                return Err(tr!(
+                    "Plugin này không còn trong Kho hoặc chưa có bản cho máy này ({}).",
+                    "This plugin is not on the Market or has no build for this machine ({}).",
+                    platform
+                )
+                .into())
+            }
+            Err(e) => return Err(offline(e)),
+        };
+        let header = |name: &str| {
+            r.headers()
+                .get(name)
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or_default()
+                .to_string()
+        };
+        let version = header("x-plugin-version");
+        let sha256 = header("x-plugin-sha256");
+        let platform = header("x-plugin-platform");
+        let bytes = r
+            .body_mut()
+            .with_config()
+            .limit(MAX_PLUGIN_ARCHIVE)
+            .read_to_vec()
+            .map_err(offline)?;
+        Ok(PluginArchive {
+            bytes,
+            version,
+            sha256,
+            platform,
         })
     }
 }
