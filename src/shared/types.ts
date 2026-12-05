@@ -19,6 +19,7 @@ export type RuntimeChoices = { models: ModelChoice[]; efforts: string[]; access:
 export type SetupItem = { id: string; status: 'ok' | 'fixed' | 'missing'; detail: string };
 export type Recent = { path: string; name: string; kind: string; llm: string; opened: number; exists: boolean; hasPdf: boolean; package?: string };
 export type Template = { id: string; name: string; description: string; kind: string; main: string; docTypes: string[]; version: string; source: 'market' | 'bundled' | string };
+export type TemplatePreview = { theme: string; slides: string[] };
 export type DocType = { id: string; kind: string; label: { vi: string; en: string }; hint: { vi: string; en: string } };
 export type Llm = { id: string; name: string; available: boolean; supported: boolean; path: string; version: string; hint: string };
 export type FileStat = { path: string; exists: boolean; isDir: boolean; size: number };

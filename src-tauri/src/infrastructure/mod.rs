@@ -5,6 +5,7 @@ pub mod cloud_api;
 pub mod code_map;
 pub mod db;
 pub mod doc_text;
+pub mod docx_latex;
 pub mod fs_plugins;
 pub mod fs_skills;
 pub mod fs_store;

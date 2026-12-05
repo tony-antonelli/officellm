@@ -7,7 +7,8 @@ use crate::domain::agent::{Agent, AgentSession};
 use crate::domain::build::{BuildState, CompileOutput};
 use crate::domain::catalog::{
     CodeMap, DocType, FileStat, FolderMap, IndexItem, LlmInfo, Recent, RemoteCatalog,
-    RuntimeChoices, SearchStats, SeenTruth, SourceFile, Template, TextCopy, TurnOptions,
+    RuntimeChoices, SearchStats, SeenTruth, SourceFile, Template, TemplatePreview, TextCopy,
+    TurnOptions,
 };
 use crate::domain::chat::{ChatEvent, FileRef, LogEntry, UsageRecord};
 use crate::domain::history::{FileMap, Version};
@@ -97,6 +98,9 @@ pub trait RecentStore: Send + Sync {
 pub trait CatalogSource: Send + Sync {
     fn catalog(&self) -> AppResult<RemoteCatalog>;
     fn template_archive(&self, id: &str) -> AppResult<SkillArchive>;
+    fn template_preview(&self, _id: &str) -> AppResult<Option<TemplatePreview>> {
+        Ok(None)
+    }
 }
 
 pub trait TemplateCatalog: Send + Sync {
@@ -104,6 +108,9 @@ pub trait TemplateCatalog: Send + Sync {
     fn doc_types(&self) -> Vec<DocType>;
     fn instantiate(&self, id: &str, dest: &Path, project_name: &str) -> AppResult<Template>;
     fn install_skills(&self, dest: &Path) -> AppResult<()>;
+    fn preview(&self, _id: &str) -> AppResult<Option<TemplatePreview>> {
+        Ok(None)
+    }
 }
 
 pub trait DocumentCompiler: Send + Sync {

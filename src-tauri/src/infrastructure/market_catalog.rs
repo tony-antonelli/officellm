@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use super::catalog::{instantiate_dir, not_found, BundledCatalog};
 use super::fs_skills::unpack;
-use crate::domain::catalog::{DocType, RemoteCatalog, RemoteTemplate, Template};
+use crate::domain::catalog::{DocType, RemoteCatalog, RemoteTemplate, Template, TemplatePreview};
 use crate::error::AppResult;
 use crate::ports::{CatalogSource, TemplateCatalog};
 use crate::shared::new_id;
@@ -158,6 +158,39 @@ impl TemplateCatalog for MarketCatalog {
     fn install_skills(&self, dest: &Path) -> AppResult<()> {
         self.bundled.install_skills(dest)
     }
+
+    fn preview(&self, id: &str) -> AppResult<Option<TemplatePreview>> {
+        let found = self
+            .remote()
+            .and_then(|c| c.templates.into_iter().find(|t| t.id == id));
+        let Some(remote) = found else {
+            return self.bundled.preview(id);
+        };
+        if remote.kind != "slides" || !safe_segment(&remote.id) || !safe_segment(&remote.version) {
+            return Ok(None);
+        }
+        let file = self
+            .cache
+            .join("templates")
+            .join(&remote.id)
+            .join(format!("{}.preview.json", remote.version));
+        if let Some(p) = fs::read_to_string(&file)
+            .ok()
+            .and_then(|t| serde_json::from_str::<TemplatePreview>(&t).ok())
+        {
+            return Ok(Some(p));
+        }
+        let Some(p) = self.source.template_preview(&remote.id)? else {
+            return Ok(None);
+        };
+        if let Some(parent) = file.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        if let Ok(t) = serde_json::to_string(&p) {
+            let _ = fs::write(&file, t);
+        }
+        Ok(Some(p))
+    }
 }
 
 #[cfg(test)]
@@ -171,6 +204,7 @@ mod tests {
     struct FakeSource {
         online: AtomicBool,
         downloads: AtomicUsize,
+        previews: AtomicUsize,
         zip: Vec<u8>,
     }
 
@@ -186,16 +220,28 @@ mod tests {
                     },
                     hint: Localized::default(),
                 }],
-                templates: vec![RemoteTemplate {
-                    id: "cv-mau".into(),
-                    title: "CV mẫu".into(),
-                    summary: "Một trang".into(),
-                    kind: "docs".into(),
-                    doc_types: vec!["cv".into()],
-                    main: "main.tex".into(),
-                    version: "1.0.0-abc".into(),
-                    sha256: hex(&Sha256::digest(&self.zip)),
-                }],
+                templates: vec![
+                    RemoteTemplate {
+                        id: "cv-mau".into(),
+                        title: "CV mẫu".into(),
+                        summary: "Một trang".into(),
+                        kind: "docs".into(),
+                        doc_types: vec!["cv".into()],
+                        main: "main.tex".into(),
+                        version: "1.0.0-abc".into(),
+                        sha256: hex(&Sha256::digest(&self.zip)),
+                    },
+                    RemoteTemplate {
+                        id: "slides-mau".into(),
+                        title: "Slide mẫu".into(),
+                        summary: "Bìa".into(),
+                        kind: "slides".into(),
+                        doc_types: vec![],
+                        main: "deck.json".into(),
+                        version: "1.0.0-def".into(),
+                        sha256: String::new(),
+                    },
+                ],
             }
         }
     }
@@ -216,6 +262,13 @@ mod tests {
                 sha256: String::new(),
             })
         }
+        fn template_preview(&self, id: &str) -> AppResult<Option<TemplatePreview>> {
+            self.previews.fetch_add(1, Ordering::SeqCst);
+            Ok((id == "slides-mau").then(|| TemplatePreview {
+                theme: ".slide{}".into(),
+                slides: vec!["<section class=\"slide\">A</section>".into()],
+            }))
+        }
     }
 
     fn bundled_root() -> PathBuf {
@@ -230,6 +283,7 @@ mod tests {
         let source = Arc::new(FakeSource {
             online: AtomicBool::new(true),
             downloads: AtomicUsize::new(0),
+            previews: AtomicUsize::new(0),
             zip: zip_of(&[
                 ("template.json", br#"{"name":"CV"}"#),
                 ("files/main.tex", b"\\title{{{TEN_DU_AN}}}"),
@@ -281,6 +335,7 @@ mod tests {
         let source = Arc::new(FakeSource {
             online: AtomicBool::new(false),
             downloads: AtomicUsize::new(0),
+            previews: AtomicUsize::new(0),
             zip: Vec::new(),
         });
         let catalog = MarketCatalog::new(BundledCatalog::new(bundled_root()), source, root.clone());
@@ -291,5 +346,38 @@ mod tests {
             ["thesis", "report", "paper", "essay", "defense", "talk"]
         );
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn previews_come_from_the_server_and_are_cached_per_version() {
+        let root = std::env::temp_dir().join(format!("officellm-catalog-{}", new_id()));
+        let source = Arc::new(FakeSource {
+            online: AtomicBool::new(true),
+            downloads: AtomicUsize::new(0),
+            previews: AtomicUsize::new(0),
+            zip: Vec::new(),
+        });
+        let catalog = MarketCatalog::new(
+            BundledCatalog::new(bundled_root()),
+            source.clone(),
+            root.join("cache"),
+        );
+        assert_eq!(catalog.preview("cv-mau").unwrap(), None);
+        assert_eq!(source.previews.load(Ordering::SeqCst), 0);
+        let p = catalog.preview("slides-mau").unwrap().unwrap();
+        assert_eq!(p.slides.len(), 1);
+        assert_eq!(catalog.preview("slides-mau").unwrap(), Some(p));
+        assert_eq!(source.previews.load(Ordering::SeqCst), 1);
+        assert_eq!(source.downloads.load(Ordering::SeqCst), 0);
+
+        source.online.store(false, Ordering::SeqCst);
+        let offline = MarketCatalog::new(
+            BundledCatalog::new(bundled_root()),
+            source.clone(),
+            root.join("cache2"),
+        );
+        let bundled = offline.preview("trinh-chieu").unwrap().unwrap();
+        assert!(!bundled.slides.is_empty() && bundled.theme.contains(".slide"));
+        fs::remove_dir_all(&root).unwrap();
     }
 }

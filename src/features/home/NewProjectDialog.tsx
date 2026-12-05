@@ -7,11 +7,12 @@ import { queuePrompt } from '../../shared/pendingPrompt';
 import { LlmIcon } from '../../shared/ui/LlmIcon';
 import { useT } from '../../shared/i18n';
 import type { Llm, Recent, Template } from '../../shared/types';
-import { IArrowRight, ICheck, IClose, IDoc, IFolder, ISlides } from '../../shared/ui/Icons';
+import { IArrowRight, ICheck, IClose, IDoc, IFolder, IPlus, ISlides } from '../../shared/ui/Icons';
 import Select from '../../shared/ui/Select';
+import TemplateCard from './TemplateCard';
 import { getSettings, useSettings } from '../../shared/settings';
 
-const STEPS = ['type', 'template', 'details'] as const;
+const STEPS = ['type', 'origin', 'template', 'details'] as const;
 type Step = (typeof STEPS)[number];
 
 const RadioMark = ({ on }: { on: boolean }) => <span className={`st-radio ${on ? 'on' : ''}`} aria-hidden="true" />;
@@ -67,6 +68,10 @@ export default function NewProjectDialog({ kind, llms, onClose, onCreated }: {
   const [brief, setBrief] = useState('');
   const [docs, setDocs] = useState<Recent[]>([]);
   const [from, setFrom] = useState('');
+  const [origin, setOrigin] = useState<'new' | 'word'>('new');
+  const [word, setWord] = useState('');
+  const steps = STEPS.filter((s) => !(slides && s === 'origin') && !(!slides && origin === 'word' && s === 'template'));
+  const base = (p: string) => p.split(/[\\/]/).pop() || p;
 
   useEffect(() => {
     projectsApi.listTemplates().then((all) => setTemplates(all.filter((x) => !x.kind || x.kind === kind))).catch(() => setTemplates([]));
@@ -95,8 +100,16 @@ export default function NewProjectDialog({ kind, llms, onClose, onCreated }: {
   }, [templates, docType, showAll]);
 
   const typeName = (id: string) => docLabel(allTypes.find((d) => d.id === id), lang, id);
-  const index = STEPS.indexOf(step);
-  const label = (s: Step) => (s === 'type' ? f.stepType : s === 'template' ? f.stepTemplate : f.stepDetails);
+  const index = steps.indexOf(step);
+  const label = (s: Step) => (s === 'type' ? f.stepType : s === 'origin' ? f.stepOrigin : s === 'template' ? f.stepTemplate : f.stepDetails);
+  const pickWord = async () => {
+    const p = await open({ title: f.originPick, multiple: false, filters: [{ name: f.wordFilter, extensions: ['docx'] }] });
+    if (!p || Array.isArray(p)) return false;
+    setWord(p);
+    setOrigin('word');
+    if (!name.trim()) setName(base(p).replace(/\.docx$/i, ''));
+    return true;
+  };
   const title = slides ? t.newProject.titleSlides : t.newProject.title;
 
   const pick = async () => {
@@ -110,6 +123,11 @@ export default function NewProjectDialog({ kind, llms, onClose, onCreated }: {
     try {
       const r = await projectsApi.create({ name, parent, llm, template, kind, docType });
       if (from) await projectsApi.apply(r.path, { op: 'addTruth', paths: [from], description: '' }).catch(() => {});
+      if (!slides && origin === 'word' && word) {
+        const done = await projectsApi.importWord(r.path, word);
+        await projectsApi.apply(r.path, { op: 'addTruth', paths: [word], description: '' }).catch(() => {});
+        queuePrompt(r.path, f.convertPrompt(base(word), done.file, done.checks));
+      }
       if (slides) queuePrompt(r.path, brief);
       onCreated(r.path);
     } catch (e) { setError(String(e)); setBusy(false); }
@@ -129,10 +147,10 @@ export default function NewProjectDialog({ kind, llms, onClose, onCreated }: {
                 <button className="ob-icon-btn" onClick={onClose} disabled={busy} aria-label={f.close} title={f.close}><IClose size={15} /></button>
               </header>
               <ol className="ob-stepper" aria-label={title}>
-                {STEPS.map((s, i) => {
+                {steps.map((s, i) => {
                   const done = i < index;
                   const current = i === index;
-                  const picked = s === 'type' ? typeName(docType) : s === 'template' ? templates?.find((x) => x.id === template)?.name : '';
+                  const picked = s === 'type' ? typeName(docType) : s === 'origin' ? (origin === 'word' && word ? base(word) : f.originNew) : s === 'template' ? templates?.find((x) => x.id === template)?.name : '';
                   return (
                     <li key={s} className={`${done ? 'done' : ''} ${current ? 'current' : ''}`} aria-current={current ? 'step' : undefined}>
                       <button disabled={!done || busy} onClick={() => setStep(s)}>
@@ -147,7 +165,7 @@ export default function NewProjectDialog({ kind, llms, onClose, onCreated }: {
             </div>
           </aside>
           <main className="ob-main">
-            <div className="ob-column">
+            <div className={`ob-column ${slides && step === 'template' ? 'wide' : ''}`}>
               <div className="ob-step" key={step}>
                 {step === 'type' && (
                   <>
@@ -159,7 +177,30 @@ export default function NewProjectDialog({ kind, llms, onClose, onCreated }: {
                       ))}
                     </div>
                     <div className="ob-foot">
-                      <button className="btn primary lg" disabled={!docType} onClick={() => setStep('template')}>{f.next} <IArrowRight size={14} /></button>
+                      <button className="btn primary lg" disabled={!docType} onClick={() => setStep(slides ? 'template' : 'origin')}>{f.next} <IArrowRight size={14} /></button>
+                    </div>
+                  </>
+                )}
+
+                {step === 'origin' && (
+                  <>
+                    <div className="ob-heading"><h1>{f.originTitle}</h1><p>{f.originSub}</p></div>
+                    <div className="ob-options" role="radiogroup" aria-label={f.stepOrigin}>
+                      <Option on={origin === 'new'} icon={<IPlus size={17} />} title={f.originNew} sub={f.originNewSub} onClick={() => setOrigin('new')} />
+                      <Option
+                        on={origin === 'word'} icon={<IDoc size={17} />} title={f.originWord}
+                        sub={word ? f.originPicked(base(word)) : f.originWordSub}
+                        onClick={() => { if (word) setOrigin('word'); else void pickWord(); }}
+                      />
+                    </div>
+                    {origin === 'word' && word && (
+                      <button className="np-more" onClick={() => void pickWord()}>{f.originChange}</button>
+                    )}
+                    <div className="ob-foot">
+                      <button className="btn primary lg" disabled={origin === 'word' && !word}
+                        onClick={async () => { if (origin === 'word' && !word && !(await pickWord())) return; setStep(origin === 'word' ? 'details' : 'template'); }}>
+                        {origin === 'word' && !word ? f.originPick : f.next} <IArrowRight size={14} />
+                      </button>
                     </div>
                   </>
                 )}
@@ -167,6 +208,13 @@ export default function NewProjectDialog({ kind, llms, onClose, onCreated }: {
                 {step === 'template' && (
                   <>
                     <div className="ob-heading"><h1>{f.templateTitle}</h1><p>{none ? f.noTemplates : f.templateSub}</p></div>
+                    {slides && templates !== null ? (
+                      <div className="np-gallery" role="radiogroup" aria-label={f.stepTemplate}>
+                        {shown.map((tp) => (
+                          <TemplateCard key={tp.id} tp={tp} on={template === tp.id} title={f.previewTitle} onClick={() => setTemplate(tp.id)} />
+                        ))}
+                      </div>
+                    ) : (
                     <div className="ob-options" role="radiogroup" aria-label={f.stepTemplate}>
                       {templates === null && <Loading text={f.loading} />}
                       {shown.map((tp) => (
@@ -177,10 +225,11 @@ export default function NewProjectDialog({ kind, llms, onClose, onCreated }: {
                         />
                       ))}
                     </div>
+                    )}
                     {!none && templates && fitting.length < templates.length && (
                       <button className="np-more" onClick={() => setShowAll((v) => !v)}>{showAll ? f.showFitting : f.showAll}</button>
                     )}
-                    <div className="ob-foot">
+                    <div className={`ob-foot ${slides && templates !== null ? 'float' : ''}`}>
                       <button className="btn primary lg" disabled={!template} onClick={() => setStep('details')}>{f.next} <IArrowRight size={14} /></button>
                     </div>
                   </>

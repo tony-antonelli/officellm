@@ -55,7 +55,7 @@ export function CommentRow({ c, mine, canDelete, faces, busy, onOpen, onChange, 
         <>
           <div className="cm-body">{c.body}</div>
           <button className="cm-context" onClick={onOpen} title={t.commentAt(c.path, c.line)}>
-            <span className="cm-where"><span className="ellipsis">{c.path}</span><span>· {page ? dict.pdf.pageRef(page) : t.commentOnLine(c.line)}</span></span>
+            <span className="cm-where"><span className="ellipsis">{c.path.split(/[\\/]/).pop()}</span><span className="cm-line">· {page ? dict.pdf.pageRef(page) : t.commentOnLine(c.line)}</span></span>
             {quote && <span className="cm-quote">{quote}</span>}
           </button>
           <div className="cm-acts">
@@ -63,7 +63,7 @@ export function CommentRow({ c, mine, canDelete, faces, busy, onOpen, onChange, 
               {c.resolved ? <IRestore size={12} /> : <ICheck size={12} />} {c.resolved ? t.commentReopen : t.commentResolve}
             </button>
             {mine && <button className="cm-act" disabled={busy} onClick={() => setEditing(true)}><IEdit size={12} /> {t.commentEdit}</button>}
-            {canDelete && <button className="cm-act danger" disabled={busy} onClick={onDelete} title={t.commentDelete}><ITrash size={12} /> {t.commentDelete}</button>}
+            {canDelete && <button className="cm-act danger" disabled={busy} onClick={onDelete} title={t.commentDelete}><ITrash size={12} /><span className="cm-act-text">{t.commentDelete}</span></button>}
           </div>
         </>
       )}

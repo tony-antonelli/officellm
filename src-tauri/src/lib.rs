@@ -293,8 +293,10 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::projects::list_recent,
+            commands::projects::import_word,
             commands::projects::remove_recent,
             commands::projects::list_templates,
+            commands::projects::template_preview,
             commands::projects::list_doc_types,
             commands::projects::default_parent_dir,
             commands::projects::create_project,

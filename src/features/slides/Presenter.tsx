@@ -5,6 +5,7 @@ import { useT } from '../../shared/i18n';
 import { IBack, IClose, IForward } from '../../shared/ui/Icons';
 import { SLIDE_H, SLIDE_W, stepsOf, transitionOf, type DeckData } from './deck';
 import SlideFrame from './SlideFrame';
+import { useWheelStep } from './useWheelStep';
 
 export default function Presenter({ data, dir, start, onClose }: {
   data: DeckData; dir: string; start: number; onClose: (at: number) => void;
@@ -92,6 +93,8 @@ export default function Presenter({ data, dir, start, onClose }: {
     window.addEventListener('keydown', k, true);
     return () => window.removeEventListener('keydown', k, true);
   }, [next, prev, go, onClose, slides.length]);
+
+  useWheelStep(root, (d) => (d > 0 ? next() : prev()), '.presenter-notes, .presenter-hud');
 
   const slide = slides[at];
   const width = Math.min(size.w, size.h * (SLIDE_W / SLIDE_H));

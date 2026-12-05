@@ -47,6 +47,34 @@ describe('catalog', () => {
     expect((await call('/v1/market/templates/do-an-ptit/archive')).status).toBe(404);
   });
 
+  it('stores a preview in R2 next to the archive and drops it with the version', async () => {
+    const meta = (version: string) => encodeURIComponent(JSON.stringify({ title: 'Trình chiếu', summary: 'S', kind: 'slides', main: 'deck.json', version }));
+    const put = (version: string) => call('/admin/market/templates/tc', { method: 'PUT', headers: { ...auth, 'x-template-meta': meta(version) }, body: zip(version) });
+    const preview = (body: unknown, headers: Record<string, string> = auth) =>
+      call('/admin/market/templates/tc/preview', { method: 'PUT', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+
+    expect((await preview({ theme: '', slides: ['<section></section>'] })).status).toBe(404);
+    await put('1.0.0');
+    expect((await call('/v1/market/templates/tc/preview')).status).toBe(404);
+    expect((await preview({ theme: 'x', slides: ['<a>'] }, {})).status).toBe(401);
+    expect((await preview({ theme: 'x', slides: [] })).status).toBe(400);
+    expect((await preview({ theme: 'x', slides: Array(9).fill('<a>') })).status).toBe(400);
+    expect((await preview({ theme: '.slide{}', slides: ['<section class="slide">A</section>', '<section class="slide">B</section>'] })).status).toBe(200);
+
+    const res = await call('/v1/market/templates/tc/preview');
+    expect(res.status).toBe(200);
+    expect(res.headers.get('x-template-version')).toBe('1.0.0');
+    expect(await res.json()).toEqual({ theme: '.slide{}', slides: ['<section class="slide">A</section>', '<section class="slide">B</section>'] });
+    expect(await env.BUCKET.head('market/templates/tc/1.0.0-preview.json')).not.toBeNull();
+
+    await put('1.1.0');
+    expect(await env.BUCKET.head('market/templates/tc/1.0.0-preview.json')).toBeNull();
+    expect((await call('/v1/market/templates/tc/preview')).status).toBe(404);
+    await preview({ theme: '', slides: ['<a>'] });
+    expect((await call('/admin/market/templates/tc', { method: 'DELETE', headers: auth })).status).toBe(200);
+    expect(await env.BUCKET.head('market/templates/tc/1.1.0-preview.json')).toBeNull();
+  });
+
   it('replaces document types', async () => {
     const put = (docTypes: unknown) => call('/admin/market/doc-types', { method: 'PUT', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ docTypes }) });
     expect((await put([{ id: 'x', kind: 'sheets', label: { vi: 'a', en: 'a' } }])).status).toBe(400);

@@ -1,12 +1,14 @@
 import { invoke } from '@tauri-apps/api/core';
 import type {
-  Account, AccountState, AppRelease, AppUpdateInfo, Agent, AgentDraft, DocType, AgentSession, AuthProvider, BuildState, BlameRange, ChangedFile, CloudProject, CloudVersionInfo, Comment, Page, TimelineEntry, Conversation, FileDiff, FileRef, FileStat, InstalledPlugin, InstalledSkill, Invite, InviteInfo, MarketPlugin, PluginContributions, PluginOutcome, PluginScope, Llm, LogEntry, Manifest, MarketSkill, Members, Peer, ProjectCommand, Recent, RuntimeChoices, SetupItem, SharePreview, SkillScope, SourceFile, SyncRole, SyncStatus, Template, TurnOptions, PackageOpened, UiInfo, UiOutcome, VersionSummary, EventPage,
+  Account, AccountState, AppRelease, AppUpdateInfo, Agent, AgentDraft, DocType, AgentSession, AuthProvider, BuildState, BlameRange, ChangedFile, CloudProject, CloudVersionInfo, Comment, Page, TimelineEntry, Conversation, FileDiff, FileRef, FileStat, InstalledPlugin, InstalledSkill, Invite, InviteInfo, MarketPlugin, PluginContributions, PluginOutcome, PluginScope, Llm, LogEntry, Manifest, MarketSkill, Members, Peer, ProjectCommand, Recent, RuntimeChoices, SetupItem, SharePreview, SkillScope, SourceFile, SyncRole, SyncStatus, Template, TemplatePreview, TurnOptions, PackageOpened, UiInfo, UiOutcome, VersionSummary, EventPage,
 } from '../types';
 
 export const projectsApi = {
   listRecent: () => invoke<Recent[]>('list_recent'),
+  importWord: (path: string, docx: string) => invoke<{ file: string; images: string[]; headings: number; tables: number; equations: number; checks: number }>('import_word', { path, docx }),
   removeRecent: (path: string) => invoke<void>('remove_recent', { path }),
   listTemplates: () => invoke<Template[]>('list_templates'),
+  templatePreview: (id: string) => invoke<TemplatePreview | null>('template_preview', { id }),
   docTypes: () => invoke<DocType[]>('list_doc_types'),
   defaultParentDir: () => invoke<string>('default_parent_dir'),
   create: (a: { name: string; parent: string; llm: string; template: string; kind: string; docType?: string }) =>

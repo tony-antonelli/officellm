@@ -175,6 +175,14 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
     const llm = agents.list.find((a) => a.id === draftAgent)?.runtime || draftLlm || m?.llm || '';
     await sendRef.current(brief, { text: brief, attachments: [], images: [] }, [], await optionsFor(llm));
   };
+  const revealChat = () => {
+    if (floatRef.current === 'off') { panel.show(); setView({ kind: 'chat', conv: activeConv }); }
+    else float.set('open', () => setView({ kind: 'chat', conv: activeConv }));
+  };
+  useEffect(() => {
+    if (!m) return;
+    if (Date.now() - m.created < 120_000) revealChat();
+  }, [!!m]);
   useEffect(() => {
     if (!m) return;
     const brief = takePrompt(path);
@@ -187,6 +195,7 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
       setCollab(true);
     }
     if (a.type === 'open' && a.path === path && a.prompt) {
+      revealChat();
       const brief = takePrompt(path);
       if (brief) void kickoff(brief);
     }

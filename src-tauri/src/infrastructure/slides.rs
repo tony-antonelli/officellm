@@ -235,6 +235,7 @@ Structure:
 - `theme.css`: the shared look (colours, type, layout). Put colour variables in `:root` and reuse them; change the look of the whole deck here rather than slide by slide.
 - `slides/NN-name.html`: one slide per file, containing exactly one `<section class="slide">…</section>`, optionally with its own `<style>` and `<aside class="notes">speaker notes</aside>`. Do not write `<html>`, `<head>` or `<body>`.
 - Put images in `resources/` and use relative paths such as `resources/name.png`.
+- If the project has a `layouts/` folder, each file in it is a ready-made slide for this theme (cover, agenda, section divider, bullets, two columns, image, key numbers, quote, timeline, table, bar chart, closing). To add a slide, copy the closest layout into `slides/`, add it to `slides` in `{main}` and change the text; keep its class names so `theme.css` styles it. To restyle the deck, change the variables at the end of `theme.css`.
 
 The slide frame is fixed at 1920×1080 px and anything that overflows is clipped: use large type (titles ≥ 64px, body ≥ 32px), one idea per slide, at most about 6 bullet lines. `<script>` is blocked; use HTML, CSS and inline SVG for pictures, charts and diagrams. Do not load fonts or images from the network.
 

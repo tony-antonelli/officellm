@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use super::system::{copy_dir, walk_files};
-use crate::domain::catalog::{DocType, Recent, Template};
+use crate::domain::catalog::{DocType, Recent, Template, TemplatePreview};
 use crate::domain::skill::{fits_language, frontmatter, SKILL_FILE};
 use crate::error::{AppError, AppResult};
 use crate::ports::{RecentStore, TemplateCatalog};
@@ -88,6 +88,42 @@ pub(crate) fn instantiate_dir(
     Ok(tpl)
 }
 
+const PREVIEW_SLIDES: usize = 6;
+const PREVIEW_MAX: u64 = 256 * 1024;
+
+fn read_small(base: &Path, rel: &str) -> Option<String> {
+    if rel.is_empty() || rel.starts_with('/') || rel.split(['/', '\\']).any(|p| p == "..") {
+        return None;
+    }
+    let path = base.join(rel);
+    if fs::metadata(&path).ok()?.len() > PREVIEW_MAX {
+        return None;
+    }
+    fs::read_to_string(path).ok()
+}
+
+pub(crate) fn preview_dir(dir: &Path, tpl: &Template) -> Option<TemplatePreview> {
+    if tpl.kind != "slides" {
+        return None;
+    }
+    let files = dir.join("files");
+    let deck: serde_json::Value = serde_json::from_str(&read_small(&files, &tpl.main)?).ok()?;
+    let theme = deck
+        .get("theme")
+        .and_then(|v| v.as_str())
+        .and_then(|rel| read_small(&files, rel))
+        .unwrap_or_default();
+    let slides: Vec<String> = deck
+        .get("slides")?
+        .as_array()?
+        .iter()
+        .filter_map(|v| v.as_str())
+        .filter_map(|rel| read_small(&files, rel))
+        .take(PREVIEW_SLIDES)
+        .collect();
+    (!slides.is_empty()).then_some(TemplatePreview { theme, slides })
+}
+
 pub(crate) fn not_found(id: &str) -> AppError {
     AppError::msg(tr!(
         "Không tìm thấy mẫu \"{}\".",
@@ -135,6 +171,11 @@ impl TemplateCatalog for BundledCatalog {
     fn instantiate(&self, id: &str, dest: &Path, project_name: &str) -> AppResult<Template> {
         let tpl = self.read_template(id).ok_or_else(|| not_found(id))?;
         instantiate_dir(&self.templates_dir().join(id), tpl, dest, project_name)
+    }
+
+    fn preview(&self, id: &str) -> AppResult<Option<TemplatePreview>> {
+        let tpl = self.read_template(id).ok_or_else(|| not_found(id))?;
+        Ok(preview_dir(&self.templates_dir().join(id), &tpl))
     }
 
     fn install_skills(&self, dest: &Path) -> AppResult<()> {

@@ -15,6 +15,13 @@ pub struct Template {
 }
 
 #[derive(Serialize, Deserialize, Clone, Default, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct TemplatePreview {
+    pub theme: String,
+    pub slides: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Default, Debug, PartialEq)]
 #[serde(default)]
 pub struct Localized {
     pub vi: String,

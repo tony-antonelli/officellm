@@ -85,6 +85,18 @@ export const parseTemplateMeta = (raw: string | undefined): TemplateMeta | null 
 };
 
 const templateKey = (id: string, version: string) => `market/templates/${id}/${version}.zip`;
+const previewKey = (archiveKey: string) => archiveKey.replace(/\.zip$/, '-preview.json');
+const MAX_PREVIEW = 512 * 1024;
+const PREVIEW_SLIDES = 8;
+
+export const parsePreview = (raw: unknown): { theme: string; slides: string[] } | null => {
+  const v = raw as { theme?: unknown; slides?: unknown } | null;
+  if (!v || typeof v !== 'object') return null;
+  const theme = typeof v.theme === 'string' ? v.theme : '';
+  const slides = Array.isArray(v.slides) ? v.slides : null;
+  if (!slides || !slides.length || slides.length > PREVIEW_SLIDES || !slides.every((s) => typeof s === 'string' && s.length > 0)) return null;
+  return { theme, slides: slides as string[] };
+};
 
 export const catalog = new Hono<AppEnv>();
 
@@ -110,6 +122,21 @@ catalog.get('/templates/:id/archive', async (c) => {
       etag: obj.httpEtag,
       'x-template-version': row.version,
       'x-template-sha256': row.sha256,
+    },
+  });
+});
+
+catalog.get('/templates/:id/preview', async (c) => {
+  const row = await c.env.DB.prepare('SELECT object_key, version FROM market_templates WHERE id = ?1').bind(c.req.param('id')).first<{ object_key: string; version: string }>();
+  if (!row) return c.json({ error: 'not_found' }, 404);
+  const obj = await c.env.BUCKET.get(previewKey(row.object_key));
+  if (!obj) return c.json({ error: 'no_preview' }, 404);
+  return new Response(obj.body, {
+    headers: {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'public, max-age=300',
+      etag: obj.httpEtag,
+      'x-template-version': row.version,
     },
   });
 });
@@ -175,16 +202,34 @@ catalogAdmin.put('/templates/:id', async (c) => {
        sha256 = excluded.sha256, object_key = excluded.object_key, position = excluded.position, updated_at = excluded.updated_at`,
   ).bind(id, meta.title, meta.summary, meta.kind, JSON.stringify(meta.docTypes), meta.main, meta.version, meta.author,
     bytes.byteLength, meta.files, sha256, key, meta.position, now).run();
-  if (previous && previous.object_key !== key) await c.env.BUCKET.delete(previous.object_key);
+  if (previous && previous.object_key !== key) await c.env.BUCKET.delete([previous.object_key, previewKey(previous.object_key)]);
   const row = await c.env.DB.prepare('SELECT * FROM market_templates WHERE id = ?1').bind(id).first<TemplateRow>();
   return c.json({ template: toTemplate(row!) });
+});
+
+catalogAdmin.put('/templates/:id/preview', async (c) => {
+  const row = await c.env.DB.prepare('SELECT object_key FROM market_templates WHERE id = ?1').bind(c.req.param('id')).first<{ object_key: string }>();
+  if (!row) return c.json({ error: 'not_found' }, 404);
+  if (Number(c.req.header('content-length') ?? 0) > MAX_PREVIEW) return c.json({ error: 'too_large' }, 413);
+  const raw = await c.req.text();
+  if (raw.length > MAX_PREVIEW) return c.json({ error: 'too_large' }, 413);
+  let body: unknown;
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    return c.json({ error: 'invalid_body' }, 400);
+  }
+  const preview = parsePreview(body);
+  if (!preview) return c.json({ error: 'invalid_body' }, 400);
+  await c.env.BUCKET.put(previewKey(row.object_key), JSON.stringify(preview), { httpMetadata: { contentType: 'application/json' } });
+  return c.json({ ok: true, slides: preview.slides.length });
 });
 
 catalogAdmin.delete('/templates/:id', async (c) => {
   const id = c.req.param('id');
   const row = await c.env.DB.prepare('SELECT object_key FROM market_templates WHERE id = ?1').bind(id).first<{ object_key: string }>();
   if (!row) return c.json({ error: 'not_found' }, 404);
-  await c.env.BUCKET.delete(row.object_key);
+  await c.env.BUCKET.delete([row.object_key, previewKey(row.object_key)]);
   await c.env.DB.prepare('DELETE FROM market_templates WHERE id = ?1').bind(id).run();
   return c.json({ ok: true });
 });

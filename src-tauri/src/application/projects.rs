@@ -4,7 +4,9 @@ use std::sync::Arc;
 
 use super::guide;
 use super::registry::Compilers;
-use crate::domain::catalog::{resolve_path_input, DocType, FileStat, Recent, SourceFile, Template};
+use crate::domain::catalog::{
+    resolve_path_input, DocType, FileStat, Recent, SourceFile, Template, TemplatePreview,
+};
 use crate::domain::project::{
     Change, Conversation, Manifest, Resource, ResourceKind, Truth, ASSISTANT_KIND,
 };
@@ -123,8 +125,21 @@ impl ProjectService {
 
     pub fn list_templates(&self) -> Vec<Template> {
         let mut list = self.templates.list();
-        list.sort_by(|a, b| a.name.cmp(&b.name));
+        list.sort_by(|a, b| {
+            let (ma, mb) = (a.source == "market", b.source == "market");
+            mb.cmp(&ma).then_with(|| {
+                if ma && mb {
+                    std::cmp::Ordering::Equal
+                } else {
+                    a.name.cmp(&b.name)
+                }
+            })
+        });
         list
+    }
+
+    pub fn template_preview(&self, id: &str) -> AppResult<Option<TemplatePreview>> {
+        self.templates.preview(id)
     }
 
     fn touch_recent(&self, dir: &Path, m: &Manifest) {

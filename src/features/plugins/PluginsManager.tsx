@@ -7,6 +7,7 @@ import { useSettings } from '../../shared/settings';
 import type { InstalledPlugin, MarketPlugin, PluginScope } from '../../shared/types';
 import { onAppSignal, signalApp } from '../../shared/appActions';
 import { EditorBadge, useEditors } from '../collab/Editors';
+import HelpTip from '../../shared/ui/HelpTip';
 import {
   IBox, ICheck, IFolder, IGlobe, IPlug, IRefresh, ISearch, IShield, IStore, ITag, ITrash, IVerified, IVersion,
 } from '../../shared/ui/Icons';
@@ -327,23 +328,22 @@ export default function PluginsManager({ project, onOpenGlobal }: { project?: st
 
   return (
     <div className="skills">
-      <div className="skills-tabs" role="tablist">
-        {tabs.map((x) => (
-          <button key={x.id} role="tab" aria-selected={tab === x.id} className={`skills-tab ${tab === x.id ? 'on' : ''}`} onClick={() => setTab(x.id)}>
-            {x.icon}<span>{x.label}</span>
-            {!!x.count && <span className="skills-count">{x.count}</span>}
-          </button>
-        ))}
+      <div className="skills-top">
+        <div className="skills-tabs" role="tablist">
+          {tabs.map((x) => (
+            <button key={x.id} role="tab" aria-selected={tab === x.id} className={`skills-tab ${tab === x.id ? 'on' : ''}`} onClick={() => setTab(x.id)}>
+              {x.icon}<span>{x.label}</span>
+              {!!x.count && <span className="skills-count">{x.count}</span>}
+            </button>
+          ))}
+        </div>
+        {tab !== 'market' && <HelpTip label={t.common.help}>{scope === 'project' ? s.projectHint : s.globalHint}</HelpTip>}
       </div>
       {tab !== 'market' && (
         <>
-          <div className="skills-intro">
-            <span className={`skills-intro-ic ${scope}`}>{scope === 'project' ? <IFolder size={15} /> : <IGlobe size={15} />}</span>
-            <p>{scope === 'project' ? s.projectHint : s.globalHint}</p>
-            {scope === 'global' && project && onOpenGlobal && (
-              <button className="btn ghost sm" onClick={onOpenGlobal}><IGlobe size={13} /> {t.skills.manageGlobal}</button>
-            )}
-          </div>
+          {scope === 'global' && project && onOpenGlobal && (
+            <div className="skills-manage"><button className="btn ghost sm" onClick={onOpenGlobal}><IGlobe size={13} /> {t.skills.manageGlobal}</button></div>
+          )}
           {state.error && <div className="agent-error" role="alert">{state.error}</div>}
           <Installed items={state.items} scope={scope} project={project} onMarket={() => setTab('market')} />
         </>

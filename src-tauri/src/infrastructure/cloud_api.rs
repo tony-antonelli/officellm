@@ -728,6 +728,18 @@ impl crate::ports::CatalogSource for HttpCloud {
             sha256,
         })
     }
+
+    fn template_preview(
+        &self,
+        id: &str,
+    ) -> AppResult<Option<crate::domain::catalog::TemplatePreview>> {
+        let path = format!("/v1/market/templates/{}/preview", urlencoding_path(id));
+        match self.agent.get(self.url(&path)).call() {
+            Ok(mut r) => r.body_mut().read_json().map(Some).map_err(offline),
+            Err(ureq::Error::StatusCode(404)) => Ok(None),
+            Err(e) => Err(offline(e)),
+        }
+    }
 }
 
 #[cfg(test)]

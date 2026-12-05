@@ -14,6 +14,7 @@ import {
 import Presenter from './Presenter';
 import MarginComments, { type MarginDraft, type MarginLayout } from '../collab/MarginComments';
 import SlideFrame from './SlideFrame';
+import { useWheelStep } from './useWheelStep';
 
 type Tool = 'none' | 'select' | 'region';
 type Box = { x: number; y: number; w: number; h: number };
@@ -270,6 +271,8 @@ export default function SlidesPanel({ path, m, build, onAttach, onSource, canCom
     window.addEventListener('mousedown', close);
     return () => window.removeEventListener('mousedown', close);
   }, [menu]);
+
+  useWheelStep(stageRef, (d) => setCurrent((c) => Math.max(0, Math.min(slides.length - 1, c + d))), '.sl-margin');
 
   const onStripKey = (e: React.KeyboardEvent) => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowRight') { e.preventDefault(); setCurrent((c) => Math.min(slides.length - 1, c + 1)); }

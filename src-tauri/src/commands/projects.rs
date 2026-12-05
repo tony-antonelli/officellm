@@ -5,9 +5,10 @@ use tauri::State;
 
 use super::AppState;
 use crate::application::projects::{NewProject, ProjectCommand};
-use crate::domain::catalog::{DocType, FileStat, Recent, SourceFile, Template};
+use crate::domain::catalog::{DocType, FileStat, Recent, SourceFile, Template, TemplatePreview};
 use crate::domain::project::{Conversation, Manifest};
 use crate::error::AppResult;
+use crate::infrastructure::docx_latex::{self, Converted};
 use crate::infrastructure::system::default_projects_dir;
 
 #[derive(Serialize)]
@@ -40,6 +41,15 @@ pub fn list_doc_types(s: State<'_, AppState>) -> Vec<DocType> {
 #[tauri::command]
 pub fn list_templates(s: State<'_, AppState>) -> Vec<Template> {
     s.projects.list_templates()
+}
+
+#[tauri::command]
+pub async fn template_preview(
+    s: State<'_, AppState>,
+    id: String,
+) -> AppResult<Option<TemplatePreview>> {
+    let s = s.inner().clone();
+    super::off_ui(move || s.projects.template_preview(&id)).await
 }
 
 #[tauri::command]
@@ -217,4 +227,40 @@ pub async fn inspect_paths(
 ) -> AppResult<Vec<FileStat>> {
     let s = s.inner().clone();
     super::off_ui(move || Ok(s.projects.inspect_paths(Path::new(&path), &inputs))).await
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WordImport {
+    file: String,
+    #[serde(flatten)]
+    info: Converted,
+}
+
+#[tauri::command]
+pub async fn import_word(path: String, docx: String) -> AppResult<WordImport> {
+    super::off_ui(move || {
+        let dir = PathBuf::from(&path);
+        let src = PathBuf::from(&docx);
+        let mut info = docx_latex::convert(&src, &dir, "hinh/word", "chapter")?;
+        let name = src.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let file = "tu-word/noi-dung.tex".to_string();
+        let out = dir.join(&file);
+        if let Some(parent) = out.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let head = format!(
+            "% Bản chuyển tự động từ {name}: {} tiêu đề, {} bảng, {} công thức, {} ảnh, {} chỗ cần kiểm tra.\n\n",
+            info.headings,
+            info.tables,
+            info.equations,
+            info.images.len(),
+            info.checks
+        );
+        info.tex = format!("{head}{}", info.tex);
+        std::fs::write(&out, &info.tex)?;
+        info.tex.clear();
+        Ok(WordImport { file, info })
+    })
+    .await
 }
