@@ -24,7 +24,13 @@ const PACKED: [&str; 22] = [
     "png", "jpg", "jpeg", "gif", "webp", "heic", "avif", "pdf", "zip", "gz", "tgz", "xz", "zst",
     "7z", "docx", "xlsx", "pptx", "odt", "mp3", "mp4", "mov", "woff2",
 ];
-const SKIP_NAMES: [&str; 5] = [".git", "node_modules", "__pycache__", ".DS_Store", "Thumbs.db"];
+const SKIP_NAMES: [&str; 5] = [
+    ".git",
+    "node_modules",
+    "__pycache__",
+    ".DS_Store",
+    "Thumbs.db",
+];
 const SKIP_PREFIXES: [&str; 6] = [
     "build/",
     ".officellm/truth-text/",
@@ -260,11 +266,13 @@ impl Package {
 
     pub fn preview(&self, name: &str) -> Option<Vec<u8>> {
         self.with(|c| {
-            Ok(diesel::sql_query("SELECT data FROM previews WHERE name = ?")
-                .bind::<Text, _>(name)
-                .get_result::<PreviewRow>(c)
-                .ok()
-                .map(|r| r.data))
+            Ok(
+                diesel::sql_query("SELECT data FROM previews WHERE name = ?")
+                    .bind::<Text, _>(name)
+                    .get_result::<PreviewRow>(c)
+                    .ok()
+                    .map(|r| r.data),
+            )
         })
         .ok()
         .flatten()
@@ -400,14 +408,19 @@ impl Package {
             let mut written = 0;
             for r in &rows {
                 let rel = Path::new(&r.path);
-                if rel.components().any(|p| !matches!(p, std::path::Component::Normal(_))) {
+                if rel
+                    .components()
+                    .any(|p| !matches!(p, std::path::Component::Normal(_)))
+                {
                     return Err(bad(&r.path));
                 }
                 let out = root.join(rel);
                 let current = fs::metadata(&out).ok();
                 let same = current.as_ref().is_some_and(|m| {
                     m.len() as i64 == r.size
-                        && fs::read(&out).map(|b| hex(&Sha256::digest(&b)) == r.hash).unwrap_or(false)
+                        && fs::read(&out)
+                            .map(|b| hex(&Sha256::digest(&b)) == r.hash)
+                            .unwrap_or(false)
                 });
                 if !same {
                     if let Some(parent) = out.parent() {
@@ -470,7 +483,11 @@ mod tests {
         fs::create_dir_all(root.join(".officellm/truth-text")).unwrap();
         fs::create_dir_all(root.join(".officellm/history/blobs")).unwrap();
         fs::write(root.join("officellm.json"), r#"{"name":"Đồ án"}"#).unwrap();
-        fs::write(root.join("main.tex"), "\\documentclass{report}\n".repeat(200)).unwrap();
+        fs::write(
+            root.join("main.tex"),
+            "\\documentclass{report}\n".repeat(200),
+        )
+        .unwrap();
         fs::write(root.join("chuong/c1.tex"), "Chương 1\n".repeat(300)).unwrap();
         fs::write(root.join("chuong/c1-copy.tex"), "Chương 1\n".repeat(300)).unwrap();
         fs::write(root.join("hinh/a.png"), [0x89, b'P', b'N', b'G', 1, 2, 3]).unwrap();
@@ -502,7 +519,13 @@ mod tests {
         let pkg = Package::create(&live).unwrap();
         pkg.set_preview("thumbnail.png", b"png").unwrap();
         let scan = pkg.scan(&src).unwrap();
-        assert_eq!(scan, Scan { changed: 6, removed: 0 });
+        assert_eq!(
+            scan,
+            Scan {
+                changed: 6,
+                removed: 0
+            }
+        );
         let out = base.join("Đồ án.oflm");
         pkg.publish(&out).unwrap();
         assert!(is_package(&out));
@@ -510,14 +533,20 @@ mod tests {
 
         let opened = Package::open(&out).unwrap();
         assert_eq!(opened.meta("mime").as_deref(), Some(MIME));
-        assert_eq!(opened.preview("thumbnail.png").as_deref(), Some(&b"png"[..]));
+        assert_eq!(
+            opened.preview("thumbnail.png").as_deref(),
+            Some(&b"png"[..])
+        );
         let files = opened.files().unwrap();
         assert_eq!(files.len(), 6);
         let hashes: std::collections::HashSet<_> = files.iter().map(|f| &f.1).collect();
         assert_eq!(hashes.len(), 5);
         let dst = base.join("dst");
         assert_eq!(opened.materialize(&dst).unwrap(), 6);
-        assert_eq!(fs::read_to_string(dst.join("chuong/c1.tex")).unwrap(), "Chương 1\n".repeat(300));
+        assert_eq!(
+            fs::read_to_string(dst.join("chuong/c1.tex")).unwrap(),
+            "Chương 1\n".repeat(300)
+        );
         assert!(!dst.join("build").exists());
         assert!(!dst.join(".officellm/search.db").exists());
         assert_eq!(opened.materialize(&dst).unwrap(), 0);
@@ -536,7 +565,13 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(5));
         fs::write(src.join("main.tex"), "changed").unwrap();
         fs::remove_file(src.join("chuong/c1-copy.tex")).unwrap();
-        assert_eq!(pkg.scan(&src).unwrap(), Scan { changed: 1, removed: 1 });
+        assert_eq!(
+            pkg.scan(&src).unwrap(),
+            Scan {
+                changed: 1,
+                removed: 1
+            }
+        );
         let dst = base.join("dst");
         pkg.materialize(&dst).unwrap();
         assert_eq!(fs::read_to_string(dst.join("main.tex")).unwrap(), "changed");

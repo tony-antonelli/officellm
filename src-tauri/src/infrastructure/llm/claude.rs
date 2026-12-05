@@ -16,7 +16,7 @@ const MAX_RESULT_TEXT: usize = 6000;
 const MAX_RESULT_IMAGE: usize = 1_500_000;
 const ALLOWED_TOOLS: &str = "Read,Edit,Write,Glob,Grep,TodoWrite,Bash(tectonic:*),Bash(ls:*),Bash(grep:*),Bash(cat:*),Bash(sed -n:*),Bash(head:*),Bash(wc:*)";
 const DENY_MESSAGE: &str =
-    "Người dùng đã từ chối trong OfficeLLM. Đừng thử cách khác để vượt qua; hãy hỏi người dùng.";
+    "The user declined this in OfficeLLM. Do not try another way around it; ask the user.";
 
 pub struct ClaudeCode;
 
@@ -103,7 +103,7 @@ fn user_message(turn: &TurnRequest) -> Value {
         turn.text.clone()
     } else {
         format!(
-            "{}\n(dùng Read để đọc các tệp trên)\n\n{}",
+            "{}\n(use Read to open the files above)\n\n{}",
             refs.join("\n"),
             turn.text
         )
@@ -247,7 +247,7 @@ impl Parser {
                 let rid = s(&o["request_id"]);
                 if r["subtype"] != "can_use_tool" {
                     return vec![Step::Write(
-                        json!({ "type": "control_response", "response": { "subtype": "error", "request_id": rid, "error": "OfficeLLM chưa hỗ trợ yêu cầu này" } }),
+                        json!({ "type": "control_response", "response": { "subtype": "error", "request_id": rid, "error": "OfficeLLM does not support this request yet" } }),
                     )];
                 }
                 let tool = s(&r["tool_name"]);

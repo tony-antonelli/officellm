@@ -95,7 +95,7 @@ pub(crate) fn detect(id: &str, name: &str, hint: &str, supported: bool) -> LlmIn
 }
 
 pub(crate) fn file_ref_line(name: &str, path: &str) -> String {
-    format!("[Tệp đính kèm: {name} — {path}]")
+    format!("[Attached file: {name} — {path}]")
 }
 
 pub fn registry() -> Llms {

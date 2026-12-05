@@ -25,8 +25,10 @@ impl Agent {
     pub fn writer() -> Self {
         Self {
             id: WRITER.into(),
-            name: "Trợ lý viết".into(),
-            description: "Viết, sửa và kiểm tra bài theo nguồn tin cậy của dự án.".into(),
+            name: "Writing assistant".into(),
+            description:
+                "Writes, edits and checks the document against the project's trusted sources."
+                    .into(),
             runtime: None,
             instructions: String::new(),
             skills: vec![],
@@ -46,7 +48,7 @@ impl Agent {
     pub fn brief(&self, base: &str) -> String {
         let mut out = base.trim().to_string();
         if !self.builtin || !self.instructions.trim().is_empty() {
-            out.push_str(&format!("\n\nVai trò của bạn: {}.", self.name.trim()));
+            out.push_str(&format!("\n\nYour role: {}.", self.name.trim()));
         }
         if !self.instructions.trim().is_empty() {
             out.push_str("\n\n");
@@ -59,7 +61,7 @@ impl Agent {
             .filter(|s| !s.is_empty())
             .collect();
         if !skills.is_empty() {
-            out.push_str(&format!("\n\nSkill nên dùng: {}.", skills.join(", ")));
+            out.push_str(&format!("\n\nPreferred skills: {}.", skills.join(", ")));
         }
         out
     }
@@ -154,9 +156,9 @@ mod tests {
             ..a
         }
         .brief("base");
-        assert!(b.starts_with("base\n\nVai trò của bạn: Phản biện."));
+        assert!(b.starts_with("base\n\nYour role: Phản biện."));
         assert!(b.contains("Chỉ ra lỗi lập luận."));
-        assert!(b.ends_with("Skill nên dùng: review."));
+        assert!(b.ends_with("Preferred skills: review."));
     }
 
     #[test]

@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import type {
-  Account, AccountState, Agent, AgentDraft, DocType, AgentSession, AuthProvider, BuildState, ChangedFile, CloudProject, Conversation, FileDiff, FileRef, FileStat, InstalledSkill, Invite, Llm, LogEntry, Manifest, MarketSkill, Members, Peer, ProjectCommand, Recent, RuntimeChoices, SetupItem, SharePreview, SkillScope, SourceFile, SyncRole, SyncStatus, Template, TurnOptions, UiInfo, UiOutcome, VersionSummary,
+  Account, AccountState, Agent, AgentDraft, DocType, AgentSession, AuthProvider, BuildState, ChangedFile, CloudProject, Conversation, FileDiff, FileRef, FileStat, InstalledSkill, Invite, Llm, LogEntry, Manifest, MarketSkill, Members, Peer, ProjectCommand, Recent, RuntimeChoices, SetupItem, SharePreview, SkillScope, SourceFile, SyncRole, SyncStatus, Template, TurnOptions, PackageOpened, UiInfo, UiOutcome, VersionSummary,
 } from '../types';
 
 export const projectsApi = {
@@ -109,4 +109,12 @@ export const uiApi = {
   info: () => invoke<UiInfo>('ui_info'),
   check: () => invoke<UiOutcome>('ui_check'),
   apply: () => invoke<boolean>('ui_apply'),
+};
+
+export const packagesApi = {
+  open: (path: string, force = false) => invoke<PackageOpened>('package_open', { path, force }),
+  export: (path: string, dest: string, thumbnail?: string | null) => invoke<void>('package_export', { path, dest, thumbnail: thumbnail ?? null }),
+  preview: (path: string, thumbnail: string) => invoke<void>('package_preview', { path, thumbnail }),
+  source: (path: string) => invoke<string | null>('package_source', { path }),
+  pending: () => invoke<string[]>('package_pending'),
 };

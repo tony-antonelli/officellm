@@ -228,22 +228,22 @@ impl DocumentCompiler for SlidesCompiler {
 
     fn agent_notes(&self, m: &Manifest) -> String {
         format!(
-            r#"Làm một bộ slide trình chiếu bằng HTML/CSS. OfficeLLM hiện slide bên cạnh khung chat, tự cập nhật mỗi khi một tệp được lưu, và trình chiếu toàn màn hình.
+            r#"Build a slide deck in HTML/CSS. OfficeLLM shows the slides next to the chat, refreshes them every time a file is saved, and presents them full screen.
 
-Cấu trúc:
-- `{main}`: `{{"title": "...", "theme": "theme.css", "slides": ["slides/01-bia.html", ...]}}`. Thứ tự trong `slides` là thứ tự trình chiếu; thêm, bớt, đổi chỗ slide bằng cách sửa danh sách này.
-- `theme.css`: giao diện chung (màu, chữ, bố cục). Đặt biến màu trong `:root` và dùng lại; sửa giao diện cả bộ ở đây thay vì sửa từng slide.
-- `slides/NN-ten.html`: mỗi tệp một slide, gồm đúng một `<section class="slide">…</section>`, có thể kèm `<style>` riêng và `<aside class="notes">ghi chú người nói</aside>`. Không viết `<html>`, `<head>`, `<body>`.
-- Ảnh đặt trong `resources/`, dùng đường dẫn tương đối `resources/ten.png`.
+Structure:
+- `{main}`: `{{"title": "...", "theme": "theme.css", "slides": ["slides/01-cover.html", ...]}}`. The order in `slides` is the presentation order; add, remove or reorder slides by editing this list.
+- `theme.css`: the shared look (colours, type, layout). Put colour variables in `:root` and reuse them; change the look of the whole deck here rather than slide by slide.
+- `slides/NN-name.html`: one slide per file, containing exactly one `<section class="slide">…</section>`, optionally with its own `<style>` and `<aside class="notes">speaker notes</aside>`. Do not write `<html>`, `<head>` or `<body>`.
+- Put images in `resources/` and use relative paths such as `resources/name.png`.
 
-Khung slide cố định 1920×1080 px, nội dung tràn ra ngoài sẽ bị cắt: chữ to (tiêu đề ≥ 64px, nội dung ≥ 32px), mỗi slide một ý, tối đa khoảng 6 dòng gạch đầu dòng. Không dùng `<script>` (bị chặn); dùng HTML, CSS, SVG nội tuyến cho hình, biểu đồ và sơ đồ. Không tải phông hay ảnh từ mạng.
+The slide frame is fixed at 1920×1080 px and anything that overflows is clipped: use large type (titles ≥ 64px, body ≥ 32px), one idea per slide, at most about 6 bullet lines. `<script>` is blocked; use HTML, CSS and inline SVG for pictures, charts and diagrams. Do not load fonts or images from the network.
 
-Hiệu ứng (OfficeLLM tự chạy, không cần viết keyframes):
-- `data-anim="fade|rise|zoom|pop|slide-left|slide-right|draw|none"`: hiệu ứng xuất hiện khi vào slide; `data-delay="300"` (ms) để xuất hiện lần lượt, `data-duration="900"` (ms) để đổi tốc độ.
-- `data-step` hoặc `data-step="2"`: phần tử chỉ hiện khi người trình bày bấm tiếp (theo số rồi theo thứ tự trong tệp); kết hợp được với `data-anim`.
-- Có thể tự viết `@keyframes` và `animation` trong CSS cho hiệu ứng riêng.
+Animation (OfficeLLM runs it, no keyframes needed):
+- `data-anim="fade|rise|zoom|pop|slide-left|slide-right|draw|none"`: entrance effect when the slide opens; `data-delay="300"` (ms) to stagger elements, `data-duration="900"` (ms) to change the speed.
+- `data-step` or `data-step="2"`: the element appears only when the presenter advances (by number, then by order in the file); combines with `data-anim`.
+- You can also write your own `@keyframes` and `animation` in CSS for custom effects.
 
-Người dùng có thể chọn một phần tử hay khoanh một vùng trên slide rồi gửi kèm tin nhắn; khi đó tin nhắn ghi rõ slide số mấy, tệp nào và đoạn HTML của phần tử, hãy sửa đúng chỗ đó. OfficeLLM tự gói cả bộ thành `{OUT_DIR}/{OUT_FILE}` (một tệp HTML chạy độc lập) mỗi khi lưu; đừng sửa tệp này."#,
+The user may select an element or mark a region on a slide and send it with a message; the message then states the slide number, the file and the element's HTML, so change exactly that spot. On every save OfficeLLM packs the whole deck into `{OUT_DIR}/{OUT_FILE}` (a single self-contained HTML file); do not edit that file."#,
             main = m.main_file()
         )
     }

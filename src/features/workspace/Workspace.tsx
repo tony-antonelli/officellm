@@ -7,6 +7,7 @@ import { llmName } from '../../shared/llm';
 import { useRetained } from '../../shared/retained';
 import { usePeople, useSync } from '../../shared/sync';
 import ShareMenu from '../sync/SyncButton';
+import { usePackage } from '../packages/usePackage';
 import type { Conversation, FileRef, Llm, Resource, TurnOptions } from '../../shared/types';
 import { AppFrame, type RailBadge } from '../../shared/ui/Frame';
 import { IChat, IChevron, ICode, IExpand, IFloat, IHistory, IImage, IPlus, ISidebar, ISkill, ITruth } from '../../shared/ui/Icons';
@@ -47,6 +48,7 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore 
   const openSettings = useOpenSettings();
   const project = useProject(path);
   const { manifest: m, setManifest, build, error, setError } = project;
+  const pkg = usePackage(path, build);
   const [view, setViewRaw] = useState<View>(() => (restore?.wake ? restore.view : { kind: 'chat', conv: null }));
   const [mode, setMode] = useRetained<Mode>(`mode:${path}`, 'chat');
   const [source, setSource] = useState<SourceState>(EMPTY_SOURCE);
@@ -263,7 +265,7 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore 
           width={panel.width} searchToken={searchToken}
           onOpen={openChat} onNew={newConversation}
           onUpdate={updateConversation} onDelete={deleteConversation}
-          onCollapse={panel.toggle} onResizeStart={panel.startResize}
+          onCollapse={panel.toggle} onResizeStart={panel.startResize} pkg={pkg}
         />
       )}
       <div className="work">

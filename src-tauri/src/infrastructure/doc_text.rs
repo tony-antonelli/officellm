@@ -57,7 +57,7 @@ pub fn extract(path: &Path) -> Extracted {
         pages
             .iter()
             .enumerate()
-            .map(|(i, p)| format!("## Trang {}\n\n{}\n", i + 1, tidy(p)))
+            .map(|(i, p)| format!("## Page {}\n\n{}\n", i + 1, tidy(p)))
             .collect::<Vec<_>>()
             .join("\n")
     } else {

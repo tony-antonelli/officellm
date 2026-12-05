@@ -106,7 +106,7 @@ impl DocumentCompiler for TectonicCompiler {
 
     fn agent_notes(&self, m: &Manifest) -> String {
         format!(
-            "Viết một bài báo cáo bằng LaTeX. Tệp chính là `{main}`; OfficeLLM tự biên dịch bằng Tectonic mỗi khi một tệp nguồn được lưu và hiện PDF bên cạnh khung chat, nên không cần tự biên dịch trừ khi muốn đọc log lỗi (`{OUT_DIR}/*.log`). Ảnh trong `resources/` chèn bằng `\\includegraphics{{resources/...}}`.",
+            "Write a report in LaTeX. The main file is `{main}`; OfficeLLM compiles it with Tectonic every time a source file is saved and shows the PDF next to the chat, so there is no need to compile yourself unless you want to read the error log (`{OUT_DIR}/*.log`). Insert images from `resources/` with `\\includegraphics{{resources/...}}`.",
             main = m.main_file()
         )
     }

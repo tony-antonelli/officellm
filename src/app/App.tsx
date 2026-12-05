@@ -2,7 +2,11 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { useAccount } from '../shared/account';
 import { chatApi } from '../shared/api/client';
 import { useT } from '../shared/i18n';
-import { onAppAction, onMenu } from '../shared/api/events';
+import { onAppAction, onMenu, onPackage, onPackageOpen } from '../shared/api/events';
+import { message } from '@tauri-apps/plugin-dialog';
+import { packagesApi } from '../shared/api/client';
+import { openPackage } from '../features/packages/openPackage';
+import { getT } from '../shared/i18n';
 import { signalApp } from '../shared/appActions';
 import { queuePrompt } from '../shared/pendingPrompt';
 import { updateSettings } from '../shared/settings';
@@ -87,6 +91,28 @@ export default function App() {
     if (action === 'close_tab') t.close(t.active);
     if (action === 'settings') setSettings('account');
   }), []);
+
+  useEffect(() => {
+    const drain = async () => {
+      for (const source of await packagesApi.pending().catch(() => [] as string[])) {
+        try {
+          const path = await openPackage(source, getT());
+          if (!path) continue;
+          const tb = tabsRef.current;
+          const existing = tb.tabs.find((x) => x.project === path);
+          if (existing) tb.select(existing.id); else tb.add(path);
+        } catch (e) { void message(String(e), { title: 'OfficeLLM', kind: 'error' }); }
+      }
+    };
+    void drain();
+    const offOpen = onPackageOpen(() => void drain());
+    const offSave = onPackage((e) => {
+      const p = getT().packages;
+      if (e.state === 'conflict') void message(e.message, { title: p.conflictTitle, kind: 'warning' });
+      if (e.state === 'error') void message(e.message, { title: p.errorTitle, kind: 'error' });
+    });
+    return () => { offOpen(); offSave(); };
+  }, []);
 
   useEffect(() => onAppAction((a) => {
     const tb = tabsRef.current;

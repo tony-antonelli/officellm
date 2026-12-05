@@ -4,8 +4,11 @@ import { useT } from '../../shared/i18n';
 import { llmName } from '../../shared/llm';
 import { LlmIcon } from '../../shared/ui/LlmIcon';
 import type { Conversation, Llm, Manifest } from '../../shared/types';
-import { IChat, IChevron, IClose, IDots, IHistory, IPlus, IReveal, ISearch, ISidebar, ISpark, ITrash } from '../../shared/ui/Icons';
+import { IChat, IChevron, IClose, IDots, IHistory, IPlus, IReveal, ISave, ISearch, ISidebar, ISpark, ITrash } from '../../shared/ui/Icons';
 import { revealItemInDir } from '@tauri-apps/plugin-opener';
+import { fileName } from '../packages/openPackage';
+import { saveAsPackage } from '../packages/saveAs';
+import type { PackageInfo } from '../packages/usePackage';
 import { PanelHeader, PanelSection } from '../../shared/ui/Panel';
 import SourceTree from '../editor/SourceTree';
 import type { SourceState } from '../editor/SourceView';
@@ -37,6 +40,7 @@ export default function ProjectPanel(props: {
   onDelete: (c: Conversation) => void;
   onCollapse: () => void;
   onResizeStart: (e: React.MouseEvent) => void;
+  pkg: PackageInfo | null;
 }) {
   const { m, running, waiting, unread } = props;
   const t = useT();
@@ -125,7 +129,16 @@ export default function ProjectPanel(props: {
       {projectMenu && (
         <div className="menu panel-menu">
           <button className={props.view.kind === 'history' ? 'on' : ''} onClick={() => { setProjectMenu(false); props.onView({ kind: 'history' }); }}><IHistory size={14} /> {t.panel.history}</button>
-          <button onClick={() => { setProjectMenu(false); revealItemInDir(`${props.path}/officellm.json`); }}><IReveal size={14} /> {t.panel.revealProject}</button>
+          {props.pkg
+            ? <button onClick={() => { setProjectMenu(false); revealItemInDir(props.pkg!.source); }}><IReveal size={14} /> {t.packages.reveal}</button>
+            : <button onClick={() => { setProjectMenu(false); revealItemInDir(`${props.path}/officellm.json`); }}><IReveal size={14} /> {t.panel.revealProject}</button>}
+          {!props.pkg && <button onClick={() => { setProjectMenu(false); void saveAsPackage(props.path, m.name, t); }}><ISave size={14} /> {t.packages.saveAs}</button>}
+          {props.pkg && (
+            <div className="menu-note">
+              {t.packages.autosave(fileName(props.pkg.source))}
+              {props.pkg.savedAt && <> · {t.packages.savedAt(new Date(props.pkg.savedAt).toLocaleTimeString(t.locale, { hour: '2-digit', minute: '2-digit' }))}</>}
+            </div>
+          )}
         </div>
       )}
       {searching && props.mode === 'chat' && (

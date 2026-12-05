@@ -308,14 +308,20 @@ impl BundleStore {
 
     fn sweep(&self) {
         let s = self.snapshot();
-        let keep: Vec<&String> = [&s.active, &s.previous, &s.next].into_iter().flatten().collect();
+        let keep: Vec<&String> = [&s.active, &s.previous, &s.next]
+            .into_iter()
+            .flatten()
+            .collect();
         let Ok(rd) = fs::read_dir(&self.dir) else {
             return;
         };
         for e in rd.flatten() {
             let name = e.file_name().to_string_lossy().to_string();
             let id = name.strip_suffix(".tmp").unwrap_or(&name);
-            if valid_id(id) && e.path().is_dir() && (name.ends_with(".tmp") || !keep.iter().any(|k| *k == id)) {
+            if valid_id(id)
+                && e.path().is_dir()
+                && (name.ends_with(".tmp") || !keep.iter().any(|k| *k == id))
+            {
                 let _ = fs::remove_dir_all(e.path());
             }
         }
@@ -360,7 +366,10 @@ fn unzip(archive: &[u8], dest: &Path) -> AppResult<()> {
         }
         total += entry.size();
         if total > MAX_UNPACKED {
-            return Err(AppError::msg(tr!("Bản cập nhật quá lớn.", "The update is too large.")));
+            return Err(AppError::msg(tr!(
+                "Bản cập nhật quá lớn.",
+                "The update is too large."
+            )));
         }
         if let Some(parent) = out.parent() {
             fs::create_dir_all(parent)?;
@@ -411,7 +420,12 @@ mod tests {
     }
 
     fn served(store: &BundleStore) -> Option<String> {
-        store.root().read().unwrap().as_ref().map(|p| fs::read_to_string(p.join("index.html")).unwrap())
+        store
+            .root()
+            .read()
+            .unwrap()
+            .as_ref()
+            .map(|p| fs::read_to_string(p.join("index.html")).unwrap())
     }
 
     #[test]

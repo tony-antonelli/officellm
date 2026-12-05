@@ -51,12 +51,12 @@ export function slideWhere(a: SlideAttachment) {
 }
 
 function slidePart(a: SlideAttachment, i: number) {
-  const out = [`[${a.mode === 'region' ? 'Vùng khoanh trên slide' : 'Phần tử chọn trên slide'} #${i + 1}]`];
-  out.push(`- Slide ${a.slide}${a.title ? ` ("${a.title}")` : ''}, tệp ${a.file}${a.line ? `, quanh dòng ${a.line}` : ''}`);
-  out.push(`- ${a.mode === 'region' ? 'Các phần tử trong vùng' : 'Phần tử'}: ${a.selector}`);
-  out.push(`- Vị trí trên khung 1920×1080: x=${a.box.x}, y=${a.box.y}, rộng ${a.box.w}, cao ${a.box.h}`);
-  if (a.text) out.push('- Chữ hiện trên slide:', ...a.text.split('\n').map((l) => `  > ${l}`));
-  out.push('- HTML hiện tại:', '```html', a.html, '```');
+  const out = [`[${a.mode === 'region' ? 'Region marked on a slide' : 'Element selected on a slide'} #${i + 1}]`];
+  out.push(`- Slide ${a.slide}${a.title ? ` ("${a.title}")` : ''}, file ${a.file}${a.line ? `, around line ${a.line}` : ''}`);
+  out.push(`- ${a.mode === 'region' ? 'Elements in the region' : 'Element'}: ${a.selector}`);
+  out.push(`- Position on the 1920×1080 frame: x=${a.box.x}, y=${a.box.y}, width ${a.box.w}, height ${a.box.h}`);
+  if (a.text) out.push('- Text shown on the slide:', ...a.text.split('\n').map((l) => `  > ${l}`));
+  out.push('- Current HTML:', '```html', a.html, '```');
   return out.join('\n');
 }
 const isFile = (a: Attachment): a is FileAttachment => a.type === 'file';
@@ -64,14 +64,14 @@ const isFile = (a: Attachment): a is FileAttachment => a.type === 'file';
 export function composePrompt(text: string, atts: Attachment[]) {
   const slides = atts.filter(isSlide).map(slidePart);
   const parts = atts.filter(isPdf).map((a, i) => {
-    const out = [`[${a.type === 'region' ? 'Vùng khoanh trên PDF' : 'Đoạn bôi đen trên PDF'} #${i + 1}]`];
-    out.push(`- Trang: số in ở chân trang "${a.label}" (trang thứ ${a.page} của PDF)`);
-    if (a.section) out.push(`- Nằm trong: ${a.section}`);
-    if (a.source) out.push(`- Nguồn có khả năng: ${a.source.file}, dòng ${lines(a.source)} (khớp ${a.source.coverage}%)`);
-    else out.push('- Nguồn: chưa tự định vị được, hãy tìm theo nội dung bên dưới');
-    if (a.text) out.push('- Nội dung chữ:', ...a.text.split('\n').map((l) => `  > ${l}`));
-    else out.push('- Vùng này không có chữ (hình, bảng vẽ hoặc khoảng trống).');
-    if (a.path) out.push(`- Ảnh chụp vùng: ${a.path}`);
+    const out = [`[${a.type === 'region' ? 'Region marked on the PDF' : 'Text selected on the PDF'} #${i + 1}]`];
+    out.push(`- Page: printed page number "${a.label}" (page ${a.page} of the PDF)`);
+    if (a.section) out.push(`- Section: ${a.section}`);
+    if (a.source) out.push(`- Likely source: ${a.source.file}, lines ${lines(a.source)} (${a.source.coverage}% match)`);
+    else out.push('- Source: not located automatically, search for the content below');
+    if (a.text) out.push('- Text:', ...a.text.split('\n').map((l) => `  > ${l}`));
+    else out.push('- This region has no text (a figure, a drawn table or blank space).');
+    if (a.path) out.push(`- Snapshot of the region: ${a.path}`);
     return out.join('\n');
   });
   return [...slides, ...parts, text].filter(Boolean).join('\n\n');
