@@ -11,11 +11,30 @@ type Filter = (typeof FILTERS)[number];
 const num = (v: unknown) => (typeof v === 'number' ? v : 0);
 const text = (v: unknown) => (typeof v === 'string' ? v : '');
 
-export default function AuditLog({ path, refresh }: { path: string; refresh: unknown }) {
+function dayOf(at: number, locale: string) {
+  const d = new Date(at);
+  const start = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((start(new Date()) - start(d)) / 86_400_000);
+  const label = diff >= 0 && diff < 2
+    ? new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }).format(-diff, 'day')
+    : d.toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long' });
+  return label.charAt(0).toUpperCase() + label.slice(1);
+}
+
+export type AuditFocus = { kind: string; target: string; title: string; nonce: number };
+
+export default function AuditLog({ path, refresh, focus }: { path: string; refresh: unknown; focus?: AuditFocus | null }) {
   const t = useT();
   const c = t.collab;
   const faces = useFaces(path, true);
-  const [filter, setFilter] = useState<Filter>('all');
+  const [filter, setFilterRaw] = useState<Filter>(() => (FILTERS as readonly string[]).includes(focus?.kind ?? '') ? (focus!.kind as Filter) : 'all');
+  const [only, setOnly] = useState<{ target: string; title: string } | null>(focus ? { target: focus.target, title: focus.title } : null);
+  const setFilter = (f: Filter) => { setFilterRaw(f); setOnly(null); };
+  useEffect(() => {
+    if (!focus) return;
+    if ((FILTERS as readonly string[]).includes(focus.kind)) setFilterRaw(focus.kind as Filter);
+    setOnly({ target: focus.target, title: focus.title });
+  }, [focus?.nonce]);
   const [events, setEvents] = useState<ProjectEvent[] | null>(null);
   const [more, setMore] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -40,6 +59,8 @@ export default function AuditLog({ path, refresh }: { path: string; refresh: unk
 
   useEffect(() => { setEvents(null); void load(); }, [load, refresh]);
 
+  const shown = (events ?? []).filter((e) => !only || e.target === only.target);
+
   const detail = (e: ProjectEvent) => {
     const d = e.detail;
     if (e.kind === 'files.change') {
@@ -63,34 +84,50 @@ export default function AuditLog({ path, refresh }: { path: string; refresh: unk
           <button key={f} role="radio" aria-checked={filter === f} className={`chip-btn ${filter === f ? 'on' : ''}`} onClick={() => setFilter(f)}>{c.filters[f]}</button>
         ))}
       </div>
+      {only && (
+        <div className="audit-only">
+          <span className="ellipsis">{c.onlyItem(only.title)}</span>
+          <button type="button" onClick={() => setOnly(null)}>{c.showAllItems}</button>
+        </div>
+      )}
       {error && <div className="banner err">{error}</div>}
       {events === null ? (
         <div className="muted hist-loading">{t.common.loading}</div>
-      ) : events.length === 0 ? (
+      ) : shown.length === 0 && !more ? (
         <div className="empty-state"><div>{c.auditEmpty}</div></div>
       ) : (
-        <ol className="audit-list">
-          {events.map((e) => {
+        <div className="audit-list">
+          {shown.map((e, i) => {
             const name = e.actor?.name || c.system;
             const face = e.actor ? faces[e.actor.id] : undefined;
             const color = tint(e.actor?.id || name);
             const say = c.event[e.kind]?.(e.title ? `“${e.title}”` : '') ?? e.kind;
             const more = detail(e);
-            const tone = e.kind.endsWith('.remove') || e.kind === 'member.remove' ? 'del' : e.kind.endsWith('.add') || e.kind === 'member.join' ? 'add' : '';
+            const tone = e.kind.endsWith('.remove') || e.kind === 'member.remove' ? 'del' : e.kind.endsWith('.add') || e.kind === 'member.join' ? 'add' : 'edit';
+            const day = dayOf(e.at, t.locale);
+            const newDay = i === 0 || dayOf(shown[i - 1].at, t.locale) !== day;
             return (
-              <li key={e.id} className={`audit-row ${tone}`}>
-                {face?.avatarUrl
-                  ? <img className="tl-face" src={face.avatarUrl} alt="" />
-                  : <span className="tl-face" style={{ background: color }}>{(name[0] || '?').toUpperCase()}</span>}
-                <div className="audit-body">
-                  <div className="audit-line"><b>{name}</b> {say}</div>
-                  {more && <div className="audit-detail ellipsis" title={more}>{more}</div>}
+              <div key={e.id}>
+                {newDay && <div className="audit-day">{day}</div>}
+                <div className={`audit-row ${tone}`}>
+                  <span className="audit-who">
+                    {face?.avatarUrl
+                      ? <img className="tl-face" src={face.avatarUrl} alt="" />
+                      : <span className="tl-face" style={{ background: color }}>{(name[0] || '?').toUpperCase()}</span>}
+                    <i className="audit-mark" aria-hidden="true">{tone === 'add' ? '+' : tone === 'del' ? '−' : '•'}</i>
+                  </span>
+                  <div className="audit-body">
+                    <div className="audit-line"><b>{name}</b> <span>{say}</span></div>
+                    {more && <div className="audit-detail ellipsis" title={more}>{more}</div>}
+                  </div>
+                  <span className="audit-time" title={`${new Date(e.at).toLocaleString(t.locale)} · ${timeAgo(e.at)}`}>
+                    {new Date(e.at).toLocaleTimeString(t.locale, { hour: '2-digit', minute: '2-digit' })}
+                  </span>
                 </div>
-                <span className="tl-time" title={new Date(e.at).toLocaleString(t.locale)}>{timeAgo(e.at)}</span>
-              </li>
+              </div>
             );
           })}
-        </ol>
+        </div>
       )}
       <LoadMore more={more} busy={busy && events !== null} onMore={() => { const last = events?.[events.length - 1]; if (last && !busy) void load(last.id); }} label={t.common.loading} />
     </div>

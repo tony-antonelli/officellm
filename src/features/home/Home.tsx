@@ -1,3 +1,5 @@
+import { RHome } from '../../shared/ui/RailIcons';
+import { getVersion } from '@tauri-apps/api/app';
 import { useEffect, useMemo, useState } from 'react';
 import { open } from '@tauri-apps/plugin-dialog';
 import { projectsApi, syncApi } from '../../shared/api/client';
@@ -8,8 +10,9 @@ import { openPackage, pickPackage } from '../packages/openPackage';
 import { llmName, usableLlms } from '../../shared/llm';
 import { LlmIcon } from '../../shared/ui/LlmIcon';
 import type { CloudProject, Llm, Recent } from '../../shared/types';
+import HelpMenu from '../../shared/ui/HelpMenu';
 import { AppFrame, RailButton, RailGroup, RailSpace, SettingsButton } from '../../shared/ui/Frame';
-import { ICloud, IDoc, IDownload, IFolder, IHome, IPlus, ISearch, ISlides, ITrash, IUser } from '../../shared/ui/Icons';
+import { ICloud, IDoc, IDownload, IFolder, IPlus, ISearch, ISlides, ITrash, IUser } from '../../shared/ui/Icons';
 import { useOpenSettings } from '../../shared/ui/SettingsContext';
 import LlmStatus from '../../shared/ui/LlmStatus';
 import { useTabActive } from '../../shared/ui/TabContext';
@@ -85,6 +88,9 @@ export default function Home({ llms, onOpen, intent, onIntentDone }: {
 
   const shown = useMemo(() => recent.filter((r) => !q || r.name.toLowerCase().includes(q.toLowerCase()) || r.path.toLowerCase().includes(q.toLowerCase())), [recent, q]);
 
+  const [version, setVersion] = useState('');
+  useEffect(() => { getVersion().then(setVersion).catch(() => setVersion('')); }, []);
+
   const openFolder = async () => {
     const dir = await open({ directory: true, title: t.home.openFolderTitle });
     if (!dir || Array.isArray(dir)) return;
@@ -112,16 +118,13 @@ export default function Home({ llms, onOpen, intent, onIntentDone }: {
       rail={(
         <>
           <RailGroup kind="top">
-            <span className="rail-brand"><span className="rail-tile brand"><img src={appMark} alt="" /></span><span className="rail-brand-name">OfficeLLM</span></span>
-          </RailGroup>
-          <RailGroup kind="actions">
-            <RailButton tip={t.rail.newDocs} label={t.rail.newDocs} onClick={() => setCreating(DOC_KINDS.find((k) => k.ready)?.id || 'docs')}><IPlus /></RailButton>
-            <RailButton tip={t.rail.openFolder} label={t.rail.openFolder} onClick={openFolder}><IFolder /></RailButton>
+            <span className="rail-brand"><span className="rail-tile brand"><img src={appMark} alt="" /></span><span className="rail-brand-text"><span className="rail-brand-name">OfficeLLM</span>{version && <span className="rail-brand-ver">v{version}</span>}</span></span>
           </RailGroup>
           <RailGroup kind="spaces">
-            <RailSpace label={t.rail.home} icon={<IHome />} active onClick={() => setQ('')} />
+            <RailSpace label={t.rail.home} icon={<RHome />} active onClick={() => setQ('')} />
           </RailGroup>
           <RailGroup kind="end">
+            <HelpMenu labeled />
             <SettingsButton labeled />
             <LlmStatus llms={llms} labeled />
           </RailGroup>
@@ -137,8 +140,10 @@ export default function Home({ llms, onOpen, intent, onIntentDone }: {
               <h1 className="home-title">{greeting(t)}</h1>
               <p className="home-sub">{t.home.sub}</p>
             </div>
-            <button className="btn ghost" onClick={openFile}><IDoc size={15} /> {t.packages.open}</button>
-            <button className="btn ghost" onClick={openFolder}><IFolder size={15} /> {t.rail.openFolder}</button>
+            <div className="home-hero-acts">
+              <button className="hero-act file" onClick={openFile}><span className="hero-act-ic"><IDoc size={14} /></span>{t.packages.open}</button>
+              <button className="hero-act folder" onClick={openFolder}><span className="hero-act-ic"><IFolder size={14} /></span>{t.rail.openFolder}</button>
+            </div>
           </header>
 
           <section className="home-create">

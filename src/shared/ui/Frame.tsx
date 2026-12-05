@@ -8,7 +8,7 @@ export type RailBadge = { kind: 'count'; value: number } | { kind: 'dot'; tone: 
 
 let lastWide: boolean | null = null;
 
-export function AppFrame({ rail, wide = false, children }: { rail: ReactNode; wide?: boolean; children: ReactNode }) {
+export function AppFrame({ rail, wide = false, status, children }: { rail: ReactNode; wide?: boolean; status?: ReactNode; children: ReactNode }) {
   const t = useT();
   const active = useTabActive();
   const [motion, setMotion] = useState('');
@@ -23,10 +23,13 @@ export function AppFrame({ rail, wide = false, children }: { rail: ReactNode; wi
     return () => window.clearTimeout(done);
   }, [active, wide]);
   return (
-    <div className="frame-body">
-      <nav className={`rail ${wide ? 'wide' : ''} ${motion}`} aria-label={t.common.nav}>{rail}</nav>
-      <main className="card">{children}</main>
-    </div>
+    <>
+      <div className={`frame-body ${status ? 'has-status' : ''}`}>
+        <nav className={`rail ${wide ? 'wide' : ''} ${motion}`} aria-label={t.common.nav}>{rail}</nav>
+        <main className="card">{children}</main>
+      </div>
+      {status}
+    </>
   );
 }
 

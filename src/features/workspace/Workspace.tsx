@@ -37,8 +37,10 @@ import { useProject } from './useProject';
 import { takePrompt } from '../../shared/pendingPrompt';
 import { optionsFor } from '../../shared/turnOptions';
 import { onAppSignal } from '../../shared/appActions';
+import type { AuditFocus } from '../collab/AuditLog';
 import { useSplit } from './useSplit';
 import { activeConversation, type View } from './view';
+import StatusBar from './StatusBar';
 import WorkspaceRail from './WorkspaceRail';
 
 export type TabMeta = { title: string; busy: 'run' | 'wait' | '' };
@@ -101,11 +103,20 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
   const joiningRef = useRef(false);
   joiningRef.current = !!sync?.joining;
   const [commentNonce, setCommentNonce] = useState(0);
+  const [auditFocus, setAuditFocus] = useState<AuditFocus | null>(null);
+  const [statusSlot, setStatusSlot] = useState<HTMLElement | null>(null);
   const [commentRev, setCommentRev] = useState(0);
   const [picked, setPicked] = useState<{ line: number; quote: string } | null>(null);
   const shared = !!sync?.cloudId;
   const joining = !!sync?.joining;
   const tabOn = useTabActive();
+  useEffect(() => {
+    const root = document.documentElement;
+    if (!tabOn || !m?.kind) return;
+    root.dataset.kind = m.kind;
+    root.dataset.kindOwner = path;
+    return () => { if (root.dataset.kindOwner === path) { delete root.dataset.kind; delete root.dataset.kindOwner; } };
+  }, [tabOn, m?.kind, path]);
   const people = usePeople(path);
   const focusFile = view.kind === 'source' ? view.file ?? null : null;
   const focusLine = view.kind === 'source' ? source.line : 0;
@@ -171,6 +182,10 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
   }, [!!m]);
   useEffect(() => onAppSignal((a) => {
     if (a.type === 'refresh' && a.path === path) project.reload();
+    if (a.type === 'audit' && a.path === path) {
+      setAuditFocus((f) => ({ kind: a.kind, target: a.target, title: a.title, nonce: (f?.nonce ?? 0) + 1 }));
+      setCollab(true);
+    }
     if (a.type === 'open' && a.path === path && a.prompt) {
       const brief = takePrompt(path);
       if (brief) void kickoff(brief);
@@ -278,6 +293,7 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
 
   return (
     <AppFrame
+      status={<StatusBar path={path} kind={m.kind} build={build} sync={sync} slot={setStatusSlot} />}
       rail={(
         <WorkspaceRail
           path={path} m={m} llms={llms} chatBadge={chatBadge}
@@ -295,7 +311,7 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
           onUpdate={updateConversation} onDelete={deleteConversation}
           onCollapse={panel.toggle} onResizeStart={panel.startResize} pkg={pkg}
           onFork={onOpenProject && fork}
-          cover={covering && <CollabPanel path={path} build={build} syncedAt={sync?.lastSync ?? 0} file={focusFile} line={picked?.line ?? source.line} quote={picked?.quote ?? ''} tabNonce={commentNonce} onComment={() => { setPicked(null); setCommentRev((n) => n + 1); }} onOpen={(f, l) => openSource(f, l)} onClose={() => setCollab(false)} />}
+          cover={covering && <CollabPanel path={path} build={build} syncedAt={sync?.lastSync ?? 0} file={focusFile} line={picked?.line ?? source.line} quote={picked?.quote ?? ''} tabNonce={commentNonce} audit={auditFocus} onComment={() => { setPicked(null); setCommentRev((n) => n + 1); }} onOpen={(f, l) => openSource(f, l)} onClose={() => setCollab(false)} />}
         />
       )}
       <div className="work">
@@ -330,7 +346,7 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
           ? <SlidesPanel path={path} m={m} build={build} onAttach={attachFromPdf} onSource={openSource}
             canComment={shared && !joining} notes={notes} onChanged={() => setCommentRev((n) => n + 1)} />
           : <PdfPanel ref={pdf} path={path} name={m.name} build={build} onAttach={attachFromPdf}
-            onSource={(s) => openSource(s.file, s.line)} canComment={shared && !joining} fallbackFile={focusFile ?? m?.main ?? null} notes={notes} onChanged={() => setCommentRev((n) => n + 1)} />}
+            onSource={(s) => openSource(s.file, s.line)} canComment={shared && !joining} statusSlot={statusSlot} fallbackFile={focusFile ?? m?.main ?? null} notes={notes} onChanged={() => setCommentRev((n) => n + 1)} />}
         {float.state === 'open' && (
           <div className="chat-float chat-vt" role="dialog" aria-label={chatTitle}>
             <header className="chat-float-bar">

@@ -4,6 +4,7 @@ import { useT, type Dict } from '../../shared/i18n';
 import { llmName, usableLlms } from '../../shared/llm';
 import type { Agent, AgentDraft, Llm } from '../../shared/types';
 import { ICheck, IClose, ICpu, IEdit, IInfo, IList, IPen, IPlus, IRestore, ISkill, ISpark, ITrash, IUser } from '../../shared/ui/Icons';
+import Select from '../../shared/ui/Select';
 import { LlmIcon } from '../../shared/ui/LlmIcon';
 
 const EMPTY: AgentDraft = { id: null, name: '', description: '', runtime: null, instructions: '', skills: [] };
@@ -51,11 +52,8 @@ function AgentForm({ initial, llms, onDone }: { initial: AgentDraft; llms: Llm[]
       </label>
       <label className="field">
         <span><ICpu size={13} /> {a.runtime}</span>
-        <select className="agent-runtime" value={d.runtime ?? ''} onChange={(e) => setD({ ...d, runtime: e.target.value || null })}>
-          <option value="">{a.anyRuntime}</option>
-          {runtimes.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
-          {unknownRuntime && <option value={d.runtime!}>{llmName(d.runtime!, llms)}</option>}
-        </select>
+        <Select className="agent-runtime" value={d.runtime ?? ''} onChange={(v) => setD({ ...d, runtime: v || null })}
+          options={[{ value: '', label: a.anyRuntime }, ...runtimes.map((l) => ({ value: l.id, label: l.name })), ...(unknownRuntime ? [{ value: d.runtime!, label: llmName(d.runtime!, llms) }] : [])]} />
       </label>
       <label className="field">
         <span><IPen size={13} /> {a.instructions}</span>

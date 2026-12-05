@@ -8,6 +8,7 @@ import { LlmIcon } from '../../shared/ui/LlmIcon';
 import { useT } from '../../shared/i18n';
 import type { Llm, Recent, Template } from '../../shared/types';
 import { IArrowRight, ICheck, IClose, IDoc, IFolder, ISlides } from '../../shared/ui/Icons';
+import Select from '../../shared/ui/Select';
 import { getSettings, useSettings } from '../../shared/settings';
 
 const STEPS = ['type', 'template', 'details'] as const;
@@ -117,7 +118,7 @@ export default function NewProjectDialog({ kind, llms, onClose, onCreated }: {
 
   return (
     <div className="np-overlay" role="dialog" aria-modal="true" aria-label={title}>
-      <div className="ob np">
+      <div className={`ob np np-${slides ? 'slides' : 'docs'}`}>
         <div className="ob-drag" data-tauri-drag-region />
         <div className="ob-shell">
           <aside className="ob-rail">
@@ -205,10 +206,8 @@ export default function NewProjectDialog({ kind, llms, onClose, onCreated }: {
                       {slides && docs.length > 0 && (
                         <label className="np-field">
                           <span>{t.newProject.from}</span>
-                          <select className="ob-input" value={from} onChange={(e) => setFrom(e.target.value)}>
-                            <option value="">{t.newProject.fromNone}</option>
-                            {docs.map((p) => <option key={p.path} value={p.path}>{p.name}</option>)}
-                          </select>
+                          <Select className="ob-input" value={from} onChange={setFrom}
+                            options={[{ value: '', label: t.newProject.fromNone }, ...docs.map((p) => ({ value: p.path, label: p.name }))]} />
                           {from && <em>{t.newProject.fromHint}</em>}
                         </label>
                       )}

@@ -8,12 +8,14 @@ import type { Manifest, Resource } from '../../shared/types';
 import EditableText from '../../shared/ui/EditableText';
 import { ICopy, IFile, IImage, ILink, IPlus, ITrash } from '../../shared/ui/Icons';
 import AddDialog, { type Pending } from './AddDialog';
+import { EditorBadge, useEditors } from '../collab/Editors';
 
 export default function ResourcesView({ path, m, setM, pending, setPending, onUse }: {
   path: string; m: Manifest; setM: (m: Manifest) => void; pending: Pending | null; setPending: (p: Pending | null) => void; onUse: (r: Resource) => void;
 }) {
   const t = useT();
   const [copied, setCopied] = useState('');
+  const editors = useEditors(path, 'resource');
   const addFiles = async () => {
     const r = await open({ multiple: true, title: t.library.addFilesTitle, filters: [{ name: t.library.filesFilter, extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'pdf', 'eps', 'csv', 'xlsx', 'txt', 'md', 'docx'] }] });
     if (!r) return;
@@ -30,7 +32,7 @@ export default function ResourcesView({ path, m, setM, pending, setPending, onUs
       <div className="lib-head">
         <div>
           <h2><IImage /> {t.library.resources}</h2>
-          <p>{t.library.resIntroBefore}<code>resources/</code>{t.library.resIntroAfter}</p>
+          <p>{t.library.resIntro}</p>
         </div>
         <div className="lib-actions">
           <button className="btn ghost" onClick={() => setPending({ mode: 'res-link', paths: [] })}><ILink /> {t.library.addLink}</button>
@@ -54,6 +56,7 @@ export default function ResourcesView({ path, m, setM, pending, setPending, onUs
                 <EditableText multiline value={r.description} placeholder={t.library.resDescPlaceholder} onSave={(v) => upd(r, { description: v })} />
               </div>
               <div className="res-actions">
+                <EditorBadge path={path} kind="resource" target={r.id} title={r.title || r.path} known={editors} />
                 <button className="btn ghost sm" onClick={() => onUse(r)} title={t.library.useInChatTip}>{t.library.useInChat}</button>
                 <button className="icon-btn" title={t.library.copyLatex} onClick={() => copy(r)}>{copied === r.id ? '✓' : <ICopy />}</button>
                 <button className="icon-btn danger" title={t.common.delete} onClick={() => projectsApi.apply(path, { op: 'removeResource', id: r.id }).then(setM)}><ITrash /></button>

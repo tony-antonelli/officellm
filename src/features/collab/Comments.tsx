@@ -6,7 +6,14 @@ import { timeAgo } from '../../shared/format';
 import { useT } from '../../shared/i18n';
 import { tint, useFaces } from '../../shared/people';
 import type { Comment, SyncRole } from '../../shared/types';
-import { ICheck, ITrash } from '../../shared/ui/Icons';
+import { ICheck, IEdit, IRestore, ITrash } from '../../shared/ui/Icons';
+
+const PAGE = /^(?:Page|Trang) (\S+) · /;
+
+export const splitPage = (quote: string) => {
+  const m = quote.match(PAGE);
+  return m ? { page: m[1], quote: quote.slice(m[0].length) } : { page: '', quote };
+};
 
 export function CommentRow({ c, mine, canDelete, faces, busy, onOpen, onChange, onDelete }: {
   c: Comment; mine: boolean; canDelete: boolean; busy: boolean;
@@ -19,6 +26,7 @@ export function CommentRow({ c, mine, canDelete, faces, busy, onOpen, onChange, 
   const [draft, setDraft] = useState(c.body);
   const face = faces[c.author.id];
   const color = tint(c.author.id);
+  const { page, quote } = splitPage(c.quote);
   const save = () => {
     const body = draft.trim();
     if (!body || body === c.body) { setEditing(false); return; }
@@ -35,27 +43,27 @@ export function CommentRow({ c, mine, canDelete, faces, busy, onOpen, onChange, 
         <span className="tl-time" title={new Date(c.createdAt).toLocaleString(dict.locale)}>{timeAgo(c.createdAt)}</span>
         {c.resolved && <span className="hist-badge now">{t.commentResolved}</span>}
       </div>
-      <button className="cm-where" onClick={onOpen} title={t.commentAt(c.path, c.line)}>
-        <span className="ellipsis">{c.path}</span> · {t.commentOnLine(c.line)}
-      </button>
-      {c.quote && <blockquote className="cm-quote">{c.quote}</blockquote>}
       {editing ? (
         <>
           <textarea className="cm-edit" value={draft} rows={2} autoFocus onChange={(e) => setDraft(e.target.value)} />
           <div className="cm-acts">
-            <button className="share-link" disabled={busy} onClick={save}><ICheck size={12} /> {t.commentSave}</button>
-            <button className="share-link" disabled={busy} onClick={() => { setDraft(c.body); setEditing(false); }}>{dict.common.cancel}</button>
+            <button className="cm-act primary" disabled={busy} onClick={save}><ICheck size={12} /> {t.commentSave}</button>
+            <button className="cm-act" disabled={busy} onClick={() => { setDraft(c.body); setEditing(false); }}>{dict.common.cancel}</button>
           </div>
         </>
       ) : (
         <>
           <div className="cm-body">{c.body}</div>
+          <button className="cm-context" onClick={onOpen} title={t.commentAt(c.path, c.line)}>
+            <span className="cm-where"><span className="ellipsis">{c.path}</span><span>· {page ? dict.pdf.pageRef(page) : t.commentOnLine(c.line)}</span></span>
+            {quote && <span className="cm-quote">{quote}</span>}
+          </button>
           <div className="cm-acts">
-            <button className="share-link" disabled={busy} onClick={() => onChange({ resolved: !c.resolved })}>
-              {c.resolved ? t.commentReopen : t.commentResolve}
+            <button className="cm-act ok" disabled={busy} onClick={() => onChange({ resolved: !c.resolved })}>
+              {c.resolved ? <IRestore size={12} /> : <ICheck size={12} />} {c.resolved ? t.commentReopen : t.commentResolve}
             </button>
-            {mine && <button className="share-link" disabled={busy} onClick={() => setEditing(true)}>{t.commentEdit}</button>}
-            {canDelete && <button className="share-link danger" disabled={busy} onClick={onDelete} title={t.commentDelete}><ITrash size={12} /> {t.commentDelete}</button>}
+            {mine && <button className="cm-act" disabled={busy} onClick={() => setEditing(true)}><IEdit size={12} /> {t.commentEdit}</button>}
+            {canDelete && <button className="cm-act danger" disabled={busy} onClick={onDelete} title={t.commentDelete}><ITrash size={12} /> {t.commentDelete}</button>}
           </div>
         </>
       )}

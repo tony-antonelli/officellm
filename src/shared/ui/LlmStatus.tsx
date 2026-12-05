@@ -1,8 +1,8 @@
+import { RBot } from './RailIcons';
 import { LlmIcon } from './LlmIcon';
 import { useT, type Dict } from '../i18n';
 import type { Llm } from '../types';
 import { RailButton, RailPopover } from './Frame';
-import { ICpu } from './Icons';
 
 function version(l: Llm, t: Dict) {
   if (!l.supported) return t.llm.soon;
@@ -18,7 +18,7 @@ export default function LlmStatus({ llms, labeled }: { llms: Llm[]; labeled?: bo
       align="bottom"
       trigger={(open, toggle) => (
         <RailButton tip={t.llm.title} label={labeled ? t.llm.title : undefined} expanded={open} onClick={toggle}>
-          <ICpu />
+          <RBot />
           <span className={`rail-status ${ready ? 'ok' : ''}`} />
         </RailButton>
       )}

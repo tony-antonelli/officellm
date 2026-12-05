@@ -73,3 +73,6 @@ export const ISun = (p: P) => <svg {...base(p)}><circle cx="8" cy="8" r="2.8" />
 export const IMoon = (p: P) => <svg {...base(p)}><path d="M13.2 9.6A5.5 5.5 0 0 1 6.4 2.8a5.5 5.5 0 1 0 6.8 6.8Z" /></svg>;
 export const IFloat = (p: P) => <svg {...base(p)}><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="1.6" /><rect x="8.2" y="8" width="4" height="3.2" rx=".6" fill="currentColor" stroke="none" /></svg>;
 export const IExpand = (p: P) => <svg {...base(p)}><path d="M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9" /></svg>;
+export const IHelp = (p: P) => <svg {...base(p)}><circle cx="8" cy="8" r="6" /><path d="M6.3 6.2a1.8 1.8 0 0 1 3.5.5c0 1.2-1.8 1.5-1.8 2.6" /><circle cx="8" cy="11.4" r=".45" fill="currentColor" stroke="none" /></svg>;
+export const IBook = (p: P) => <svg {...base(p)}><path d="M8 4.2C6.6 3.2 4.6 2.9 2.5 3.2v9.3c2.1-.3 4.1 0 5.5 1 1.4-1 3.4-1.3 5.5-1V3.2c-2.1-.3-4.1 0-5.5 1Z" /><path d="M8 4.2v9.3" /></svg>;
+export const IOutward = (p: P) => <svg {...base(p)}><path d="M5.5 10.5 10.5 5.5M6.5 5.5h4v4" /></svg>;

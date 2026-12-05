@@ -4,6 +4,7 @@ export type AppAction =
   | { type: 'refresh'; path: string }
   | { type: 'skills' }
   | { type: 'plugins' }
+  | { type: 'audit'; path: string; kind: string; target: string; title: string }
   | { type: 'settings'; patch: { lang?: 'vi' | 'en' } };
 
 const SIGNAL = 'officellm:app-action';

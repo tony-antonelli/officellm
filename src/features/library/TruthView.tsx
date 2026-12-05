@@ -10,6 +10,7 @@ import { IClose, IDoc, IFile, IFolder, IInfo, ILink, IRefresh, IReveal, ISlides,
 import { DOC_KINDS } from '../home/docKinds';
 import AddDialog, { type Pending } from './AddDialog';
 import PathsDialog from './PathsDialog';
+import { EditorBadge, useEditors } from '../collab/Editors';
 import { SHARED_DIR, TransferLine, relTo, touches, useIncoming, useTransfer, waitingFor } from '../sync/Transfer';
 
 export default function TruthView({ path, m, setM, pending, setPending }: { path: string; m: Manifest; setM: (m: Manifest) => void; pending: Pending | null; setPending: (p: Pending | null) => void }) {
@@ -19,6 +20,7 @@ export default function TruthView({ path, m, setM, pending, setPending }: { path
   const [linking, setLinking] = useState(false);
   const [recent, setRecent] = useState<Recent[]>([]);
   const transfer = useTransfer(path);
+  const editors = useEditors(path, 'truth');
   const { incoming: waiting, tick } = useIncoming(path);
   const copied = useRef<string | null>(null);
   if (transfer?.item) copied.current = transfer.item;
@@ -111,7 +113,8 @@ export default function TruthView({ path, m, setM, pending, setPending }: { path
                   <EditableText multiline value={t.description} placeholder={tr.library.truthDescPlaceholder} onSave={(v) => upd(t, v)} />
                 </div>
                 <div className="lib-side">
-                  <span className="muted">{timeAgo(t.added)}</span>
+                  <EditorBadge path={path} kind="truth" target={t.id} title={name} known={editors} />
+                  <span className="muted">{timeAgo(editors.edits[t.id]?.at ?? t.added)}</span>
                   {off
                     ? <button className="btn sm primary" onClick={() => relink(t)}>{t.kind === 'file' ? <IFile size={13} /> : <IFolder size={13} />} {tr.library.attach}</button>
                     : gone

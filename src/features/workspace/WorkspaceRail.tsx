@@ -2,8 +2,10 @@ import { revealItemInDir } from '@tauri-apps/plugin-opener';
 import type { ReactNode } from 'react';
 import type { Llm, Manifest } from '../../shared/types';
 import { useT } from '../../shared/i18n';
+import HelpMenu from '../../shared/ui/HelpMenu';
 import { RailGroup, RailPopover, RailSpace, SettingsButton, type RailBadge } from '../../shared/ui/Frame';
-import { IChat, ICode, IHome, IImage, IPlug, IReveal, ISkill, ITruth } from '../../shared/ui/Icons';
+import { IHome, IReveal } from '../../shared/ui/Icons';
+import { RBook, RChat, REdit, RImage, RPuzzle, RSparkles } from '../../shared/ui/RailIcons';
 import LlmStatus from '../../shared/ui/LlmStatus';
 import type { Mode } from './ProjectPanel';
 
@@ -24,10 +26,10 @@ export default function WorkspaceRail(props: {
   const t = useT();
   const initial = (m.name.trim()[0] || 'D').toUpperCase();
   const library: [Library, string, string, ReactNode, number][] = [
-    ['truth', t.rail.knowledge, t.library.truth, <ITruth />, m.truth.length],
-    ['resources', t.rail.resources, t.library.resources, <IImage />, m.resources.length],
-    ['skills', t.skills.title, t.skills.title, <ISkill />, 0],
-    ['plugins', t.plugins.title, t.plugins.title, <IPlug />, 0],
+    ['truth', t.rail.knowledge, t.library.truth, <RBook />, m.truth.length],
+    ['resources', t.rail.resources, t.library.resources, <RImage />, m.resources.length],
+    ['skills', t.skills.title, t.skills.title, <RSparkles />, 0],
+    ['plugins', t.plugins.title, t.plugins.title, <RPuzzle />, 0],
   ];
   return (
     <>
@@ -50,11 +52,11 @@ export default function WorkspaceRail(props: {
       <RailGroup kind="spaces">
         <RailSpace
           label={t.rail.chat} tip={t.rail.modeTip(t.rail.chat, props.panelOpen && current === 'chat')}
-          icon={<IChat />} active={current === 'chat'} badge={props.chatBadge} onClick={() => props.onMode('chat')}
+          icon={<RChat />} active={current === 'chat'} badge={props.chatBadge} onClick={() => props.onMode('chat')}
         />
         <RailSpace
           label={t.rail.source} tip={t.rail.modeTip(t.rail.source, props.panelOpen && current === 'source')}
-          icon={<ICode />} active={current === 'source'} onClick={() => props.onMode('source')}
+          icon={<REdit />} active={current === 'source'} onClick={() => props.onMode('source')}
         />
         <span className="rail-sep" aria-hidden="true" />
         {library.map(([kind, label, tip, icon, n]) => (
@@ -65,6 +67,7 @@ export default function WorkspaceRail(props: {
         ))}
       </RailGroup>
       <RailGroup kind="end">
+        <HelpMenu />
         <SettingsButton />
         <LlmStatus llms={props.llms} />
       </RailGroup>

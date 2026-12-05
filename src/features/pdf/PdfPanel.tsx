@@ -3,6 +3,7 @@ import { save } from '@tauri-apps/plugin-dialog';
 import { buildApi, filesApi } from '../../shared/api/client';
 import { useT } from '../../shared/i18n';
 import type { BuildState, Comment } from '../../shared/types';
+import { createPortal } from 'react-dom';
 import { PdfPane } from './pdfpane.js';
 import MarginComments, { type MarginDraft, type MarginLayout } from '../collab/MarginComments';
 import { IChevron, IClose, IExport, IMinus, IPlus, IRefresh, IRegion, ISearch } from '../../shared/ui/Icons';
@@ -17,8 +18,8 @@ export type PdfHandle = { pane: () => PdfPane | null };
 export default forwardRef<PdfHandle, {
   path: string; name: string; build: BuildState | null; onAttach: (a: any, update?: boolean) => void;
   onSource: (s: { file: string; line: number }) => void;
-  canComment?: boolean; fallbackFile?: string | null; notes?: Comment[]; onChanged?: () => void;
-}>(function PdfPanel({ path, name, build, onAttach, onSource, canComment, fallbackFile, notes, onChanged }, ref) {
+  canComment?: boolean; fallbackFile?: string | null; notes?: Comment[]; onChanged?: () => void; statusSlot?: HTMLElement | null;
+}>(function PdfPanel({ path, name, build, onAttach, onSource, canComment, fallbackFile, notes, onChanged, statusSlot }, ref) {
   const t = useT();
   const host = useRef<HTMLDivElement>(null);
   const pane = useRef<PdfPane | null>(null);
@@ -141,20 +142,33 @@ export default forwardRef<PdfHandle, {
   const info = st === 'building' ? build?.reason : build?.finishedAt ? `${(build.durationMs / 1000).toFixed(1)} s · ${new Date(build.finishedAt).toLocaleTimeString(t.locale)}` : '';
   const errs = (build?.errors || []).filter((l) => !/^warning/.test(l));
 
+  const zoomBar = (
+    <>
+      {page && <span className="sb-item sb-page">{page}</span>}
+      <span className="sb-item sb-zoom">
+        <button type="button" className="sb-zbtn" onClick={() => pane.current?.zoomOut()} title={t.pdf.zoomOut}><IMinus size={11} /></button>
+        <input
+          type="range" min={25} max={300} step={5} value={Math.min(300, Math.max(25, scale))}
+          aria-label={t.pdf.zoom} title={t.pdf.zoom}
+          onChange={(e) => pane.current?.setZoom(Number(e.target.value))}
+          style={{ ['--fill' as string]: `${((Math.min(300, Math.max(25, scale)) - 25) / 275) * 100}%` }}
+        />
+        <button type="button" className="sb-zbtn" onClick={() => pane.current?.zoomIn()} title={t.pdf.zoomIn}><IPlus size={11} /></button>
+        <button type="button" className="sb-zlevel" onClick={() => pane.current?.fitWidth()} title={t.pdf.fitWidth}>{scale}%</button>
+      </span>
+    </>
+  );
+
   return (
     <section className="pdf-side">
+      {statusSlot && visible && createPortal(zoomBar, statusSlot)}
       <header className="pdf-toolbar" data-tauri-drag-region>
-        <span className={`pill ${st}`}><span className="pill-dot" />{t.pdf.status[st] || st}</span>
-        <span className="muted ellipsis">{note || info}</span>
+        {(st === 'building' || st === 'error') && <span className={`pill ${st}`}><span className="pill-dot" />{t.pdf.status[st] || st}</span>}
+        <span className="muted ellipsis">{note || (st === 'building' ? info : '')}</span>
         <span className="spacer" data-tauri-drag-region />
         <button className={`icon-btn ${finding ? 'on' : ''}`} onClick={() => (finding ? closeFind() : openFind())} title={t.pdf.findTip}><ISearch /></button>
         <button className={`tool-btn ${region ? 'active' : ''}`} onClick={() => setRegion((v) => !v)} title={t.pdf.regionTip}><IRegion /> <span>{t.pdf.region}</span></button>
-        <div className="seg">
-          <button onClick={() => pane.current?.zoomOut()} title={t.pdf.zoomOut}><IMinus /></button>
-          <button className="zoom-level" onClick={() => pane.current?.fitWidth()} title={t.pdf.fitWidth}>{scale}%</button>
-          <button onClick={() => pane.current?.zoomIn()} title={t.pdf.zoomIn}><IPlus /></button>
-        </div>
-        <span className="page-info">{page}</span>
+        {!statusSlot && <span className="page-info">{page}</span>}
         <button className="icon-btn" onClick={() => buildApi.now(path)} title={t.pdf.rebuild}><IRefresh /></button>
         <button className="btn primary sm" onClick={exportPdf} title={t.pdf.exportTip}><IExport /> {t.pdf.exportTitle}</button>
       </header>

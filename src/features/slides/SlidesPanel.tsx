@@ -286,8 +286,8 @@ export default function SlidesPanel({ path, m, build, onAttach, onSource, canCom
   return (
     <section className="pdf-side slides-side">
       <header className="pdf-toolbar" data-tauri-drag-region>
-        <span className={`pill ${st}`}><span className="pill-dot" />{s.status[st] || st}</span>
-        <span className="muted ellipsis">{note || (tool === 'select' ? s.selectHint : tool === 'region' ? s.regionHint : info)}</span>
+        {(st === 'building' || st === 'error') && <span className={`pill ${st}`}><span className="pill-dot" />{s.status[st] || st}</span>}
+        <span className="muted ellipsis">{note || (tool === 'select' ? s.selectHint : tool === 'region' ? s.regionHint : st === 'building' ? info : '')}</span>
         <span className="spacer" data-tauri-drag-region />
         <div className="seg">
           <button className={tool === 'select' ? 'active' : ''} onClick={() => setTool((v) => (v === 'select' ? 'none' : 'select'))} title={s.selectTip}><IPointer /></button>

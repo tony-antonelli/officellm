@@ -300,6 +300,7 @@ export class PdfPane {
   zoomIn() { this.viewer.currentScale = Math.min(this.viewer.currentScale * 1.15, 5); }
   zoomOut() { this.viewer.currentScale = Math.max(this.viewer.currentScale / 1.15, 0.25); }
   fitWidth() { this.viewer.currentScaleValue = 'page-width'; }
+  setZoom(pct) { this.viewer.currentScale = Math.min(Math.max(pct / 100, 0.25), 5); }
   refit() {
     if (!this.viewer.pdfDocument) return;
     const v = this.viewer.currentScaleValue;

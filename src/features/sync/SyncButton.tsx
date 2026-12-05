@@ -8,6 +8,7 @@ import { tint } from '../../shared/people';
 import type { Invite, InviteInfo, Members, Peer, SharePreview, SyncRole, SyncStatus, Transfer } from '../../shared/types';
 import { ICheck, ICloud, ICopy, IDoc, IFolder, IRefresh, ITrash } from '../../shared/ui/Icons';
 import { useOpenSettings } from '../../shared/ui/SettingsContext';
+import Select from '../../shared/ui/Select';
 import { TransferLine, useTransfer } from './Transfer';
 
 const TONE: Record<SyncStatus['phase'], string> = {
@@ -286,11 +287,8 @@ function SharePanel({ path, name, status, setStatus, onClose, onOpenFile, transf
 
           {owner && (
             <div className="share-invite">
-              <select value={inviteRole} onChange={(e) => { setInviteRole(e.target.value as SyncRole); setInvite(null); }}>
-                <option value="editor">{t.sync.roles.editor}</option>
-                <option value="commenter">{t.sync.roles.commenter}</option>
-                <option value="viewer">{t.sync.roles.viewer}</option>
-              </select>
+              <Select<SyncRole> value={inviteRole} onChange={(v) => { setInviteRole(v); setInvite(null); }}
+                options={(['editor', 'commenter', 'viewer'] as const).map((r) => ({ value: r, label: t.sync.roles[r] }))} />
               <button className="btn sm" disabled={busy} onClick={createInvite}>{t.sync.createInvite}</button>
             </div>
           )}
@@ -329,15 +327,11 @@ function SharePanel({ path, name, status, setStatus, onClose, onOpenFile, transf
                       {u.email && <span className="ellipsis muted">{u.email}</span>}
                     </span>
                     {owner && u.role !== 'owner' ? (
-                      <select
-                        value={u.role} disabled={busy}
-                        onChange={(e) => (e.target.value === 'remove' ? remove(u.id, u.name) : setRole(u.id, e.target.value as SyncRole))}
-                      >
-                        <option value="editor">{t.sync.roles.editor}</option>
-                        <option value="commenter">{t.sync.roles.commenter}</option>
-                        <option value="viewer">{t.sync.roles.viewer}</option>
-                        <option value="remove">{t.sync.remove}</option>
-                      </select>
+                      <Select
+                        value={u.role as string} disabled={busy}
+                        onChange={(v) => (v === 'remove' ? remove(u.id, u.name) : setRole(u.id, v as SyncRole))}
+                        options={[...(['editor', 'commenter', 'viewer'] as const).map((r) => ({ value: r as string, label: t.sync.roles[r] })), { value: 'remove', label: t.sync.remove, danger: true }]}
+                      />
                     ) : <span className="muted share-role">{t.sync.roles[u.role]}</span>}
                   </div>
                 ))}

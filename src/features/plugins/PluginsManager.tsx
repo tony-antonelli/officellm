@@ -6,6 +6,7 @@ import { getT, useT } from '../../shared/i18n';
 import { useSettings } from '../../shared/settings';
 import type { InstalledPlugin, MarketPlugin, PluginScope } from '../../shared/types';
 import { onAppSignal, signalApp } from '../../shared/appActions';
+import { EditorBadge, useEditors } from '../collab/Editors';
 import {
   IBox, ICheck, IFolder, IGlobe, IPlug, IRefresh, ISearch, IShield, IStore, ITag, ITrash, IVerified, IVersion,
 } from '../../shared/ui/Icons';
@@ -65,7 +66,7 @@ export async function confirmTrust(p: InstalledPlugin, project?: string) {
   return true;
 }
 
-function Row({ p, project, onError }: { p: InstalledPlugin; project?: string; onError: (e: string) => void }) {
+function Row({ p, project, editors, onError }: { p: InstalledPlugin; project?: string; editors: ReturnType<typeof useEditors>; onError: (e: string) => void }) {
   const s = useT().plugins;
   const [busy, setBusy] = useState(false);
   const act = async (f: () => Promise<unknown>) => {
@@ -116,6 +117,7 @@ function Row({ p, project, onError }: { p: InstalledPlugin; project?: string; on
         )}
       </div>
       <div className="plugin-actions">
+        {project && p.scope === 'project' && <EditorBadge path={project} kind="plugin" target={p.name} title={p.title} known={editors} />}
         {!p.trusted && (
           <button className="btn sm soft" disabled={busy} onClick={() => void act(() => confirmTrust(p, project))}><IShield size={13} /> {s.trust}</button>
         )}
@@ -134,6 +136,7 @@ function Row({ p, project, onError }: { p: InstalledPlugin; project?: string; on
 function Installed({ items, scope, project, onMarket }: {
   items: InstalledPlugin[] | null; scope: PluginScope; project?: string; onMarket: () => void;
 }) {
+  const editors = useEditors(scope === 'project' ? project : undefined, 'plugin');
   const s = useT().plugins;
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -180,7 +183,7 @@ function Installed({ items, scope, project, onMarket }: {
       ) : (
         <>
           <div className="skill-rows">
-            {items.map((p) => <Row key={p.name} p={p} project={project} onError={setError} />)}
+            {items.map((p) => <Row key={p.name} p={p} project={project} editors={editors} onError={setError} />)}
           </div>
           {tools}
         </>

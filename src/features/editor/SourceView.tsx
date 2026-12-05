@@ -16,6 +16,7 @@ import { blameTooltip, type BlameSource } from './blame';
 import { commentMarks, markComments, scrollToLine } from './commentMarks';
 import { SelectionBubble, type Picked } from './selectionBubble';
 import { buildIndex, type Heading, type ProjectIndex } from './latex';
+import Select from '../../shared/ui/Select';
 import { languageFor, outlineFor } from './languages';
 
 type Status = 'saved' | 'saving' | 'unsaved' | 'error';
@@ -343,10 +344,8 @@ export default function SourceView({ path, m, build, target, showSwitcher, share
           <ICode size={14} />
           {!(showSwitcher && editable.length > 0) && <span className="src-bar-file ellipsis" title={file || ''}>{file || e.title}</span>}
           {showSwitcher && editable.length > 0 && (
-            <select className="src-switch" aria-label={e.files} value={file || ''} onChange={(ev) => void open(ev.target.value)}>
-              {!file && <option value="" disabled>{e.files}</option>}
-              {editable.map((f) => <option key={f.file} value={f.file}>{f.file}</option>)}
-            </select>
+            <Select className="src-switch" ariaLabel={e.files} value={file || ''} placeholder={e.files} onChange={(v) => void open(v)}
+              options={editable.map((f) => ({ value: f.file, label: f.file }))} />
           )}
           <span className="grow" />
           {note && <span className="src-note"><IRefresh size={12} /> {note}</span>}

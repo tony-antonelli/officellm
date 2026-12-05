@@ -9,7 +9,7 @@ import { CommentList } from './Comments';
 import { pageOf, pageTexts } from '../pdf/pageText';
 import { usePaged } from '../../shared/paged';
 import { LoadMore } from '../../shared/ui/LoadMore';
-import AuditLog from './AuditLog';
+import AuditLog, { type AuditFocus } from './AuditLog';
 
 type Row = { col: number; before: (string | null)[]; after: (string | null)[] };
 
@@ -77,8 +77,8 @@ function FileChange({ f, page, onOpen }: { f: TimelineFile; page: number | null;
   );
 }
 
-export default function CollabPanel({ path, build, syncedAt, file, line, quote = '', tabNonce = 0, onComment, onOpen, onClose }: {
-  path: string; build: BuildState | null; syncedAt: number; file: string | null; line: number; quote?: string;
+export default function CollabPanel({ path, build, syncedAt, file, line, quote = '', tabNonce = 0, audit = null, onComment, onOpen, onClose }: {
+  path: string; build: BuildState | null; syncedAt: number; file: string | null; line: number; quote?: string; audit?: AuditFocus | null;
   tabNonce?: number; onComment?: () => void; onOpen: (file: string, line?: number) => void; onClose: () => void;
 }) {
   const t = useT();
@@ -87,6 +87,7 @@ export default function CollabPanel({ path, build, syncedAt, file, line, quote =
   const [tick, setTick] = useState(0);
   useEffect(() => { setTick((n) => n + 1); }, [syncedAt]);
   useEffect(() => { if (tabNonce) setTab('comments'); }, [tabNonce]);
+  useEffect(() => { if (audit) setTab('audit'); }, [audit?.nonce]);
   const { items: entries, more, busy, error, loadMore } = usePaged((o, l) => syncApi.timeline(path, o, l), path, syncedAt, 15, 'timeline');
   const [pages, setPages] = useState<string[]>([]);
   const [show, setShowRaw] = useState<Show>(() => {
@@ -118,7 +119,7 @@ export default function CollabPanel({ path, build, syncedAt, file, line, quote =
         <button className="icon-btn sm bar-end" title={t.collab.hide} onClick={onClose}><IClose /></button>
       </header>
       <div className="collab-tabs" role="tablist">
-        <button role="tab" aria-selected={tab === 'timeline'} className={tab === 'timeline' ? 'on' : ''} onClick={() => setTab('timeline')}>{t.collab.title}</button>
+        <button role="tab" aria-selected={tab === 'timeline'} className={tab === 'timeline' ? 'on' : ''} onClick={() => setTab('timeline')}>{t.collab.tabs.timeline}</button>
         <button role="tab" aria-selected={tab === 'comments'} className={tab === 'comments' ? 'on' : ''} onClick={() => setTab('comments')}>{t.sync.comments}</button>
         <button role="tab" aria-selected={tab === 'audit'} className={tab === 'audit' ? 'on' : ''} onClick={() => setTab('audit')}>{t.collab.tabs.audit}</button>
       </div>
@@ -149,12 +150,13 @@ export default function CollabPanel({ path, build, syncedAt, file, line, quote =
                 <Graph row={rows[i]} color={color} />
                 <div className="tl-body">
                   <div className="tl-head">
-                    {face?.avatarUrl
-                      ? <img className="tl-face" src={face.avatarUrl} alt="" />
-                      : <span className="tl-face" style={{ background: color }}>{(name[0] || '?').toUpperCase()}</span>}
+                    <span className={`tl-avatar ${e.current ? 'live' : ''}`} title={e.current ? t.collab.current : undefined}>
+                      {face?.avatarUrl
+                        ? <img className="tl-face" src={face.avatarUrl} alt="" />
+                        : <span className="tl-face" style={{ background: color }}>{(name[0] || '?').toUpperCase()}</span>}
+                    </span>
                     <b className="ellipsis">{name}</b>
                     <span className="tl-time" title={new Date(e.at).toLocaleString(t.locale)}>{timeAgo(e.at)}</span>
-                    {e.current && <span className="hist-badge now">{t.collab.current}</span>}
                   </div>
                   {e.message && <div className="tl-msg">{e.message}</div>}
                   {!edited(e) && <div className="tl-sync">{t.collab.syncOnly}</div>}
@@ -169,7 +171,7 @@ export default function CollabPanel({ path, build, syncedAt, file, line, quote =
       <LoadMore more={more} busy={busy && entries !== null} onMore={loadMore} label={t.common.loading} />
         </>
       ) : tab === 'audit' ? (
-        <AuditLog path={path} refresh={syncedAt} />
+        <AuditLog path={path} refresh={syncedAt} focus={audit} />
       ) : (
         <CommentList
           path={path} file={file} line={line} quote={quote} refresh={tick}

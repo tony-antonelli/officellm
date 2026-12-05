@@ -6,6 +6,7 @@ import { docLabel, fitsDocTypes, useDocTypes } from '../../shared/docTypes';
 import { useSettings } from '../../shared/settings';
 import type { InstalledSkill, MarketSkill, SkillScope } from '../../shared/types';
 import { onAppSignal } from '../../shared/appActions';
+import { EditorBadge, useEditors } from '../collab/Editors';
 import {
   IBox, ICheck, IFiles, IFolder, IGlobe, IRefresh, ISearch, ISkill, IStore, ITag, ITrash, IVerified, IVersion,
 } from '../../shared/ui/Icons';
@@ -72,6 +73,7 @@ function Empty({ scope, onMarket }: { scope: SkillScope; onMarket: () => void })
 function InstalledList({ items, scope, project, onChanged, onMarket }: {
   items: InstalledSkill[] | null; scope: SkillScope; project?: string; onChanged: () => void; onMarket: () => void;
 }) {
+  const editors = useEditors(scope === 'project' ? project : undefined, 'skill');
   const s = useT().skills;
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
@@ -109,6 +111,7 @@ function InstalledList({ items, scope, project, onChanged, onMarket }: {
                 <Meta icon={scope === 'project' ? <IFolder size={12} /> : <IGlobe size={12} />}>{scope === 'project' ? s.inProject : s.inGlobal}</Meta>
               </div>
             </div>
+            {project && scope === 'project' && <EditorBadge path={project} kind="skill" target={k.name} title={k.name} known={editors} />}
             <button className="btn ghost sm skill-remove" disabled={busy === k.name} onClick={() => remove(k.name)}>
               <ITrash size={13} /> {s.remove}
             </button>
