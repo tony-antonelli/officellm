@@ -67,7 +67,10 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: OfficeLLM v__VERSION__
-          releaseBody: See the assets below to download OfficeLLM for your platform.
+          releaseBody: |
+            Download OfficeLLM for your platform from the assets below: the `.dmg` for macOS (Apple silicon or Intel) and the `-setup.exe` or `.msi` for Windows.
+
+            Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). See the [code signing policy](https://github.com/tony-antonelli/officellm/blob/main/CODE_SIGNING_POLICY.md).
           releaseDraft: true
           prerelease: false
           args: --target ${{ matrix.target }} --config src-tauri/tauri.release.conf.json
