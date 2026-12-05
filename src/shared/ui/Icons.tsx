@@ -66,6 +66,7 @@ export const IForward = (p: P) => <svg {...base(p)}><path d="M6.5 3.5 11 8l-4.5 
 export const IPlay = (p: P) => <svg {...base(p)}><path d="M5 3.2v9.6a.5.5 0 0 0 .76.43l7.6-4.8a.5.5 0 0 0 0-.86l-7.6-4.8A.5.5 0 0 0 5 3.2Z" /></svg>;
 export const IPointer = (p: P) => <svg {...base(p)}><path d="M3.5 2.5 12.5 7l-3.8 1.2L7 12.2 3.5 2.5Z" /><path d="m8.7 8.2 3.3 3.3" /></svg>;
 export const IBolt = (p: P) => <svg {...base(p)}><path d="M8.8 1.8 3.5 9h4l-.8 5.2L12.5 7h-4Z" /></svg>;
+export const IPlug = (p: P) => <svg {...base(p)}><path d="M6 1.8v3M10 1.8v3M4.2 4.8h7.6v2.6a3.8 3.8 0 0 1-7.6 0Z" /><path d="M8 11.2v3" /></svg>;
 export const IShield = (p: P) => <svg {...base(p)}><path d="M8 1.8 13 4v4c0 3-2.2 5.2-5 6.2C5.2 13.2 3 11 3 8V4Z" /></svg>;
 export const IBrain = (p: P) => <svg {...base(p)}><path d="M6 2.5a2 2 0 0 0-2 2 2 2 0 0 0-1.5 3.3A2.2 2.2 0 0 0 4 11.5a2 2 0 0 0 2 2h.5a1.5 1.5 0 0 0 1.5-1.5V4A1.5 1.5 0 0 0 6.5 2.5ZM10 2.5a2 2 0 0 1 2 2 2 2 0 0 1 1.5 3.3 2.2 2.2 0 0 1-1.5 3.7 2 2 0 0 1-2 2h-.5A1.5 1.5 0 0 1 8 12V4a1.5 1.5 0 0 1 1.5-1.5Z" /></svg>;
 export const ISun = (p: P) => <svg {...base(p)}><circle cx="8" cy="8" r="2.8" /><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1" /></svg>;

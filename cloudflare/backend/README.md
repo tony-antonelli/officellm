@@ -6,7 +6,7 @@ Cloudflare Worker (Hono) cho đăng nhập và dữ liệu đám mây của Offi
 |---|---|
 | D1 `DB` | người dùng, liên kết Google/GitHub, phiên đăng nhập, cài đặt đồng bộ |
 | KV `KV` | trạng thái OAuth (10 phút), mã đổi phiên một lần (2 phút), cache phiên (5 phút) |
-| R2 `BUCKET` | tệp của từng người dùng, dưới `users/<id>/`; gói skill của Market, dưới `market/skills/<id>/<version>.zip` |
+| R2 `BUCKET` | tệp của từng người dùng, dưới `users/<id>/`; gói skill của Market, dưới `market/skills/<id>/<version>.zip`; gói plugin dưới `market/plugins/<id>/<platform>/<version>.zip` |
 
 ## Luồng đăng nhập từ app desktop
 
@@ -52,6 +52,14 @@ Cloudflare Worker (Hono) cho đăng nhập và dữ liệu đám mây của Offi
   archive trả kèm `x-skill-version` và `x-skill-sha256`, app kiểm tra SHA-256 trước khi cài)
 - `PUT|DELETE /admin/market/skills/<id>` (cần `Authorization: Bearer <ADMIN_TOKEN>`; thân là tệp zip, metadata trong
   header `x-skill-meta`; khi `ADMIN_TOKEN` chưa đặt, route trả 404)
+- `GET /v1/market/plugins?q=&platform=&lang=`, `GET /v1/market/plugins/<id>`,
+  `GET /v1/market/plugins/<id>/archive?platform=<os-arch>` (công khai). Mỗi plugin có thể có nhiều bản build, mỗi
+  nền tảng một bản (`darwin-aarch64`, `windows-x86_64`, …) hoặc một bản `any`; archive trả bản đúng nền tảng, không
+  có thì trả `any`, không có nữa thì 404 `no_build`. Header `x-plugin-version`, `x-plugin-platform`,
+  `x-plugin-sha256`.
+- `PUT /admin/market/plugins/<id>?platform=<os-arch|any>` (metadata trong header `x-plugin-meta`, tối đa 95 MB),
+  `DELETE /admin/market/plugins/<id>/archive?platform=`, `DELETE /admin/market/plugins/<id>`. Đăng phiên bản mới
+  sẽ xoá các bản build của phiên bản cũ.
 
 Các route `/v1/*` còn lại cần `Authorization: Bearer <token>`.
 
@@ -65,6 +73,18 @@ npx wrangler secret put ADMIN_TOKEN --env staging
 MARKET_API=https://officellm-api-staging.<subdomain>.workers.dev ADMIN_TOKEN=<token> npm run market:publish
 npm run market:publish -- --dry-run
 npm run market:publish -- --only=academic-prose
+```
+
+## Market plugin
+
+`scripts/market-plugins.json` liệt kê các plugin (thư mục nguồn mặc định `resources/plugins/<id>`, mỗi thư mục có
+`plugin.json`). Nếu thư mục có `platforms/<os-arch>/`, mỗi thư mục con đó được trộn với phần chung thành một bản
+build riêng (thường để đặt `bin/` của từng hệ điều hành); không có thì chỉ đăng một bản `any`.
+
+```bash
+npm run db:migrate:staging
+MARKET_API=https://officellm-api-staging.<subdomain>.workers.dev ADMIN_TOKEN=<token> npm run market:plugins
+npm run market:plugins -- --dry-run --only=uml
 ```
 
 ## Chạy local

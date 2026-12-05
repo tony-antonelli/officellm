@@ -232,12 +232,7 @@ pub fn platform() -> String {
         "macos" => "darwin",
         other => other,
     };
-    let arch = match std::env::consts::ARCH {
-        "aarch64" => "aarch64",
-        "x86_64" => "x86_64",
-        other => other,
-    };
-    format!("{os}-{arch}")
+    format!("{os}-{}", std::env::consts::ARCH)
 }
 
 pub fn valid_id(id: &str) -> bool {
@@ -510,7 +505,7 @@ mod tests {
                 ..
             }
         ));
-        assert_eq!(m.contributes.menus[0].items[1].separator, true);
+        assert!(m.contributes.menus[0].items[1].separator);
         assert_eq!(m.contributes.binaries[0].platforms.len(), 2);
     }
 

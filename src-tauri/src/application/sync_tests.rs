@@ -307,13 +307,12 @@ fn link_then_clone_reproduces_files_and_name() {
 }
 
 #[test]
-fn joining_by_invite_reports_each_step_and_file() {
+fn joining_by_invite_reports_each_step() {
     use crate::domain::sync::FetchStage;
     let cloud = Arc::new(FakeCloud::default());
     let a = device(&cloud, "an");
     let da = project(DOC);
     std::fs::write(da.join("ref.bib"), "@book{x}\n").unwrap();
-    std::fs::write(da.join("copy.tex"), DOC).unwrap();
     a.link(&da).unwrap();
     let steps = Arc::new(Steps::default());
     let b = device_with(&cloud, "binh", steps.clone());
@@ -321,42 +320,40 @@ fn joining_by_invite_reports_each_step_and_file() {
     assert_eq!(read(&db, "ref.bib"), "@book{x}\n");
     let got = steps.0.lock().unwrap().clone();
     assert!(got.iter().all(|p| p.key == "k1"));
-    let stages: Vec<FetchStage> = got.iter().map(|p| p.stage).collect();
-    let mut order = stages.clone();
+    let mut order: Vec<FetchStage> = got.iter().map(|p| p.stage).collect();
     order.dedup();
     assert_eq!(
         order,
         [
             FetchStage::Invite,
             FetchStage::Project,
-            FetchStage::Files,
             FetchStage::Prepare,
             FetchStage::Done
         ]
     );
-    let files: Vec<(usize, usize)> = got
-        .iter()
-        .filter(|p| p.stage == FetchStage::Files)
-        .map(|p| (p.done, p.total))
-        .collect();
-    let total = files[0].1;
-    assert!(total >= 2);
-    assert_eq!(files.first(), Some(&(0, total)));
-    assert_eq!(files.last(), Some(&(total, total)));
-    assert!(got.last().unwrap().stage == FetchStage::Done);
 }
 
 #[test]
-fn a_failed_download_leaves_no_half_folder() {
-    let cloud = Arc::new(FakeCloud::default());
-    let a = device(&cloud, "an");
-    let da = project(DOC);
-    a.link(&da).unwrap();
+fn a_failed_download_keeps_the_manifest_and_resumes() {
+    let (cloud, _a, _da) = rich_project();
     let b = device(&cloud, "binh");
+    let kept = cloud.s.lock().unwrap().blobs.clone();
     cloud.s.lock().unwrap().blobs.clear();
-    let parent = temp();
-    assert!(b.accept("inv_x", &parent, "k").is_err());
-    assert_eq!(std::fs::read_dir(&parent).unwrap().count(), 0);
+    let db = b.begin_accept("inv_x", &temp(), "k").unwrap();
+    assert!(b.joining(&db));
+    assert_ne!(b.sync(&db).phase, SyncPhase::Idle);
+    assert!(b.joining(&db));
+    assert!(b.ensure_ready(&db).is_err());
+    let m = FsProjectStore::default().load(&db).unwrap();
+    assert_eq!(m.truth.len(), 2);
+    cloud.s.lock().unwrap().blobs = kept;
+    assert_eq!(b.sync(&db).phase, SyncPhase::Idle);
+    assert!(!b.joining(&db));
+    assert!(b.ensure_ready(&db).is_ok());
+    assert_eq!(
+        read(&db, ".claude/plugins/uml/plugin.json"),
+        "{\"name\":\"uml\",\"api\":1}"
+    );
 }
 
 #[test]
@@ -1333,4 +1330,145 @@ fn reordered_knowledge_does_not_bounce_between_machines() {
         a.sync(&da);
     }
     assert_eq!(cloud.s.lock().unwrap().seq, settled);
+}
+
+fn rich_project() -> (Arc<FakeCloud>, Arc<SyncService>, PathBuf) {
+    let cloud = Arc::new(FakeCloud::default());
+    let a = device(&cloud, "an");
+    let da = project(DOC);
+    for (p, body) in [
+        (
+            ".claude/skills/ky-nang-a/SKILL.md",
+            "---\nname: ky-nang-a\n---\n",
+        ),
+        (
+            ".claude/skills/ky-nang-b/SKILL.md",
+            "---\nname: ky-nang-b\n---\n",
+        ),
+        (
+            ".claude/plugins/uml/plugin.json",
+            "{\"name\":\"uml\",\"api\":1}",
+        ),
+        (".claude/plugins/uml/scripts/run.mjs", "console.log(1)"),
+        (".claude/plugins/uml/bin/tool", "chi o may An"),
+        ("hinh/so-do.png", "png"),
+    ] {
+        let f = da.join(p);
+        std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+        std::fs::write(f, body).unwrap();
+    }
+    attach(&da, "t-x", &folder_of(3));
+    let note = temp().join("rieng.md");
+    std::fs::write(&note, "chi o may An").unwrap();
+    attach(&da, "t-rieng", &note);
+    assert_eq!(a.link(&da).unwrap().phase, SyncPhase::Idle);
+    a.update_shared(&da, &["t-x".into()]).unwrap();
+    assert_eq!(a.sync(&da).phase, SyncPhase::Idle);
+    (cloud, a, da)
+}
+
+fn head_of(cloud: &FakeCloud) -> CloudVersion {
+    let s = cloud.s.lock().unwrap();
+    s.versions[s.head.as_ref().unwrap()].clone()
+}
+
+fn everything_is_there(cloud: &FakeCloud) {
+    let v = head_of(cloud);
+    for p in [
+        "main.tex",
+        ".claude/skills/ky-nang-a/SKILL.md",
+        ".claude/skills/ky-nang-b/SKILL.md",
+        ".claude/plugins/uml/plugin.json",
+        ".claude/plugins/uml/scripts/run.mjs",
+        "hinh/so-do.png",
+        "tri-thuc/Kho/2.md",
+    ] {
+        assert!(
+            v.files.contains_key(p),
+            "{p} missing from {:?}",
+            v.files.keys()
+        );
+    }
+    assert!(!v.files.contains_key(".claude/plugins/uml/bin/tool"));
+    let ids: Vec<&str> = v.meta.truth.iter().map(|t| t.id.as_str()).collect();
+    assert!(ids.contains(&"t-x") && ids.contains(&"t-rieng"), "{ids:?}");
+}
+
+#[test]
+fn a_new_member_never_uploads_an_empty_project_over_the_team() {
+    let (cloud, a, da) = rich_project();
+    everything_is_there(&cloud);
+    let before = cloud.s.lock().unwrap().seq;
+
+    let b = device(&cloud, "binh");
+    let db = b.accept("inv_x", &temp(), "k").unwrap();
+    assert_eq!(b.sync(&db).phase, SyncPhase::Idle);
+    assert_eq!(cloud.s.lock().unwrap().seq, before);
+    everything_is_there(&cloud);
+    assert_eq!(
+        read(&db, ".claude/plugins/uml/scripts/run.mjs"),
+        "console.log(1)"
+    );
+    assert_eq!(read(&db, "tri-thuc/Kho/1.md"), "tep 1");
+
+    assert_eq!(a.sync(&da).phase, SyncPhase::Idle);
+    everything_is_there(&cloud);
+    assert_eq!(
+        read(&da, ".claude/skills/ky-nang-b/SKILL.md"),
+        "---\nname: ky-nang-b\n---\n"
+    );
+    let ma = FsProjectStore::default().load(&da).unwrap();
+    assert_eq!(ma.truth.len(), 2);
+}
+
+#[test]
+fn the_manifest_arrives_before_any_file() {
+    let (cloud, _a, _da) = rich_project();
+    let b = device(&cloud, "binh");
+    let db = b.begin_accept("inv_x", &temp(), "k").unwrap();
+    let m = FsProjectStore::default().load(&db).unwrap();
+    let ids: Vec<&str> = m.truth.iter().map(|t| t.id.as_str()).collect();
+    assert!(ids.contains(&"t-x") && ids.contains(&"t-rieng"), "{ids:?}");
+    assert!(!db.join("main.tex").exists());
+    let st = b.status(&db);
+    assert!(st.joining);
+}
+
+#[test]
+fn a_joining_member_never_pushes_even_after_local_edits() {
+    let (cloud, _a, _da) = rich_project();
+    let before = cloud.s.lock().unwrap().seq;
+    let b = device(&cloud, "binh");
+    let db = b.begin_accept("inv_x", &temp(), "k").unwrap();
+    std::fs::write(db.join("main.tex"), "cua Binh").unwrap();
+    std::fs::write(db.join("moi.tex"), "moi").unwrap();
+    assert_eq!(b.sync(&db).phase, SyncPhase::Idle);
+    assert_eq!(cloud.s.lock().unwrap().seq, before);
+    assert_eq!(read(&db, "main.tex"), DOC);
+    everything_is_there(&cloud);
+}
+
+#[test]
+fn an_emptied_folder_is_refused_instead_of_pushed() {
+    let (cloud, _a, _da) = rich_project();
+    let b = device(&cloud, "binh");
+    let db = b.accept("inv_x", &temp(), "k").unwrap();
+    let before = cloud.s.lock().unwrap().seq;
+    for e in std::fs::read_dir(&db).unwrap() {
+        let p = e.unwrap().path();
+        if p.file_name()
+            .is_some_and(|n| n.to_string_lossy().starts_with('.'))
+            && !p.ends_with(".claude")
+        {
+            continue;
+        }
+        if p.is_dir() {
+            std::fs::remove_dir_all(&p).unwrap();
+        } else if !p.ends_with("officellm.json") {
+            std::fs::remove_file(&p).unwrap();
+        }
+    }
+    assert_eq!(b.sync(&db).phase, SyncPhase::Error);
+    assert_eq!(cloud.s.lock().unwrap().seq, before);
+    everything_is_there(&cloud);
 }

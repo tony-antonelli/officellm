@@ -298,6 +298,15 @@ fn apply_meta(dir: &Path, m: &mut Manifest, meta: &SyncMeta) {
         .collect();
 }
 
+fn emptied(base: &FileMap, local: &FileMap) -> bool {
+    let live = |f: &FileMap| {
+        f.keys()
+            .filter(|p| !LOCAL_ONLY.contains(&p.as_str()))
+            .count()
+    };
+    live(base) > 0 && live(local) == 0
+}
+
 fn folder_name(name: &str) -> String {
     let cleaned: String = name
         .chars()
@@ -375,6 +384,7 @@ impl SyncService {
             conflicts: st.map(|s| s.conflicts.clone()).unwrap_or_default(),
             message,
             incoming: st.map(|s| s.incoming.clone()).unwrap_or_default(),
+            joining: st.is_some_and(|s| s.joining),
         }
     }
 
@@ -1167,6 +1177,9 @@ impl SyncService {
             };
             let (project, head) = self.cloud.head(token, &st.cloud_id)?;
             st.role = project.role;
+            if st.joining {
+                return self.join_pull(dir, token, st, head);
+            }
             if let Some(note) = self.include_new(dir, &mut st) {
                 notes.push(note);
             }
@@ -1185,6 +1198,12 @@ impl SyncService {
                 let bytes: u64 = self.files.project_files(dir).iter().map(|(_, n)| n).sum();
                 if dirty && st.role.can_write() && bytes > SHARE_LIMIT {
                     return Err(Fail::App(Self::too_big(bytes)));
+                }
+                if dirty && st.role.can_write() && emptied(&st.base_files, &local) {
+                    return Err(Fail::App(AppError::msg(tr!(
+                        "Thư mục dự án trên máy này đang trống nên OfficeLLM không đồng bộ, để không xoá dữ liệu của cả nhóm. Hãy kiểm tra lại thư mục, hoặc mở lại dự án từ mục Được chia sẻ.",
+                        "This project folder is empty on this machine, so OfficeLLM will not sync it and wipe the team's work. Check the folder, or open the project again from Shared."
+                    ))));
                 }
                 if !dirty || !st.role.can_write() || !st.conflicts.is_empty() {
                     st.last_sync = now_ms();
@@ -1346,6 +1365,69 @@ impl SyncService {
             }
         }
         Err(Fail::Cloud(CloudFail::Conflict))
+    }
+
+    fn join_pull(
+        &self,
+        dir: &Path,
+        token: &str,
+        mut st: SyncState,
+        head: Option<CloudVersion>,
+    ) -> Result<String, Fail> {
+        let Some(mut remote) = head else {
+            st.joining = false;
+            st.last_sync = now_ms();
+            self.store.write_sync_state(dir, Some(&st))?;
+            return Ok(String::new());
+        };
+        let incoming = std::mem::take(&mut remote.meta.incoming);
+        let mut m = self.store.load(dir)?;
+        apply_meta(dir, &mut m, &remote.meta);
+        self.store.save(dir, &m)?;
+        let local = self.files.capture(dir, None)?.files;
+        let wanted: Vec<(String, String)> = remote
+            .files
+            .iter()
+            .filter(|(p, _)| !LOCAL_ONLY.contains(&p.as_str()))
+            .filter(|(p, h)| local.get(*p) != Some(*h))
+            .map(|(p, h)| (p.clone(), h.clone()))
+            .collect();
+        self.fetch_blobs(
+            token,
+            dir,
+            &st.cloud_id,
+            &wanted,
+            |p, done, total, bytes| {
+                self.moving(dir, TransferKind::Download, None, p, done, total, bytes)
+            },
+        )?;
+        for (path, hash) in &wanted {
+            let bytes = self.ensure_blob(token, dir, &st.cloud_id, hash)?;
+            self.files.write_file(dir, path, &bytes)?;
+        }
+        st.base = Some(remote.id);
+        st.base_files = remote.files;
+        st.base_meta = Some(meta_of(dir, &m));
+        st.joining = !incoming.is_empty();
+        st.incoming = incoming;
+        st.last_sync = now_ms();
+        self.store.write_sync_state(dir, Some(&st))?;
+        Ok(String::new())
+    }
+
+    pub fn joining(&self, dir: &Path) -> bool {
+        self.store.read_sync_state(dir).is_some_and(|s| s.joining)
+    }
+
+    pub fn ensure_ready(&self, dir: &Path) -> AppResult<()> {
+        if self.joining(dir) {
+            return Err(tr!(
+                "Dự án đang được tải về máy này. Bạn chỉ xem được cho tới khi tải xong.",
+                "This project is still downloading to this machine. It is view-only until the download finishes."
+            )
+            .into());
+        }
+        Ok(())
     }
 
     fn listed(&self, token: &str, id: &str, want: usize) -> AppResult<Vec<CloudVersion>> {
@@ -1653,7 +1735,19 @@ impl SyncService {
         });
     }
 
+    #[cfg(test)]
     pub fn clone_project(&self, id: &str, parent: &Path, key: &str) -> AppResult<PathBuf> {
+        let dir = self.begin_clone(id, parent, key)?;
+        let status = self.sync(&dir);
+        if matches!(status.phase, SyncPhase::Error | SyncPhase::Offline) {
+            let _ = std::fs::remove_dir_all(&dir);
+            return Err(AppError::msg(status.message));
+        }
+        self.watch(&dir);
+        Ok(dir)
+    }
+
+    pub fn begin_clone(&self, id: &str, parent: &Path, key: &str) -> AppResult<PathBuf> {
         self.report(key, FetchStage::Project, "", 0, 0, 0);
         let token = self.token()?;
         let (project, head) = self.cloud.head(&token, id)?;
@@ -1671,66 +1765,55 @@ impl SyncService {
             n += 1;
         }
         std::fs::create_dir_all(&dir)?;
-        let made = self.fill_clone(&token, &dir, project, head, name, key);
-        if made.is_err() {
+        self.report(key, FetchStage::Prepare, &name, 0, 0, 0);
+        let made = (|| -> AppResult<()> {
+            let mut m = Manifest::new(
+                name.clone(),
+                project.kind.clone(),
+                String::new(),
+                meta.template.clone(),
+                meta.main.clone(),
+                new_id(),
+                now_ms(),
+            );
+            apply_meta(&dir, &mut m, &meta);
+            self.store.save(&dir, &m)?;
+            let st = SyncState {
+                cloud_id: project.id.clone(),
+                role: project.role,
+                outside_seen: Some(vec![]),
+                joining: true,
+                ..Default::default()
+            };
+            self.store.write_sync_state(&dir, Some(&st))?;
+            Ok(())
+        })();
+        if let Err(e) = made {
             let _ = std::fs::remove_dir_all(&dir);
+            return Err(e);
         }
-        made?;
         self.report(key, FetchStage::Done, "", 0, 0, 0);
-        self.watch(&dir);
         Ok(dir)
     }
 
-    fn fill_clone(
-        &self,
-        token: &str,
-        dir: &Path,
-        project: CloudProject,
-        head: Option<CloudVersion>,
-        name: String,
-        key: &str,
-    ) -> AppResult<()> {
-        let meta = head.as_ref().map(|v| v.meta.clone()).unwrap_or_default();
-        if let Some(v) = &head {
-            let wanted: Vec<(String, String)> = v
-                .files
-                .iter()
-                .filter(|(p, _)| !LOCAL_ONLY.contains(&p.as_str()))
-                .map(|(p, h)| (p.clone(), h.clone()))
-                .collect();
-            self.fetch_blobs(token, dir, &project.id, &wanted, |p, done, total, bytes| {
-                let shown = if p.is_empty() { name.as_str() } else { p };
-                self.report(key, FetchStage::Files, shown, done, total, bytes)
-            })
-            .map_err(app)?;
-        }
-        self.report(key, FetchStage::Prepare, &name, 0, 0, 0);
-        let mut m = Manifest::new(
-            name,
-            project.kind.clone(),
-            String::new(),
-            meta.template.clone(),
-            meta.main.clone(),
-            new_id(),
-            now_ms(),
-        );
-        apply_meta(dir, &mut m, &meta);
-        self.store.save(dir, &m)?;
-        let st = SyncState {
-            cloud_id: project.id,
-            role: project.role,
-            base_meta: Some(meta_of(dir, &m)),
-            outside_seen: Some(vec![]),
-            ..Default::default()
+    pub fn join_in_background(&self, dir: PathBuf) {
+        let Some(me) = self.me.lock().unwrap().upgrade() else {
+            return;
         };
-        self.store.write_sync_state(dir, Some(&st))?;
-        let status = self.sync(dir);
-        if matches!(status.phase, SyncPhase::Error | SyncPhase::Offline) {
-            return Err(AppError::msg(status.message));
-        }
-        Ok(())
+        std::thread::spawn(move || {
+            me.sync(&dir);
+            me.watch(&dir);
+        });
     }
 
+    pub fn begin_accept(&self, invite: &str, parent: &Path, key: &str) -> AppResult<PathBuf> {
+        self.report(key, FetchStage::Invite, "", 0, 0, 0);
+        let token = self.token()?;
+        let p = self.cloud.accept(&token, invite.trim())?;
+        self.begin_clone(&p.id, parent, key)
+    }
+
+    #[cfg(test)]
     pub fn accept(&self, invite: &str, parent: &Path, key: &str) -> AppResult<PathBuf> {
         self.report(key, FetchStage::Invite, "", 0, 0, 0);
         let token = self.token()?;

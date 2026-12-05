@@ -42,7 +42,11 @@ pub async fn sync_update_shared(
     path: String,
     include: Vec<String>,
 ) -> AppResult<SyncStatus> {
-    blocking(&s, move |svc| svc.update_shared(Path::new(&path), &include)).await
+    blocking(&s, move |svc| {
+        svc.ensure_ready(Path::new(&path))?;
+        svc.update_shared(Path::new(&path), &include)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -102,7 +106,9 @@ pub async fn sync_clone(
     key: String,
 ) -> AppResult<PathBuf> {
     blocking(&s, move |svc| {
-        svc.clone_project(&id, Path::new(&parent), &key)
+        let dir = svc.begin_clone(&id, Path::new(&parent), &key)?;
+        svc.join_in_background(dir.clone());
+        Ok(dir)
     })
     .await
 }
@@ -114,7 +120,12 @@ pub async fn sync_accept(
     parent: String,
     key: String,
 ) -> AppResult<PathBuf> {
-    blocking(&s, move |svc| svc.accept(&token, Path::new(&parent), &key)).await
+    blocking(&s, move |svc| {
+        let dir = svc.begin_accept(&token, Path::new(&parent), &key)?;
+        svc.join_in_background(dir.clone());
+        Ok(dir)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -157,6 +168,7 @@ pub async fn sync_version_restore(
     file: Option<String>,
 ) -> AppResult<()> {
     blocking(&s, move |svc| {
+        svc.ensure_ready(Path::new(&path))?;
         svc.cloud_restore(Path::new(&path), &id, file.as_deref())
     })
     .await

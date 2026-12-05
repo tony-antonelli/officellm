@@ -7,13 +7,14 @@ import { updateSettings, useSettings, type Lang, type Theme } from '../../shared
 import type { Llm, UiInfo } from '../../shared/types';
 import { uiApi } from '../../shared/api/client';
 import {
-  ICheck, IClose, ICpu, IDatabase, IFolder, IGlobe, IInfo, IKey, ILaptop, IMail, ISearch, IServer, ISignOut, ISkill,
+  ICheck, IClose, ICpu, IDatabase, IFolder, IGlobe, IInfo, IKey, ILaptop, IMail, ISearch, IServer, ISignOut, ISkill, IPlug,
   IMoon, IRefresh, ISpark, ISun, ITerminal, IUser,
 } from '../../shared/ui/Icons';
 import type { SettingsPage } from '../../shared/ui/SettingsContext';
 import { Avatar, SignInButtons } from '../account/AccountPanel';
 import AgentsSettings from '../agents/AgentsSettings';
 import SkillsManager from '../skills/SkillsManager';
+import PluginsManager from '../plugins/PluginsManager';
 
 const LANGS: { id: Lang; name: string; native: string }[] = [
   { id: 'vi', name: 'Tiếng Việt', native: 'Vietnamese' },
@@ -36,6 +37,7 @@ const nav = (t: Dict): NavGroup[] => [
     items: [
       { id: 'agents', label: t.settings.pageAgents, icon: <ISpark size={16} />, keywords: 'agent instructions hướng dẫn vai trò trợ lý', scope: 'all' },
       { id: 'skills', label: t.settings.pageSkills, icon: <ISkill size={16} />, keywords: 'skill market kỹ năng global dùng chung', scope: 'all' },
+      { id: 'plugins', label: t.settings.pagePlugins, icon: <IPlug size={16} />, keywords: 'plugin extension tiện ích menu market', scope: 'all' },
       { id: 'llms', label: t.settings.pageLlms, icon: <ICpu size={16} />, keywords: 'llm claude codex gemini cli', scope: 'device' },
     ],
   },
@@ -364,6 +366,7 @@ export default function SettingsDialog({ llms, detecting, page, onPage, onClose 
               {current.id === 'account' && <AccountPage />}
               {current.id === 'agents' && <AgentsSettings llms={llms} />}
               {current.id === 'skills' && <SkillsManager />}
+              {current.id === 'plugins' && <PluginsManager />}
               {current.id === 'llms' && <LlmsPage llms={llms} detecting={detecting} />}
               {current.id === 'appearance' && <AppearancePage />}
               {current.id === 'language' && <LanguagePage />}

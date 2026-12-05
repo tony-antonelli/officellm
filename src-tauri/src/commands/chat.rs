@@ -1,5 +1,5 @@
 use serde_json::Value;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tauri::State;
 
 use super::AppState;
@@ -26,6 +26,7 @@ pub async fn chat_send(
 ) -> AppResult<()> {
     let s = s.inner().clone();
     super::off_ui(move || {
+        s.sync.ensure_ready(Path::new(&path))?;
         s.chats.send(SendTurn {
             dir: PathBuf::from(path),
             conv,

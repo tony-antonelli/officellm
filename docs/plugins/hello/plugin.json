@@ -1,0 +1,38 @@
+{
+  "name": "hello",
+  "title": "Hello",
+  "version": "0.1.0",
+  "description": "Plugin mẫu: một menu, một lệnh chạy script, một prompt cho AI, một panel và một kỹ năng.",
+  "author": "OfficeLLM",
+  "api": 1,
+  "contributes": {
+    "commands": [
+      {
+        "id": "info",
+        "title": "Thông tin dự án",
+        "description": "Đếm tệp trong dự án bằng một script Node",
+        "run": { "kind": "exec", "program": "node", "args": ["${plugin}/scripts/info.mjs", "${project}"], "timeoutSecs": 30 }
+      },
+      {
+        "id": "ask",
+        "title": "Nhờ AI tóm tắt",
+        "run": { "kind": "prompt", "text": "Tóm tắt dự án này trong 5 gạch đầu dòng." }
+      },
+      {
+        "id": "panel",
+        "title": "Mở panel mẫu",
+        "when": "always",
+        "run": { "kind": "panel", "panel": "demo" }
+      }
+    ],
+    "menus": [
+      {
+        "id": "hello",
+        "title": "Hello",
+        "items": [{ "command": "info" }, { "command": "ask" }, { "separator": true }, { "command": "panel" }]
+      }
+    ],
+    "panels": [{ "id": "demo", "title": "Panel mẫu", "entry": "ui/index.html" }],
+    "requires": [{ "program": "node", "hint": "Cài Node.js 18 trở lên từ nodejs.org" }]
+  }
+}

@@ -17,6 +17,13 @@ fn refresh(s: &AppState, scope: PluginScope, dir: Option<&Path>) {
     }
 }
 
+fn ready(s: &AppState, scope: PluginScope, dir: Option<&Path>) -> AppResult<()> {
+    match (scope, dir) {
+        (PluginScope::Project, Some(d)) => s.sync.ensure_ready(d),
+        _ => Ok(()),
+    }
+}
+
 #[tauri::command]
 pub async fn plugins_list(
     s: State<'_, AppState>,
@@ -52,6 +59,7 @@ pub async fn plugin_install(
     let s = s.inner().clone();
     off_ui(move || {
         let dir = project(&path);
+        ready(&s, scope, dir.as_deref())?;
         let p = s.plugins.install(&id, scope, dir.as_deref())?;
         refresh(&s, scope, dir.as_deref());
         Ok(p)
@@ -69,6 +77,7 @@ pub async fn plugin_install_local(
     let s = s.inner().clone();
     off_ui(move || {
         let dir = project(&path);
+        ready(&s, scope, dir.as_deref())?;
         let p = s
             .plugins
             .install_local(Path::new(&from), scope, dir.as_deref())?;
@@ -99,6 +108,7 @@ pub async fn plugin_remove(
     let s = s.inner().clone();
     off_ui(move || {
         let dir = project(&path);
+        ready(&s, scope, dir.as_deref())?;
         s.plugins.remove(&name, scope, dir.as_deref())?;
         refresh(&s, scope, dir.as_deref());
         Ok(())

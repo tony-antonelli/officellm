@@ -1,17 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { onFetch } from '../../shared/api/events';
-import { fmtSize } from '../../shared/format';
 import { useT } from '../../shared/i18n';
 import type { FetchProgress, FetchStage } from '../../shared/types';
 import { ICheck } from '../../shared/ui/Icons';
 
-const STEPS: FetchStage[] = ['invite', 'project', 'files', 'prepare', 'done'];
+const STEPS: FetchStage[] = ['invite', 'project', 'prepare', 'done'];
 const R = 9;
 const C = 2 * Math.PI * R;
 
 export const percentOf = (p: FetchProgress | null) => {
   if (!p) return null;
-  if (p.stage === 'files') return p.total ? Math.round((p.done / p.total) * 100) : 0;
   if (p.stage === 'prepare' || p.stage === 'done') return 100;
   return null;
 };
@@ -45,7 +43,6 @@ export function JoinScreen({ progress, error, onBack }: { progress: FetchProgres
   const t = useT();
   const s = t.sync;
   const at = progress ? STEPS.indexOf(progress.stage) : 0;
-  const pct = percentOf(progress);
   return (
     <div className="join-screen" role="dialog" aria-modal="true" aria-live="polite">
       <div className="join-card">
@@ -54,23 +51,15 @@ export function JoinScreen({ progress, error, onBack }: { progress: FetchProgres
         <ol className="join-steps">
           {STEPS.map((step, i) => {
             const state = i < at ? 'done' : i === at ? (error ? 'failed' : 'active') : 'todo';
-            const files = step === 'files' && progress?.stage === 'files' ? progress : null;
             return (
               <li key={step} className={`join-step ${state}`}>
                 <span className="join-mark">
                   {state === 'done' && <ICheck size={13} />}
-                  {state === 'active' && (step === 'files' ? <ProgressRing pct={pct} size={24} /> : <span className="spin" />)}
+                  {state === 'active' && <span className="spin" />}
                   {state === 'failed' && <span className="join-x">!</span>}
                 </span>
                 <span className="join-body">
                   <span className="join-label">{s.steps[step]}</span>
-                  {files && files.total > 0 && (
-                    <>
-                      <span className="join-detail">{s.filesOf(files.done, files.total, fmtSize(files.bytes))}</span>
-                      <span className="join-bar"><i style={{ width: `${pct ?? 0}%` }} /></span>
-                      {files.done > 0 && <span className="join-file ellipsis">{files.name}</span>}
-                    </>
-                  )}
                 </span>
               </li>
             );
