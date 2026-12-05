@@ -13,6 +13,8 @@ import { useFaces } from '../../shared/people';
 import type { BlameRange, BuildState, Manifest, SourceFile } from '../../shared/types';
 import { ICheck, ICode, IInfo, IRefresh } from '../../shared/ui/Icons';
 import { blameTooltip, type BlameSource } from './blame';
+import { commentMarks, markComments, scrollToLine } from './commentMarks';
+import { SelectionBubble, type Picked } from './selectionBubble';
 import { buildIndex, type Heading, type ProjectIndex } from './latex';
 import { languageFor, outlineFor } from './languages';
 
@@ -31,6 +33,7 @@ const theme = EditorView.theme({
   '.cm-gutters': { backgroundColor: 'var(--card)', border: 'none', color: 'var(--faint)', paddingLeft: '6px' },
   '.cm-activeLineGutter': { backgroundColor: 'transparent', color: 'var(--text-2)' },
   '.cm-activeLine': { backgroundColor: 'rgba(24,24,27,.03)' },
+  '.cm-line.cm-commented': { backgroundColor: 'var(--accent-soft)', boxShadow: 'inset 2px 0 0 var(--accent)' },
   '.cm-selectionBackground, &.cm-focused .cm-selectionBackground, ::selection': { backgroundColor: 'color-mix(in srgb, var(--accent) 24%, transparent) !important' },
   '.cm-line': { padding: '0 16px 0 8px' },
   '.cm-tooltip': { border: '1px solid var(--line)', backgroundColor: 'var(--card)', borderRadius: '10px', boxShadow: '0 8px 24px rgba(0,0,0,.14)', overflow: 'hidden' },
@@ -45,9 +48,10 @@ const theme = EditorView.theme({
 
 const errText = (e: unknown) => String((e as { message?: string })?.message ?? e);
 
-export default function SourceView({ path, m, build, target, showSwitcher, shared = false, syncedAt = 0, readOnly = false, onState }: {
+export default function SourceView({ path, m, build, target, showSwitcher, shared = false, syncedAt = 0, readOnly = false, comments = 0, onPick, onState }: {
   path: string; m: Manifest; build: BuildState | null; target: SourceTarget; showSwitcher: boolean;
-  shared?: boolean; syncedAt?: number; readOnly?: boolean; onState: (s: SourceState) => void;
+  shared?: boolean; syncedAt?: number; readOnly?: boolean; comments?: number;
+  onPick?: (p: { line: number; quote: string }) => void; onState: (s: SourceState) => void;
 }) {
   const lock = useRef(new Compartment());
   const lockedRef = useRef(readOnly);
@@ -65,6 +69,7 @@ export default function SourceView({ path, m, build, target, showSwitcher, share
   const [note, setNote] = useState('');
   const [pos, setPos] = useState({ line: 1, col: 1 });
   const [text, setText] = useState('');
+  const [ready, setReady] = useState(0);
   const index = useRef<ProjectIndex>({ labels: [], cites: [], files: [] });
   const fileRef = useRef<string | null>(null);
   const lastSaved = useRef('');
@@ -75,6 +80,7 @@ export default function SourceView({ path, m, build, target, showSwitcher, share
   const faces = useFaces(path, shared);
   const facesRef = useRef(faces);
   facesRef.current = faces;
+  const commentLines = useRef<number[]>([]);
   const blameSrc = useRef<BlameSource>({
     ranges: () => blameRanges.current,
     faces: () => facesRef.current,
@@ -144,9 +150,8 @@ export default function SourceView({ path, m, build, target, showSwitcher, share
   const goTo = (line: number) => {
     const v = view.current;
     if (!v) return;
-    const l = v.state.doc.line(Math.max(1, Math.min(line, v.state.doc.lines)));
-    v.dispatch({ selection: EditorSelection.range(l.from, l.to), effects: EditorView.scrollIntoView(l.from, { y: 'center' }) });
-    v.focus();
+    markComments(v, commentLines.current);
+    scrollToLine(v, line);
   };
 
   const replaceDoc = (next: string) => {
@@ -166,6 +171,7 @@ export default function SourceView({ path, m, build, target, showSwitcher, share
       state: EditorState.create({ doc: '' }),
     });
     view.current = v;
+    setReady((n) => n + 1);
     let keep = 0;
     const onScroll = () => { window.clearTimeout(keep); keep = window.setTimeout(() => rememberRef.current(), 200); };
     v.scrollDOM.addEventListener('scroll', onScroll, { passive: true });
@@ -186,7 +192,7 @@ export default function SourceView({ path, m, build, target, showSwitcher, share
     extensions: [
       lineNumbers(), highlightActiveLineGutter(), highlightActiveLine(), drawSelection(), history(),
       indentOnInput(), bracketMatching(), closeBrackets(), highlightSelectionMatches(), search({ top: true }),
-      ...languageFor(f, () => index.current), EditorView.lineWrapping, theme, blameTooltip(blameSrc.current),
+      ...languageFor(f, () => index.current), EditorView.lineWrapping, theme, blameTooltip(blameSrc.current), commentMarks,
       lock.current.of(EditorState.readOnly.of(lockedRef.current)),
       keymap.of([
         { key: 'Mod-s', preventDefault: true, run: () => { void saveRef.current(); return true; } },
@@ -211,6 +217,22 @@ export default function SourceView({ path, m, build, target, showSwitcher, share
       }),
     ],
   });
+
+  // Lines that carry a comment in the cloud, so the editor shows where the discussion is.
+  useEffect(() => {
+    const v = view.current;
+    if (!v) return;
+    if (!shared || !file) { commentLines.current = []; markComments(v, []); return; }
+    let live = true;
+    syncApi.comments(path, file)
+      .then((list) => {
+        if (!live || fileRef.current !== file) return;
+        commentLines.current = list.map((c) => c.line);
+        markComments(v, commentLines.current);
+      })
+      .catch(() => markComments(v, []));
+    return () => { live = false; };
+  }, [path, file, shared, syncedAt, status, comments]);
 
   useEffect(() => {
     blameRanges.current = [];
@@ -345,7 +367,13 @@ export default function SourceView({ path, m, build, target, showSwitcher, share
           </div>
         )}
         {error && <div className="banner err" onClick={() => setError('')}>{error}</div>}
-        <div className="src-editor" ref={host} hidden={!file} />
+        <div className="src-editor-wrap">
+          <div className="src-editor" ref={host} hidden={!file} />
+          <SelectionBubble
+            view={view.current} host={host.current} file={file} version={ready + (loaded ? 1 : 0)}
+            onComment={(p) => { markComments(view.current!, [...commentLines.current, p.line]); onPick?.({ line: p.line, quote: p.text }); }}
+          />
+        </div>
         {!file && loaded && <div className="src-pick"><ICode size={26} /><div>{editable.length ? e.pick : e.noFiles}</div><div className="muted">{e.jumpHint}</div></div>}
       </div>
     </div>

@@ -35,14 +35,20 @@ Cloudflare Worker (Hono) cho đăng nhập và dữ liệu đám mây của Offi
 - `GET /v1/projects/<id>/head` → `{project, head}`; `GET /v1/projects/<id>/versions[/<vid>]`
 - `POST /v1/projects/<id>/versions` `{parent, message, meta, files}`: chỉ nhận khi `parent` bằng `head` hiện tại,
   nếu không trả 409 `{error: "conflict", head}` để app gộp rồi đẩy lại; mọi blob phải đã có
-- `GET /v1/projects/<id>/members`, `PATCH|DELETE /v1/projects/<id>/members/<uid>` (thành viên tự rời được)
+- `GET /v1/projects/<id>/members`, `PATCH|DELETE /v1/projects/<id>/members/<uid>` (thành viên tự rời được; chỉ chủ dự án
+  thấy email của người khác)
 - `GET /v1/projects/<id>/events?before=&limit=&kind=&actor=`: nhật ký thao tác của dự án, mới nhất trước, phân trang
   theo `id`. Máy chủ tự ghi khi nhận phiên bản mới (so với phiên bản cha: thêm, sửa, xóa Kiến thức, Tài nguyên, kỹ
   năng, plugin, đổi tên, sửa tệp) và khi mời, tham gia, đổi quyền, rời hay bị mời ra. Bảng `project_events` chỉ
   ghi thêm (trigger chặn `UPDATE`); bản ghi chỉ mất khi xóa cả dự án.
-- `POST /v1/projects/<id>/invites` `{role}` → `{token, role, expiresAt}` (mã `inv_…`, dùng nhiều lần trong 7 ngày);
+- `POST /v1/projects/<id>/invites` `{role}` → `{id, token, role, expiresAt}` (mã `inv_…`, dùng nhiều lần trong 7 ngày);
+  `GET /v1/projects/<id>/invites` → danh sách kèm `uses`, `expired`; `DELETE /v1/projects/<id>/invites/<id>` thu hồi;
   `POST /v1/invites/accept` `{token}`
-- Quyền: `owner`, `editor` ghi được; `commenter`, `viewer` chỉ đọc. Người ngoài dự án nhận 404.
+- `POST /v1/projects/<id>/seen` đánh dấu đã xem; `GET /v1/projects` trả thêm `unread` cho từng dự án.
+- Bình luận theo dòng (migration `0007_comments.sql`): `GET /v1/projects/<id>/comments?path=` (xem được từ `viewer`),
+  `POST /v1/projects/<id>/comments` `{path, line, body}` và `PATCH|DELETE /v1/projects/<id>/comments/<cid>` (cần `commenter`).
+  Người viết tự sửa/xoá bình luận của mình; chủ dự án xoá được bình luận của người khác.
+- Quyền: `owner`, `editor` ghi được; `commenter` bình luận; `viewer` chỉ đọc. Người ngoài dự án nhận 404.
 - Giới hạn 200 MB cho tổng nội dung một phiên bản, mỗi tệp tối đa 100 MB (`MAX_UPLOAD_MB`). Blob có thể gửi nén với `x-blob-encoding: gzip`; server giải nén để
   kiểm tra SHA-256, lưu bản nén và trả lại kèm header đó.
 - Dọn dẹp: khi số phiên bản vượt 90, server giữ 50 phiên bản mới nhất cùng bản cuối của mỗi ngày trong 30 ngày, xoá các

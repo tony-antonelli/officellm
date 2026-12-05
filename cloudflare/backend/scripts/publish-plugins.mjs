@@ -4,6 +4,18 @@ import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, sta
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { request } from 'node:https';
+
+const put = (url, body, headers) => new Promise((ok, fail) => {
+  const req = request(url, { method: 'PUT', headers: { ...headers, 'content-length': body.length }, timeout: 0 }, (res) => {
+    let text = '';
+    res.setEncoding('utf8');
+    res.on('data', (d) => { text += d; });
+    res.on('end', () => ok({ status: res.statusCode ?? 0, body: text }));
+  });
+  req.on('error', fail);
+  req.end(body);
+});
 
 const here = dirname(fileURLToPath(import.meta.url));
 const config = JSON.parse(readFileSync(join(here, 'market-plugins.json'), 'utf8'));
@@ -72,15 +84,12 @@ for (const [id, info] of Object.entries(config.plugins)) {
     };
     console.log(`${id} ${version} ${b.platform} ${b.files} files ${(b.bytes.length / 1024).toFixed(0)} KiB (${common.length} shared)`);
     if (dryRun) continue;
-    const res = await fetch(`${api}/admin/market/plugins/${id}?platform=${encodeURIComponent(b.platform)}`, {
-      method: 'PUT',
-      headers: {
-        authorization: `Bearer ${token}`,
-        'content-type': 'application/zip',
-        'x-plugin-meta': encodeURIComponent(JSON.stringify(meta)),
-      },
-      body: b.bytes,
+    const res = await put(`${api}/admin/market/plugins/${id}?platform=${encodeURIComponent(b.platform)}`, b.bytes, {
+      authorization: `Bearer ${token}`,
+      'content-type': 'application/zip',
+      'x-plugin-meta': encodeURIComponent(JSON.stringify(meta)),
     });
-    if (!res.ok) throw new Error(`${id} ${b.platform}: ${res.status} ${await res.text()}`);
+    if (res.status >= 300) throw new Error(`${id} ${b.platform}: ${res.status} ${res.body}`);
+    console.log(`  uploaded ${b.platform}`);
   }
 }

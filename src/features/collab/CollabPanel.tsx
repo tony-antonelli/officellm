@@ -5,6 +5,7 @@ import { useT } from '../../shared/i18n';
 import { tint, useFaces } from '../../shared/people';
 import type { BuildState, TimelineEntry, TimelineFile } from '../../shared/types';
 import { IClose, IUsers } from '../../shared/ui/Icons';
+import { CommentList } from './Comments';
 import { pageOf, pageTexts } from '../pdf/pageText';
 import { usePaged } from '../../shared/paged';
 import { LoadMore } from '../../shared/ui/LoadMore';
@@ -14,7 +15,6 @@ type Row = { col: number; before: (string | null)[]; after: (string | null)[] };
 
 const LANE = 14;
 const SHOW_KEY = 'officellm.collab.show';
-const TAB_KEY = 'officellm.collab.tab';
 const MIN_SHOWN = 8;
 
 type Show = 'edit' | 'sync' | 'all';
@@ -77,12 +77,16 @@ function FileChange({ f, page, onOpen }: { f: TimelineFile; page: number | null;
   );
 }
 
-export default function CollabPanel({ path, build, syncedAt, onOpen, onClose }: {
-  path: string; build: BuildState | null; syncedAt: number;
-  onOpen: (file: string, line?: number) => void; onClose: () => void;
+export default function CollabPanel({ path, build, syncedAt, file, line, quote = '', tabNonce = 0, onComment, onOpen, onClose }: {
+  path: string; build: BuildState | null; syncedAt: number; file: string | null; line: number; quote?: string;
+  tabNonce?: number; onComment?: () => void; onOpen: (file: string, line?: number) => void; onClose: () => void;
 }) {
   const t = useT();
   const faces = useFaces(path, true);
+  const [tab, setTab] = useState<'timeline' | 'comments' | 'audit'>('timeline');
+  const [tick, setTick] = useState(0);
+  useEffect(() => { setTick((n) => n + 1); }, [syncedAt]);
+  useEffect(() => { if (tabNonce) setTab('comments'); }, [tabNonce]);
   const { items: entries, more, busy, error, loadMore } = usePaged((o, l) => syncApi.timeline(path, o, l), path, syncedAt, 15, 'timeline');
   const [pages, setPages] = useState<string[]>([]);
   const [show, setShowRaw] = useState<Show>(() => {
@@ -90,8 +94,6 @@ export default function CollabPanel({ path, build, syncedAt, onOpen, onClose }: 
     return v === 'sync' || v === 'all' ? v : 'edit';
   });
   const setShow = (v: Show) => { setShowRaw(v); localStorage.setItem(SHOW_KEY, v); };
-  const [tab, setTabRaw] = useState<'timeline' | 'audit'>(() => (localStorage.getItem(TAB_KEY) === 'audit' ? 'audit' : 'timeline'));
-  const setTab = (v: 'timeline' | 'audit') => { setTabRaw(v); localStorage.setItem(TAB_KEY, v); };
   const shown = useMemo(() => (entries ?? []).filter(keep(show)), [entries, show]);
   useEffect(() => {
     if (entries && more && !busy && shown.length < MIN_SHOWN) loadMore();
@@ -112,15 +114,16 @@ export default function CollabPanel({ path, build, syncedAt, onOpen, onClose }: 
   return (
     <aside className="collab" aria-label={t.collab.title}>
       <header className="collab-bar">
-        <IUsers />
-        <div className="seg collab-tabs" role="tablist">
-          {(['timeline', 'audit'] as const).map((k) => (
-            <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{t.collab.tabs[k]}</button>
-          ))}
-        </div>
+        <IUsers /><span className="ellipsis">{t.collab.title}</span>
         <button className="icon-btn sm bar-end" title={t.collab.hide} onClick={onClose}><IClose /></button>
       </header>
-      {tab === 'audit' ? <AuditLog path={path} refresh={syncedAt} /> : <>
+      <div className="collab-tabs" role="tablist">
+        <button role="tab" aria-selected={tab === 'timeline'} className={tab === 'timeline' ? 'on' : ''} onClick={() => setTab('timeline')}>{t.collab.title}</button>
+        <button role="tab" aria-selected={tab === 'comments'} className={tab === 'comments' ? 'on' : ''} onClick={() => setTab('comments')}>{t.sync.comments}</button>
+        <button role="tab" aria-selected={tab === 'audit'} className={tab === 'audit' ? 'on' : ''} onClick={() => setTab('audit')}>{t.collab.tabs.audit}</button>
+      </div>
+      {tab === 'timeline' ? (
+        <>
       <p className="collab-intro">{t.collab.intro}</p>
       <div className="collab-show">
         <span className="collab-show-label">{t.collab.show}</span>
@@ -164,7 +167,16 @@ export default function CollabPanel({ path, build, syncedAt, onOpen, onClose }: 
         </ol>
       )}
       <LoadMore more={more} busy={busy && entries !== null} onMore={loadMore} label={t.common.loading} />
-      </>}
+        </>
+      ) : tab === 'audit' ? (
+        <AuditLog path={path} refresh={syncedAt} />
+      ) : (
+        <CommentList
+          path={path} file={file} line={line} quote={quote} refresh={tick}
+          onOpen={(f, l) => onOpen(f, l)}
+          onAdded={() => { setTick((n) => n + 1); onComment?.(); }}
+        />
+      )}
     </aside>
   );
 }
