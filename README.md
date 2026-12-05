@@ -1,158 +1,202 @@
+<div align="center">
+
+<img src="design/app-icon.png" width="96" alt="OfficeLLM">
+
+# OfficeLLM
+
+**Your coding agent, now writing your documents.**
+
+OfficeLLM is a desktop app for writing theses, reports, papers and slide decks with the AI agent already
+installed on your machine. You talk; the agent edits the LaTeX or HTML sources; the PDF rebuilds on every save.
+
+[![Build](https://github.com/tony-antonelli/officellm/actions/workflows/build.yml/badge.svg)](https://github.com/tony-antonelli/officellm/actions/workflows/build.yml)
+[![License](https://img.shields.io/badge/license-OfficeLLM%20License-blue)](LICENSE)
+[![Stars](https://img.shields.io/github/stars/tony-antonelli/officellm?style=flat)](https://github.com/tony-antonelli/officellm/stargazers)
+
+[Website](https://officellm.vn/en) · [Download](https://officellm.vn/download) · [Architecture](docs/architecture.md) · [Writing plugins](docs/plugins.md) · [Contributing](CONTRIBUTING.md)
+
+</div>
+
 <p align="center">
-  <img src="design/app-icon.png" width="96" alt="OfficeLLM icon">
+  <img src="docs/screenshots/workspace.png" alt="The OfficeLLM workspace: chat with the agent on the left, the live PDF on the right" width="100%">
 </p>
 
-<h1 align="center">OfficeLLM</h1>
+---
+
+## What is OfficeLLM?
+
+Agents such as Claude Code and Codex are very good at editing a folder of text files. A thesis or a report in
+LaTeX is exactly that, but working on one with an agent in a terminal means switching to a PDF viewer after every
+change, copying page numbers back into the prompt, and explaining the formatting rules again in each session.
+
+OfficeLLM puts the chat, the sources and the compiled document in one window. The agent works on a plain project
+folder on your disk, OfficeLLM compiles it as soon as a file changes, and you point at the page or region you want
+changed instead of describing where it is. Your formatting rules, reference material and templates stay attached
+to the project, so every session starts with the same context.
+
+### When it fits
+
+- **Long structured documents**: graduation theses, internship and project reports, research papers, essays,
+  where the formatting rules are strict and the content changes over weeks.
+- **Slide decks** for a defense or a talk, generated from the document or from a prompt, edited and presented in
+  the same app.
+- **You already use an agent CLI** and want it to write documents as well as code, with your own subscription and
+  on your own machine.
+- **A small group works on one document**: a student and an advisor, or a team writing a report together.
+
+### When it doesn't
+
+- You need a WYSIWYG word processor and never want to see the source of your document.
+- Your organization requires that no document text leaves your machines: the agent you choose sends your prompts
+  and the files it reads to its provider.
+
+---
+
+## Write with your agent.
+
+*Describe the change. Watch the agent make it. Read the result in the PDF.*
+
+- **The agent you already have.** OfficeLLM runs Claude Code, Codex CLI, GitHub Copilot CLI or Gemini CLI from your
+  machine, signed in with your own account, and shows every file it reads, writes or edits.
+- **Agents with a role.** Give an agent a name, instructions, a runtime and a set of skills, and pick which one
+  writes.
+- **Knowledge it must follow.** Attach files, folders or another OfficeLLM project. When one changes, the agent is
+  told on its next turn.
+- **Safe by default.** Edits inside the project are approved automatically; commands that reach outside the
+  project, the network or your system still ask first.
+
+## Point at what to change.
+
+*No more "the second paragraph on page fourteen".*
 
 <p align="center">
-  Write documents and slide decks with the AI coding agent already on your machine.
+  <img src="docs/screenshots/knowledge.png" alt="The Knowledge panel with an attached folder and a file" width="100%">
 </p>
 
-![OfficeLLM workspace: chat with the agent on the left, live PDF on the right](docs/screenshots/workspace.png)
+- **Select and send.** Select text in the PDF and press `⌘L`. The excerpt reaches the chat with its page, section
+  and source lines.
+- **Draw a region.** Press `R` and draw over a figure, a table or a page header; the agent receives the image and
+  where it sits in the source.
+- **Live PDF.** LaTeX compiles with Tectonic, which ships inside the installer. The preview has a minimap, find in
+  page and highlights of what changed since the last build.
+- **History.** Every agent turn saves a version before and after; open one to see what it changed, or restore it.
 
-OfficeLLM is a desktop app for writing reports, theses and presentations together with a local CLI agent
-such as Claude Code or Codex CLI. You describe what you want in a chat. The agent edits the LaTeX or HTML
-sources in your project folder, and OfficeLLM rebuilds the PDF or the slides each time a file is saved.
-Sign in to sync a project and work on it with other people.
+## From document to slides.
 
-## Features
+*The same project, presented.*
 
-### Writing with an agent
+<p align="center">
+  <img src="docs/screenshots/slides.png" alt="The slide editor with a filmstrip, the stage and speaker notes" width="100%">
+</p>
 
-- **Chat with a local agent.** OfficeLLM runs the Claude Code or Codex CLI already installed on your machine
-  and shows each file it reads, writes or edits. Math in replies renders with KaTeX.
-- **Agents.** Pick which agent writes, or define your own with a name, instructions, runtime and skills.
-- **Point at what to change.** Select text in the PDF and press `⌘L`, or press `R` and draw a region. The
-  excerpt goes into the chat with its page, section and source lines, so the agent edits the right place.
-- **Knowledge.** Attach files, folders or another OfficeLLM project as material the agent must follow.
-  When an item changes, the agent is told on its next turn.
-- **Images & files.** Add images, documents and links to the project for the agent to use.
+- **Decks from a prompt.** Generate HTML slides with entrance animations and step-by-step reveals.
+- **Edit by pointing.** Pick an element (`V`) or mark a region (`R`) and ask for the change.
+- **Present.** Full screen with speaker notes, or export one self-contained HTML file.
+- **Short videos.** Build a vertical reel in HTML and export it to MP4.
+- **Start from Word.** Turn an existing `.docx` into a LaTeX project in your template, with the places to check
+  marked for you.
 
-### Documents and slides
+## Work together.
 
-- **Live PDF.** LaTeX projects compile with Tectonic, which ships inside the installer, and the preview
-  updates on every save. The preview has a minimap, find in page and highlights of what changed.
-- **Status bar.** The bar at the bottom shows the document type, build status and time of the last build
-  (click to rebuild), sync status and transfer progress, and a zoom slider for the PDF.
-- **Slides.** Generate a deck from a prompt as HTML slides with entrance animations and step-by-step
-  reveals. Edit it in a filmstrip view, pick an element (`V`) or mark a region (`R`) to request a change,
-  present full screen with speaker notes, or export one self-contained HTML file.
-- **Source editor and history.** Edit sources directly with an outline, see who wrote each line, and
-  restore earlier versions saved before and after each agent turn.
-- **Templates, skills and plugins.** Start from a report, thesis or slide template. Add agent skills to one
-  project or to every project on the machine, and install plugins from the built-in store (for example
-  UML diagrams with PlantUML). See [docs/plugins.md](docs/plugins.md) to write one.
-- **`.oflm` files.** Save a whole project as one file and open it again on any machine.
+*Optional, and only when you sign in.*
 
-### Working together (optional, needs an account)
+- **Sync and share.** Invite people as editors, commenters or viewers. A read-only project can be forked into a copy
+  of your own.
+- **Comments.** Comment on a line of source or a passage in the PDF or slides; reply, resolve and reopen.
+- **Audit log.** See who added, changed or removed knowledge, files, skills and plugins, and when.
+- **One file.** Save a whole project as an `.oflm` file and open it on any machine.
 
-- **Sync and sharing.** Sync a project to the cloud and invite people as editors, commenters or viewers.
-  A read-only project can be forked into a copy of your own.
-- **Comments.** Comment on a line of source or a passage in the PDF or slides, reply, resolve and reopen.
-  Lines that carry a comment are highlighted in the editor.
-- **History and audit log.** The History tab lists every synced version with its author, and a green dot
-  marks the one in use. The audit log records who added, changed or removed knowledge, files, skills and
-  plugins, and can be filtered by kind or by item.
-- **Who changed what.** Each knowledge item, file, skill and plugin shows the avatar of the last person
-  who changed it. Press and hold to see who they are; click to open the audit log filtered to that item.
+## Extend it.
 
-### App
+- **Skills** teach the agent a format, a style guide or a workflow, for one project or for every project.
+- **Plugins** add commands, panels and tools, such as UML diagrams with PlantUML or an overlap check against your
+  references. See [docs/plugins.md](docs/plugins.md) to write one.
+- **Templates** give a new project its structure and formatting from the first minute.
 
-- **Self-update.** The app checks for a new version in the background and installs it in one click.
-  Interface fixes can also arrive as a hot update without reinstalling.
-- **Help menu.** The Help button at the bottom of the sidebar links to the guide, GitHub and feedback.
-- **Vietnamese and English** interface, light and dark themes.
+Skills, plugins and templates are installed from the built-in Market. The Market's own content is published
+separately and is not part of this repository.
 
-## Screenshots
+---
 
-| Home | Knowledge |
+## Get started
+
+**Download** the installer for macOS or Windows from **[officellm.vn/download](https://officellm.vn/download)**.
+The app updates itself.
+
+Then install and sign in to at least one agent CLI:
+
+| Agent | Install |
 |---|---|
-| ![Home screen with document types and recent projects](docs/screenshots/home.png) | ![Knowledge panel with an attached folder and file](docs/screenshots/knowledge.png) |
+| Claude Code | [docs.anthropic.com/claude-code](https://docs.anthropic.com/en/docs/claude-code) |
+| Codex CLI | [github.com/openai/codex](https://github.com/openai/codex) |
+| GitHub Copilot CLI | [github.com/github/copilot-cli](https://github.com/github/copilot-cli) |
+| Gemini CLI | [github.com/google-gemini/gemini-cli](https://github.com/google-gemini/gemini-cli) |
 
-| Slide editor | Presenter |
-|---|---|
-| ![Slide editor with filmstrip, stage and speaker notes](docs/screenshots/slides.png) | ![Full-screen presenter revealing bullet points step by step](docs/screenshots/present.png) |
+### Build from source
 
-## Requirements
-
-- macOS, Windows or Linux with the [Tauri 2 prerequisites](https://tauri.app/start/prerequisites/)
-- Node.js 22 and a stable Rust toolchain
-- At least one agent CLI, signed in: [Claude Code](https://docs.anthropic.com/en/docs/claude-code) or
-  [Codex CLI](https://github.com/openai/codex)
-- For LaTeX projects in development, [Tectonic](https://tectonic-typesetting.github.io/) on your `PATH`
-  (installers bundle it)
-
-## Getting started
+You need the [Tauri 2 prerequisites](https://tauri.app/start/prerequisites/), Node.js 22, a stable Rust toolchain
+and, for LaTeX projects, [Tectonic](https://tectonic-typesetting.github.io/) on your `PATH`. Linux works from
+source.
 
 ```bash
+git clone https://github.com/tony-antonelli/officellm.git
+cd officellm
 npm install
-npm run app:dev
+npm run tauri dev
 ```
 
-Cloud sync, sharing, the plugin store and updates talk to the backend in `cloudflare/backend`
-(Cloudflare Workers, D1 and R2). Point the app at a deployment by setting `OFFICELLM_API` at build time,
-or use `npm run app:dev:stg` with `OFFICELLM_API_STAGING` set. Everything else works offline.
+Sync, sharing, the Market and updates talk to the backend in [`cloudflare/backend`](cloudflare/backend/README.md)
+(Cloudflare Workers, D1, R2); set `OFFICELLM_API` to point a build at your deployment. Everything else works
+offline. Analytics are off unless `VITE_AMPLITUDE_API_KEY` is set.
 
-Product analytics (Amplitude) are on only when `VITE_AMPLITUDE_API_KEY` is set, for example in a
-`.env.local` file at the repo root. That file is git-ignored.
-
-## Building and releasing
-
-```bash
-npm run app:build              # installer for this machine; downloads Tectonic first
-npm run app:ship:stg           # bump the version, build mac and Windows, publish the update to staging
-npm run app:ship:prod          # same, to production
-npm run ui:publish:stg         # publish the current UI as a hot update
-```
-
-`app:ship` takes `patch` (default), `minor`, `major` or an exact version, plus `--notes "..."`. If a
-build fails, the version goes back to what it was. Updates are signed with the key in
-`~/.tauri/officellm-updater.key` (or `TAURI_SIGNING_PRIVATE_KEY`), and publishing needs `ADMIN_TOKEN`,
-read from the environment or `cloudflare/backend/.env`. To publish an update you have already built, or to
-list, disable or delete releases, use `npm run app:release:stg -- <command>`; see
-[cloudflare/backend/README.md](cloudflare/backend/README.md).
+---
 
 ## How a project is laid out
 
-An OfficeLLM project is a plain folder you can also open in any editor or put under git:
+A project is a plain folder. Open it in any editor or put it under git.
 
 ```
 my-report/
 ├── officellm.json        project manifest: type, main file, knowledge, conversations
-├── AGENTS.md             generated guide the agent reads: format rules, knowledge, folder maps
-├── main.tex              or deck.json + slides/*.html + theme.css for a slide deck
+├── AGENTS.md             generated guide the agent reads: format rules, knowledge, folder map
+├── main.tex              or deck.json + slides/*.html + theme.css for a deck
 ├── chapters/…
 ├── resources/            images and files added from the Images & files panel
-├── build/                compiled output (main.pdf or deck.html)
+├── build/                compiled output (main.pdf, deck.html, reel.mp4)
 ├── .claude/              project skills and plugins
-└── .officellm/           conversation logs and attachments
+└── .officellm/           conversations, attachments and history
 ```
 
 ## Architecture
 
 The core is Rust (`src-tauri/src`), split into `domain`, `application`, `infrastructure` and thin Tauri
-`commands`. The UI is React + TypeScript (`src`), with CodeMirror for sources and pdf.js for the preview.
-Each document type plugs in as a `DocumentCompiler` (Tectonic for LaTeX, a bundler for HTML slides), and
-each agent as an `LlmProvider`. Agents reach OfficeLLM's own tools through a local MCP server. The backend
-in `cloudflare/backend` is a Hono app on Cloudflare Workers. See [docs/architecture.md](docs/architecture.md)
-for details.
+`commands`. The interface is React and TypeScript (`src`), with CodeMirror for sources and PDF.js for the preview.
+Each document type plugs in as a `DocumentCompiler` (Tectonic for LaTeX, a bundler for HTML slides) and each agent
+as an `LlmProvider`; agents reach OfficeLLM's own tools through a local MCP server. The backend is a Hono app on
+Cloudflare Workers. Details in [docs/architecture.md](docs/architecture.md).
 
 ## Development
 
 ```bash
-npm run build                         # type-check and build the UI
-cd src-tauri && cargo test            # Rust tests
-cd src-tauri && cargo clippy          # lint
-cd cloudflare/backend && npm test     # backend tests
+npm run build                                  # type-check and build the interface
+cd src-tauri && cargo clippy && cargo test     # Rust lint and tests
+cd cloudflare/backend && npm test              # backend tests
 ```
+
+Maintainers with access to the Market content run `git submodule update --init content` and use `npm run app:dev`
+and `npm run app:build`, which bundle it. Release steps are in
+[cloudflare/backend/README.md](cloudflare/backend/README.md#app-updates).
+
+## Contributing
+
+Issues and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first; every commit needs a
+`Signed-off-by` line. Report security issues privately as described in [SECURITY.md](SECURITY.md).
 
 ## License
 
-OfficeLLM is source-available under the [OfficeLLM License](LICENSE): the Apache License 2.0 with supplementary
+OfficeLLM is source-available under the [OfficeLLM License](LICENSE), the Apache License 2.0 with supplementary
 terms. You may use, modify and share it, for yourself or inside your organization. Running it as a service for
-others, or shipping it inside a commercial product, needs a commercial license; write to support@officellm.vn.
+others, or shipping it inside a commercial product, needs a commercial license: write to support@officellm.vn.
 Builds must keep the OfficeLLM name, logo and notices shown in the app, and may not present themselves as the
-official OfficeLLM ([TRADEMARKS.md](TRADEMARKS.md)).
-
-The skills, plugins and templates of the OfficeLLM Market are not part of this repository. Third-party software
-is listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). To contribute, see [CONTRIBUTING.md](CONTRIBUTING.md).
+official OfficeLLM ([TRADEMARKS.md](TRADEMARKS.md)). Third-party software is listed in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
