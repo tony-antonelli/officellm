@@ -10,7 +10,7 @@ OfficeLLM is a desktop app for writing theses, reports, papers and slide decks w
 installed on your machine. You talk; the agent edits the LaTeX or HTML sources; the PDF rebuilds on every save.
 
 [![Build](https://github.com/tony-antonelli/officellm/actions/workflows/build.yml/badge.svg)](https://github.com/tony-antonelli/officellm/actions/workflows/build.yml)
-[![License](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
+[![License](https://img.shields.io/badge/license-OfficeLLM%20License-blue)](LICENSE)
 [![Stars](https://img.shields.io/github/stars/tony-antonelli/officellm?style=flat)](https://github.com/tony-antonelli/officellm/stargazers)
 
 [Website](https://officellm.vn/en) · [Download](https://officellm.vn/download) · [Architecture](docs/architecture.md) · [Writing plugins](docs/plugins.md) · [Contributing](CONTRIBUTING.md)
@@ -194,10 +194,9 @@ Issues and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) fi
 
 ## License
 
-OfficeLLM is free software under the [GNU Affero General Public License v3.0](LICENSE). You may use, study, change
-and share it. If you distribute a modified version, or let people use a modified version over a network, you must
-offer them its source code under the same license.
-
-The OfficeLLM name and logo are not covered by the license; see [TRADEMARKS.md](TRADEMARKS.md). The skills, plugins
-and templates of the OfficeLLM Market are not part of this repository. Third-party software is listed in
+OfficeLLM is source-available under the [OfficeLLM License](LICENSE), the Apache License 2.0 with supplementary
+terms. You may use, modify and share it, for yourself or inside your organization. Running it as a service for
+others, or shipping it inside a commercial product, needs a commercial license: write to support@officellm.vn.
+Builds must keep the OfficeLLM name, logo and notices shown in the app, and may not present themselves as the
+official OfficeLLM ([TRADEMARKS.md](TRADEMARKS.md)). Third-party software is listed in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

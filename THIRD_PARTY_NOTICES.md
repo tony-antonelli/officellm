@@ -1,7 +1,7 @@
 # Third-party software
 
 OfficeLLM includes the software below. Each is used under its own license, and none of those licenses is changed
-by the license of OfficeLLM. The full license texts ship with each package: in `node_modules/<package>/` for npm
+by the OfficeLLM License. The full license texts ship with each package: in `node_modules/<package>/` for npm
 packages, and in the crate sources on crates.io for Rust crates.
 
 ## Bundled with the desktop app

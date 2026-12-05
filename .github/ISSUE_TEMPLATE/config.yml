@@ -3,6 +3,6 @@ contact_links:
   - name: Security vulnerability
     url: https://github.com/tony-antonelli/officellm/security/advisories/new
     about: Report vulnerabilities privately, not in an issue.
-  - name: Using the OfficeLLM name or logo
+  - name: Commercial license or brand permission
     url: mailto:support@officellm.vn
-    about: Permission to use the name or logo, see TRADEMARKS.md.
+    about: Running OfficeLLM as a service, inside a commercial product, or using the name and logo.
