@@ -8,6 +8,7 @@ import { files } from './routes/files';
 import { catalog, catalogAdmin } from './routes/catalog';
 import { market, marketAdmin } from './routes/market';
 import { me } from './routes/me';
+import { plugins, pluginsAdmin } from './routes/plugins';
 import { invites, projects } from './routes/projects';
 
 const app = new Hono<AppEnv>();
@@ -21,10 +22,12 @@ app.route('/v1/me', me);
 app.route('/v1/files', files);
 app.route('/v1/market', market);
 app.route('/v1/market', catalog);
+app.route('/v1/market', plugins);
 app.route('/v1/projects', projects);
 app.route('/v1/invites', invites);
 app.route('/admin/market', marketAdmin);
 app.route('/admin/market', catalogAdmin);
+app.route('/admin/market', pluginsAdmin);
 app.route('/v1/app', appUpdates);
 app.route('/admin/app', bundlesAdmin);
 app.get('/admin/console', (c) => {

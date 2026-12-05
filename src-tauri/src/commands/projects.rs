@@ -81,6 +81,16 @@ pub async fn open_project(s: State<'_, AppState>, path: String) -> AppResult<Man
     super::off_ui(move || s.projects.open(Path::new(&path))).await
 }
 
+fn changes_shared(op: &ProjectCommand) -> bool {
+    !matches!(
+        op,
+        ProjectCommand::SetLlm { .. }
+            | ProjectCommand::AttachTruth { .. }
+            | ProjectCommand::UpdateConversation { .. }
+            | ProjectCommand::DeleteConversation { .. }
+    )
+}
+
 #[tauri::command]
 pub async fn project_op(
     s: State<'_, AppState>,
@@ -89,6 +99,9 @@ pub async fn project_op(
 ) -> AppResult<Manifest> {
     let s = s.inner().clone();
     super::off_ui(move || {
+        if changes_shared(&op) {
+            s.sync.ensure_ready(Path::new(&path))?;
+        }
         let deleted = match &op {
             ProjectCommand::DeleteConversation { id } => Some(id.clone()),
             _ => None,
@@ -158,7 +171,11 @@ pub async fn write_source(
     text: String,
 ) -> AppResult<()> {
     let s = s.inner().clone();
-    super::off_ui(move || s.projects.write_source(Path::new(&path), &file, &text)).await
+    super::off_ui(move || {
+        s.sync.ensure_ready(Path::new(&path))?;
+        s.projects.write_source(Path::new(&path), &file, &text)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -170,6 +187,7 @@ pub async fn save_attachment(
 ) -> AppResult<String> {
     let s = s.inner().clone();
     super::off_ui(move || {
+        s.sync.ensure_ready(Path::new(&path))?;
         let bytes = base64::engine::general_purpose::STANDARD.decode(base64.trim())?;
         Ok(s.projects
             .save_attachment(Path::new(&path), &name, &bytes)?

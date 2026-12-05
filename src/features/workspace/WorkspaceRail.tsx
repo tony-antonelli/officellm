@@ -3,11 +3,11 @@ import type { ReactNode } from 'react';
 import type { Llm, Manifest } from '../../shared/types';
 import { useT } from '../../shared/i18n';
 import { RailGroup, RailPopover, RailSpace, SettingsButton, type RailBadge } from '../../shared/ui/Frame';
-import { IChat, ICode, IHome, IImage, IReveal, ISkill, ITruth } from '../../shared/ui/Icons';
+import { IChat, ICode, IHome, IImage, IPlug, IReveal, ISkill, ITruth } from '../../shared/ui/Icons';
 import LlmStatus from '../../shared/ui/LlmStatus';
 import type { Mode } from './ProjectPanel';
 
-export type Library = 'truth' | 'resources' | 'skills';
+export type Library = 'truth' | 'resources' | 'skills' | 'plugins';
 
 export default function WorkspaceRail(props: {
   path: string;
@@ -27,6 +27,7 @@ export default function WorkspaceRail(props: {
     ['truth', t.rail.knowledge, t.library.truth, <ITruth />, m.truth.length],
     ['resources', t.rail.resources, t.library.resources, <IImage />, m.resources.length],
     ['skills', t.skills.title, t.skills.title, <ISkill />, 0],
+    ['plugins', t.plugins.title, t.plugins.title, <IPlug />, 0],
   ];
   return (
     <>

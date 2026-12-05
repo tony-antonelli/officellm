@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import type {
-  Account, AccountState, Agent, AgentDraft, DocType, AgentSession, AuthProvider, BuildState, BlameRange, ChangedFile, CloudProject, CloudVersionInfo, Page, TimelineEntry, Conversation, FileDiff, FileRef, FileStat, InstalledSkill, Invite, Llm, LogEntry, Manifest, MarketSkill, Members, Peer, ProjectCommand, Recent, RuntimeChoices, SetupItem, SharePreview, SkillScope, SourceFile, SyncRole, SyncStatus, Template, TurnOptions, PackageOpened, UiInfo, UiOutcome, VersionSummary,
+  Account, AccountState, Agent, AgentDraft, DocType, AgentSession, AuthProvider, BuildState, BlameRange, ChangedFile, CloudProject, CloudVersionInfo, Page, TimelineEntry, Conversation, FileDiff, FileRef, FileStat, InstalledPlugin, InstalledSkill, Invite, MarketPlugin, PluginContributions, PluginOutcome, PluginScope, Llm, LogEntry, Manifest, MarketSkill, Members, Peer, ProjectCommand, Recent, RuntimeChoices, SetupItem, SharePreview, SkillScope, SourceFile, SyncRole, SyncStatus, Template, TurnOptions, PackageOpened, UiInfo, UiOutcome, VersionSummary,
 } from '../types';
 
 export const projectsApi = {
@@ -104,6 +104,21 @@ export const skillsApi = {
   market: (query: string) => invoke<MarketSkill[]>('skills_market', { query }),
   install: (id: string, scope: SkillScope, path?: string) => invoke<InstalledSkill>('skill_install', { id, scope, path: path ?? null }),
   remove: (name: string, scope: SkillScope, path?: string) => invoke<void>('skill_remove', { name, scope, path: path ?? null }),
+};
+
+export const pluginsApi = {
+  list: (scope: PluginScope, path?: string) => invoke<InstalledPlugin[]>('plugins_list', { scope, path: path ?? null }),
+  market: (query: string) => invoke<MarketPlugin[]>('plugins_market', { query }),
+  contributions: (path?: string) => invoke<PluginContributions>('plugins_contributions', { path: path ?? null }),
+  install: (id: string, scope: PluginScope, path?: string) => invoke<InstalledPlugin>('plugin_install', { id, scope, path: path ?? null }),
+  installLocal: (from: string, scope: PluginScope, path?: string) => invoke<InstalledPlugin>('plugin_install_local', { from, scope, path: path ?? null }),
+  repair: (name: string, scope: PluginScope, path?: string) => invoke<InstalledPlugin>('plugin_repair', { name, scope, path: path ?? null }),
+  remove: (name: string, scope: PluginScope, path?: string) => invoke<void>('plugin_remove', { name, scope, path: path ?? null }),
+  setEnabled: (name: string, scope: PluginScope, enabled: boolean, path?: string) =>
+    invoke<InstalledPlugin>('plugin_set_enabled', { name, scope, enabled, path: path ?? null }),
+  trust: (name: string, scope: PluginScope, path?: string) => invoke<InstalledPlugin>('plugin_trust', { name, scope, path: path ?? null }),
+  run: (name: string, scope: PluginScope, command: string, path?: string, file?: string) =>
+    invoke<PluginOutcome>('plugin_run', { name, scope, command, path: path ?? null, file: file ?? null }),
 };
 
 export const setupApi = {

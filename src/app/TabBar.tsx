@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { IBack, IClose, IDoc, IForward, IHome, IPlus } from '../shared/ui/Icons';
 import { useT } from '../shared/i18n';
 import AccountMenu from '../features/account/AccountMenu';
+import PluginMenus from '../features/plugins/PluginMenus';
 import type { Tab } from './useTabs';
 
 export type TabInfo = { title: string; busy: 'run' | 'wait' | '' };
@@ -148,6 +149,7 @@ export default function TabBar(props: {
         <button className="tab-add" title={t.tabs.add} onClick={props.onAdd}><IPlus size={14} /></button>
       </div>
       <div className="frame-drag" data-tauri-drag-region />
+      <PluginMenus project={props.tabs.find((x) => x.id === props.active)?.project || undefined} />
       <div className="frame-actions" id="frame-actions" />
       <AccountMenu />
     </header>

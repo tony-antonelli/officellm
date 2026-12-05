@@ -15,6 +15,13 @@ fn refresh(s: &State<'_, AppState>, scope: SkillScope, dir: Option<&Path>) {
     }
 }
 
+fn ready(s: &State<'_, AppState>, scope: SkillScope, dir: Option<&Path>) -> AppResult<()> {
+    match (scope, dir) {
+        (SkillScope::Project, Some(d)) => s.sync.ensure_ready(d),
+        _ => Ok(()),
+    }
+}
+
 #[tauri::command]
 pub async fn skills_list(
     s: State<'_, AppState>,
@@ -42,6 +49,7 @@ pub async fn skill_install(
 ) -> AppResult<InstalledSkill> {
     let svc = s.skills.clone();
     let dir = project(&path);
+    ready(&s, scope, dir.as_deref())?;
     let d = dir.clone();
     let installed =
         tauri::async_runtime::spawn_blocking(move || svc.install(&id, scope, d.as_deref()))
@@ -59,6 +67,7 @@ pub fn skill_remove(
     path: Option<String>,
 ) -> AppResult<()> {
     let dir = project(&path);
+    ready(&s, scope, dir.as_deref())?;
     s.skills.remove(&name, scope, dir.as_deref())?;
     refresh(&s, scope, dir.as_deref());
     Ok(())

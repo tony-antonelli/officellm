@@ -90,6 +90,7 @@ pub struct SyncState {
     pub last_sync: u64,
     pub incoming: Vec<Incoming>,
     pub outside_seen: Option<Vec<String>>,
+    pub joining: bool,
 }
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -131,7 +132,6 @@ pub struct Transfer {
 pub enum FetchStage {
     Invite,
     Project,
-    Files,
     Prepare,
     Done,
 }
@@ -158,6 +158,7 @@ pub struct SyncStatus {
     pub conflicts: Vec<String>,
     pub message: String,
     pub incoming: Vec<Incoming>,
+    pub joining: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]

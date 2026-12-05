@@ -2,7 +2,7 @@ import { closeBrackets, closeBracketsKeymap, completionKeymap } from '@codemirro
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { bracketMatching, indentOnInput } from '@codemirror/language';
 import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search';
-import { EditorSelection, EditorState } from '@codemirror/state';
+import { Compartment, EditorSelection, EditorState } from '@codemirror/state';
 import {
   drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers,
 } from '@codemirror/view';
@@ -45,10 +45,13 @@ const theme = EditorView.theme({
 
 const errText = (e: unknown) => String((e as { message?: string })?.message ?? e);
 
-export default function SourceView({ path, m, build, target, showSwitcher, shared = false, syncedAt = 0, onState }: {
+export default function SourceView({ path, m, build, target, showSwitcher, shared = false, syncedAt = 0, readOnly = false, onState }: {
   path: string; m: Manifest; build: BuildState | null; target: SourceTarget; showSwitcher: boolean;
-  shared?: boolean; syncedAt?: number; onState: (s: SourceState) => void;
+  shared?: boolean; syncedAt?: number; readOnly?: boolean; onState: (s: SourceState) => void;
 }) {
+  const lock = useRef(new Compartment());
+  const lockedRef = useRef(readOnly);
+  lockedRef.current = readOnly;
   const t = useT();
   const e = t.editor;
   const host = useRef<HTMLDivElement>(null);
@@ -154,6 +157,10 @@ export default function SourceView({ path, m, build, target, showSwitcher, share
   };
 
   useEffect(() => {
+    view.current?.dispatch({ effects: lock.current.reconfigure(EditorState.readOnly.of(readOnly)) });
+  }, [readOnly]);
+
+  useEffect(() => {
     const v = new EditorView({
       parent: host.current!,
       state: EditorState.create({ doc: '' }),
@@ -180,6 +187,7 @@ export default function SourceView({ path, m, build, target, showSwitcher, share
       lineNumbers(), highlightActiveLineGutter(), highlightActiveLine(), drawSelection(), history(),
       indentOnInput(), bracketMatching(), closeBrackets(), highlightSelectionMatches(), search({ top: true }),
       ...languageFor(f, () => index.current), EditorView.lineWrapping, theme, blameTooltip(blameSrc.current),
+      lock.current.of(EditorState.readOnly.of(lockedRef.current)),
       keymap.of([
         { key: 'Mod-s', preventDefault: true, run: () => { void saveRef.current(); return true; } },
         ...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap, ...completionKeymap, indentWithTab,

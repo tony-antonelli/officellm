@@ -3,6 +3,7 @@ export type AppAction =
   | { type: 'closed'; path: string }
   | { type: 'refresh'; path: string }
   | { type: 'skills' }
+  | { type: 'plugins' }
   | { type: 'settings'; patch: { lang?: 'vi' | 'en' } };
 
 const SIGNAL = 'officellm:app-action';

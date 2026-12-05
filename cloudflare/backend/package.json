@@ -16,7 +16,8 @@
     "test": "vitest run",
     "cf-typegen": "wrangler types",
     "market:publish": "node scripts/publish-skills.mjs",
-    "market:templates": "node scripts/publish-templates.mjs"
+    "market:templates": "node scripts/publish-templates.mjs",
+    "market:plugins": "node scripts/publish-plugins.mjs"
   },
   "dependencies": {
     "hono": "^4.13.23"

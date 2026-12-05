@@ -19,6 +19,7 @@ import type { TabMeta } from '../features/workspace/Workspace';
 import { hideSplash } from './splash';
 import TabBar, { type TabInfo } from './TabBar';
 import UpdateToast from './UpdateToast';
+import ActivityDock from './ActivityDock';
 import { useTabs, type Tab } from './useTabs';
 import { useTabSleep } from './useTabSleep';
 import { useNavHistory, type Place, type Restore } from './useNavHistory';
@@ -217,6 +218,7 @@ export default function App() {
         );
       })}
       <UpdateToast />
+      <ActivityDock />
       {settings && (
         <Suspense fallback={null}>
           <SettingsDialog llms={llms} detecting={detecting} page={settings} onPage={setSettings} onClose={closeSettings} />

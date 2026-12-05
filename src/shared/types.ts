@@ -73,7 +73,7 @@ export type SyncPhase = 'off' | 'signed_out' | 'idle' | 'syncing' | 'offline' | 
 export type SyncRole = 'owner' | 'editor' | 'commenter' | 'viewer';
 export type SyncStatus = {
   project: string; phase: SyncPhase; cloudId: string | null; role: SyncRole | null;
-  lastSync: number; conflicts: string[]; message: string; incoming: Incoming[];
+  lastSync: number; conflicts: string[]; message: string; incoming: Incoming[]; joining: boolean;
 };
 export type Incoming = { path: string; files: number; bytes: number };
 export type CloudProject = { id: string; name: string; kind: string; head: string | null; role: SyncRole; owner: string | null; updatedAt: number };
@@ -120,6 +120,26 @@ export type AgentSession = {
 };
 
 export type SkillScope = 'global' | 'project';
+export type PluginScope = SkillScope;
+export type PluginSource = { id: string; version: string; platform: string; installed: number };
+export type PluginCounts = { skills: number; commands: number; menus: number; panels: number; binaries: number };
+export type InstalledPlugin = {
+  name: string; title: string; version: string; description: string; author: string; scope: PluginScope; path: string;
+  source: PluginSource | null; enabled: boolean; trusted: boolean; problems: string[]; missing: string[]; counts: PluginCounts;
+};
+export type MarketPlugin = {
+  id: string; title: string; summary: string; description: string; version: string; tags: string[]; languages: string[];
+  platforms: string[]; author: string; size: number; files: number; updatedAt: number;
+};
+export type PluginMenuItem = { command: string | null; separator: boolean };
+export type PluginCommand = { plugin: string; scope: PluginScope; id: string; title: string; description: string; when: 'project' | 'always' };
+export type PluginMenu = { plugin: string; scope: PluginScope; id: string; title: string; items: PluginMenuItem[] };
+export type PluginPanel = { plugin: string; scope: PluginScope; id: string; title: string; entry: string };
+export type PluginContributions = { menus: PluginMenu[]; commands: PluginCommand[]; panels: PluginPanel[]; untrusted: InstalledPlugin[] };
+export type PluginOutcome =
+  | { kind: 'exec'; code: number | null; stdout: string; stderr: string; timedOut: boolean; millis: number }
+  | { kind: 'prompt'; text: string }
+  | { kind: 'panel'; panel: string };
 export type SkillSource = { id: string; version: string; installed: number };
 export type InstalledSkill = { name: string; description: string; scope: SkillScope; path: string; source: SkillSource | null; languages?: string[] };
 export type MarketSkill = {
@@ -135,7 +155,7 @@ export type UiNotice = { version: string | null; message: string; force: boolean
 export type PackageOpened = { status: 'ready'; path: string; source: string } | { status: 'locked'; source: string; holder: string };
 export type PackageEvent = { work: string; source: string; state: 'saved' | 'conflict' | 'error'; at: number; message: string };
 
-export type FetchStage = 'invite' | 'project' | 'files' | 'prepare' | 'done';
+export type FetchStage = 'invite' | 'project' | 'prepare' | 'done';
 
 export interface FetchProgress {
   key: string;

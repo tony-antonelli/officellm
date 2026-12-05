@@ -716,10 +716,9 @@ mod tests {
         assert_eq!(spec.args[1], project.to_string_lossy());
         assert_eq!(spec.cwd, project);
         assert_eq!(spec.timeout, Duration::from_secs(MAX_TIMEOUT_SECS));
-        assert!(matches!(
-            svc.run("uml", PluginScope::Global, "ask", None, None),
-            Err(_)
-        ));
+        assert!(svc
+            .run("uml", PluginScope::Global, "ask", None, None)
+            .is_err());
         assert!(matches!(
             svc.run("uml", PluginScope::Global, "view", Some(&project), None).unwrap(),
             RunOutcome::Panel { panel } if panel == "preview"
@@ -783,6 +782,23 @@ mod tests {
         assert_eq!(p.missing.len(), 2);
         assert!(p.missing[1].contains("Java 17"));
         assert!(svc.contributions(None).menus.is_empty());
+        let _ = fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn the_documented_example_plugin_is_valid() {
+        let (svc, _, base) = setup();
+        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/plugins/hello");
+        let p = svc
+            .install_local(&example, PluginScope::Global, None)
+            .unwrap();
+        assert!(p.problems.is_empty(), "{:?}", p.problems);
+        assert!(p.missing.is_empty(), "{:?}", p.missing);
+        assert_eq!(p.counts.skills, 1);
+        assert_eq!(p.counts.panels, 1);
+        let c = svc.contributions(None);
+        assert_eq!(c.menus[0].items.len(), 4);
+        assert!(svc.skills(None).brief.contains("hello/hello-style"));
         let _ = fs::remove_dir_all(base);
     }
 

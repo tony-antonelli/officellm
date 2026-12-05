@@ -36,6 +36,7 @@ export default function ChatView(props: {
   onSend: SendFn;
   onStop: () => void;
   bare?: boolean;
+  readOnly?: string;
 }) {
   const { conv, attachments, setAttachments } = props;
   const t = useT();
@@ -71,7 +72,7 @@ export default function ChatView(props: {
 
   const send = () => {
     const t = text.trim();
-    if (props.running || (!t && !attachments.length)) return;
+    if (props.readOnly || props.running || (!t && !attachments.length)) return;
     const { prompt, display, files } = packMessage(t, attachments);
     props.onSend(prompt, display, files, turn.opts);
     setText('');
@@ -116,13 +117,14 @@ export default function ChatView(props: {
             className="composer-input"
             rows={1}
             value={text}
-            placeholder={t.chat.placeholder(llmName(llmId, props.llms))}
+            disabled={!!props.readOnly}
+            placeholder={props.readOnly || t.chat.placeholder(llmName(llmId, props.llms))}
             onChange={(e) => setText(e.target.value)}
             onPaste={onPaste}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }}
           />
           <div className="composer-row">
-            <button className="pick-btn icon" title={t.chat.attachTip} onClick={pick}><IPlus size={16} /></button>
+            <button className="pick-btn icon" title={t.chat.attachTip} disabled={!!props.readOnly} onClick={pick}><IPlus size={16} /></button>
             {props.bare ? null : locked
               ? (agent && agent.id !== WRITER && <span className="pick-btn static" title={t.agents.locked}><IUser size={14} /><span className="ellipsis">{agentName(agent, t)}</span></span>)
               : agents.length > 1 && (

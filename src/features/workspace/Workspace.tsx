@@ -11,10 +11,11 @@ import ShareMenu from '../sync/SyncButton';
 import { usePackage } from '../packages/usePackage';
 import type { Conversation, FileRef, Llm, Resource, TurnOptions } from '../../shared/types';
 import { AppFrame, type RailBadge } from '../../shared/ui/Frame';
-import { IChat, IChevron, ICode, IExpand, IFloat, IHistory, IImage, IPlus, ISidebar, ISkill, ITruth, IUsers } from '../../shared/ui/Icons';
+import { IChat, IChevron, ICode, IExpand, IFloat, IHistory, IImage, IPlus, ISidebar, IPlug, ISkill, ITruth, IUsers } from '../../shared/ui/Icons';
 import { useOpenSettings } from '../../shared/ui/SettingsContext';
 import { useTabActive, useTabActiveRef } from '../../shared/ui/TabContext';
 import SkillsManager from '../skills/SkillsManager';
+import PluginsManager from '../plugins/PluginsManager';
 import SourceView, { EMPTY_SOURCE, type SourceState } from '../editor/SourceView';
 import ChatView from '../chat/ChatView';
 import HistoryView from '../history/HistoryView';
@@ -97,7 +98,10 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
   });
   const [sync, setSync] = useSync(path, () => project.reload());
   const [collab, setCollab] = useState(false);
+  const joiningRef = useRef(false);
+  joiningRef.current = !!sync?.joining;
   const shared = !!sync?.cloudId;
+  const joining = !!sync?.joining;
   const tabOn = useTabActive();
   const people = usePeople(path);
   const focusFile = view.kind === 'source' ? view.file ?? null : null;
@@ -212,6 +216,7 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
   };
 
   const dropHint = useFileDrop(async (target: DropTarget, paths: string[]) => {
+    if (joiningRef.current) return setError(t.dock.viewOnly);
     if (target === 'truth') return setPending({ mode: 'truth', paths });
     if (target === 'resources') return setPending({ mode: 'res-files', paths });
     const stats = await filesApi.stat(paths);
@@ -253,6 +258,7 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
       waiting={!!activeConv && chat.waiting.has(activeConv)}
       attachments={attachments} setAttachments={setAttachments}
       onSend={onSend} onStop={() => activeConv && chat.stop(activeConv)}
+      readOnly={joining ? t.dock.viewOnlyShort : undefined}
     />
   );
   const dock = () => float.set('off', () => { setView({ kind: 'chat', conv: activeConv }); panel.show(); });
@@ -289,15 +295,20 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
               : view.kind === 'truth' ? <><ITruth /> {t.library.truth}</>
               : view.kind === 'history' ? <><IHistory /> {t.history.title}</>
               : view.kind === 'skills' ? <><ISkill /> {t.skills.title}</>
+              : view.kind === 'plugins' ? <><IPlug /> {t.plugins.title}</>
               : view.kind === 'source' ? <><ICode /> {t.editor.title}</> : <><IImage /> {t.library.resources}</>}
           </header>
           {error && <div className="banner err" onClick={() => setError('')}>{error}</div>}
+          {joining && <div className="viewonly-banner" role="status"><span className="spinner sm" /><span>{t.dock.viewOnly}</span></div>}
           {chatDocked && chatView}
+          <fieldset className="viewonly" disabled={joining}>
           {view.kind === 'truth' && <TruthView path={path} m={m} setM={setManifest} pending={pending} setPending={setPending} />}
           {view.kind === 'history' && <HistoryView path={path} m={m} build={build} busy={ownBusy !== ''} cloud={!!sync?.cloudId} onError={setError} />}
           {view.kind === 'skills' && <div className="skills-view"><SkillsManager project={path} docTypes={projectDocTypes(m, docTypes)} onOpenGlobal={() => openSettings('skills')} /></div>}
-          {view.kind === 'source' && <SourceView path={path} m={m} build={build} target={view} showSwitcher={!panel.open} shared={shared} syncedAt={sync?.lastSync ?? 0} onState={setSource} />}
+          {view.kind === 'plugins' && <div className="skills-view"><PluginsManager project={path} onOpenGlobal={() => openSettings('plugins')} /></div>}
           {view.kind === 'resources' && <ResourcesView path={path} m={m} setM={setManifest} pending={pending} setPending={setPending} onUse={attachResource} />}
+          </fieldset>
+          {view.kind === 'source' && <SourceView path={path} m={m} build={build} target={view} showSwitcher={!panel.open} shared={shared} syncedAt={sync?.lastSync ?? 0} readOnly={joining} onState={setSource} />}
         </section>
         <div className="splitter" onMouseDown={startDrag} />
         </>}
