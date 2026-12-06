@@ -10,17 +10,18 @@ use crate::domain::plugin::{
     PLUGIN_FILE, SOURCE_FILE,
 };
 use crate::error::{AppError, AppResult};
-use crate::infrastructure::fs_skills::unpack_limited;
+use crate::infrastructure::fs_skills::unpack_with;
 use crate::infrastructure::system;
 use crate::ports::{ExecSpec, PluginRunner, PluginStore};
 use crate::shared::new_id;
 
 const SKIP: [&str; 4] = [".git", "node_modules", ".DS_Store", "__pycache__"];
 const OUTPUT_LIMIT: usize = 256 * 1024;
-const MAX_UNPACKED: u64 = 600 * 1024 * 1024;
+const MAX_UNPACKED: u64 = 6 * 1024 * 1024 * 1024;
+const MAX_ENTRIES: usize = 100_000;
 
 fn unpack(archive: &[u8], dest: &Path) -> AppResult<()> {
-    unpack_limited(archive, dest, MAX_UNPACKED)
+    unpack_with(archive, dest, MAX_UNPACKED, MAX_ENTRIES)
 }
 
 pub struct FsPluginStore;

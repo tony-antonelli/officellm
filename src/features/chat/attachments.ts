@@ -13,7 +13,10 @@ export type SlideAttachment = {
   id: string; type: 'slide'; mode: 'element' | 'region'; slide: number; file: string; title: string;
   selector: string; line: number | null; text: string; html: string; box: { x: number; y: number; w: number; h: number };
 };
-export type Attachment = PdfAttachment | FileAttachment | SlideAttachment;
+export type ReelAttachment = {
+  id: string; type: 'reel'; scene: number; file: string; t: number; local: number; duration: number; text: string;
+};
+export type Attachment = PdfAttachment | FileAttachment | SlideAttachment | ReelAttachment;
 
 export type Display = {
   text: string;
@@ -45,6 +48,19 @@ export function resourceAttachment(projectDir: string, r: Resource): Attachment 
 
 const isPdf = (a: Attachment): a is PdfAttachment => a.type === 'text' || a.type === 'region';
 const isSlide = (a: Attachment): a is SlideAttachment => a.type === 'slide';
+const isReel = (a: Attachment): a is ReelAttachment => a.type === 'reel';
+
+export function reelWhere(a: ReelAttachment) {
+  return `${getT().reels.scene(a.scene)} · ${a.file} · ${a.local.toFixed(1)}s`;
+}
+
+function reelPart(a: ReelAttachment, i: number) {
+  const out = [`[Frame selected in the reel #${i + 1}]`];
+  out.push(`- Scene ${a.scene}, file ${a.file}, scene length ${a.duration}s`);
+  out.push(`- Time: ${a.t.toFixed(2)}s in the whole reel, ${a.local.toFixed(2)}s into this scene`);
+  if (a.text) out.push('- Text on screen at that moment:', ...a.text.split('\n').map((l) => `  > ${l}`));
+  return out.join('\n');
+}
 
 export function slideWhere(a: SlideAttachment) {
   return `${getT().chat.slide(a.slide)}${a.title ? ` · ${a.title}` : ''} · ${a.file}${a.line ? `:${a.line}` : ''}`;
@@ -62,7 +78,7 @@ function slidePart(a: SlideAttachment, i: number) {
 const isFile = (a: Attachment): a is FileAttachment => a.type === 'file';
 
 export function composePrompt(text: string, atts: Attachment[]) {
-  const slides = atts.filter(isSlide).map(slidePart);
+  const slides = [...atts.filter(isSlide).map(slidePart), ...atts.filter(isReel).map(reelPart)];
   const parts = atts.filter(isPdf).map((a, i) => {
     const out = [`[${a.type === 'region' ? 'Region marked on the PDF' : 'Text selected on the PDF'} #${i + 1}]`];
     out.push(`- Page: printed page number "${a.label}" (page ${a.page} of the PDF)`);
@@ -86,6 +102,7 @@ export function packMessage(text: string, atts: Attachment[]): { prompt: string;
       text,
       attachments: [
         ...atts.filter(isSlide).map((a) => ({ where: slideWhere(a), text: a.text || a.selector, url: null })),
+        ...atts.filter(isReel).map((a) => ({ where: reelWhere(a), text: a.text, url: null })),
         ...atts.filter(isPdf).map((a) => ({ where: whereText(a), text: a.text, url: a.path || null })),
         ...files.filter((f) => !f.isImage).map((f) => ({ kind: 'file' as const, name: f.name, url: f.path })),
       ],

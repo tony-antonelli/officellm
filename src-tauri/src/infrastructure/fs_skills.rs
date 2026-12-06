@@ -39,6 +39,10 @@ pub(crate) fn unpack(archive: &[u8], dest: &Path) -> AppResult<()> {
 }
 
 pub(crate) fn unpack_limited(archive: &[u8], dest: &Path, max: u64) -> AppResult<()> {
+    unpack_with(archive, dest, max, MAX_ENTRIES)
+}
+
+pub(crate) fn unpack_with(archive: &[u8], dest: &Path, max: u64, entries: usize) -> AppResult<()> {
     let bad = |e: zip::result::ZipError| {
         AppError::msg(tr!(
             "Gói tải về bị lỗi: {}",
@@ -47,7 +51,7 @@ pub(crate) fn unpack_limited(archive: &[u8], dest: &Path, max: u64) -> AppResult
         ))
     };
     let mut zip = zip::ZipArchive::new(Cursor::new(archive)).map_err(bad)?;
-    if zip.len() > MAX_ENTRIES {
+    if zip.len() > entries {
         return Err(tr!("Gói có quá nhiều tệp.", "The package has too many files.").into());
     }
     let mut total = 0u64;

@@ -4,6 +4,9 @@ import type { AppEnv } from '../env';
 import { ID, VERSION, ZIP_MAGIC, languageList, requireAdmin, text } from './market';
 
 export const MAX_PLUGIN_ARCHIVE = 95 * 1024 * 1024;
+export const MAX_PLUGIN_TOTAL = 4 * 1024 * 1024 * 1024;
+export const MAX_PLUGIN_PARTS = 100;
+const SHA256 = /^[0-9a-f]{64}$/;
 export const PLATFORM = /^(any|[a-z0-9]+-[a-z0-9_]+)$/;
 const LIST_LIMIT = 200;
 
@@ -176,8 +179,12 @@ pluginsAdmin.put('/plugins/:id', async (c) => {
     httpMetadata: { contentType: 'application/zip' },
     customMetadata: { plugin: id, platform, version: meta.version, sha256 },
   });
+  return c.json(await record(c.env, id, platform, meta, key, bytes.byteLength, sha256));
+});
+
+const record = async (env: AppEnv['Bindings'], id: string, platform: string, meta: Meta, key: string, size: number, sha256: string) => {
   const now = Date.now();
-  await c.env.DB.prepare(
+  await env.DB.prepare(
     `INSERT INTO market_plugins (id, title, summary, description, version, tags, languages, author, files, created_at, updated_at)
      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)
      ON CONFLICT (id) DO UPDATE SET title = excluded.title, summary = excluded.summary, description = excluded.description,
@@ -186,21 +193,81 @@ pluginsAdmin.put('/plugins/:id', async (c) => {
   ).bind(id, meta.title, meta.summary, meta.description, meta.version, JSON.stringify(meta.tags), JSON.stringify(meta.languages),
     meta.author, meta.files, now).run();
 
-  const { results: old } = await c.env.DB.prepare('SELECT * FROM market_plugin_archives WHERE plugin_id = ?1').bind(id).all<Archive>();
+  const { results: old } = await env.DB.prepare('SELECT * FROM market_plugin_archives WHERE plugin_id = ?1').bind(id).all<Archive>();
   const stale = old.filter((a) => a.object_key !== key && (a.platform === platform || a.version !== meta.version));
   for (const a of stale) {
-    await c.env.BUCKET.delete(a.object_key);
-    await c.env.DB.prepare('DELETE FROM market_plugin_archives WHERE plugin_id = ?1 AND platform = ?2').bind(id, a.platform).run();
+    await env.BUCKET.delete(a.object_key);
+    await env.DB.prepare('DELETE FROM market_plugin_archives WHERE plugin_id = ?1 AND platform = ?2').bind(id, a.platform).run();
   }
-  await c.env.DB.prepare(
+  await env.DB.prepare(
     `INSERT INTO market_plugin_archives (plugin_id, platform, version, size, sha256, object_key, updated_at)
      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
      ON CONFLICT (plugin_id, platform) DO UPDATE SET version = excluded.version, size = excluded.size, sha256 = excluded.sha256,
        object_key = excluded.object_key, updated_at = excluded.updated_at`,
-  ).bind(id, platform, meta.version, bytes.byteLength, sha256, key, now).run();
+  ).bind(id, platform, meta.version, size, sha256, key, now).run();
 
-  const found = await load(c.env, id);
-  return c.json({ plugin: toPlugin(found!.row, found!.archives) });
+  const found = await load(env, id);
+  return { plugin: toPlugin(found!.row, found!.archives) };
+};
+
+const target = (c: { req: { param: (k: string) => string; query: (k: string) => string | undefined } }) => {
+  const id = c.req.param('id');
+  const platform = (c.req.query('platform') ?? 'any').trim();
+  const version = (c.req.query('version') ?? '').trim();
+  if (!ID.test(id) || !PLATFORM.test(platform) || !VERSION.test(version)) return null;
+  return { id, platform, version, key: objectKey(id, platform, version) };
+};
+
+pluginsAdmin.post('/plugins/:id/uploads', async (c) => {
+  const t = target(c);
+  if (!t) return c.json({ error: 'invalid_target' }, 400);
+  const up = await c.env.BUCKET.createMultipartUpload(t.key, { httpMetadata: { contentType: 'application/zip' } });
+  return c.json({ uploadId: up.uploadId, key: t.key });
+});
+
+pluginsAdmin.put('/plugins/:id/uploads/:upload/:part', async (c) => {
+  const t = target(c);
+  if (!t) return c.json({ error: 'invalid_target' }, 400);
+  const part = Number(c.req.param('part'));
+  if (!Number.isInteger(part) || part < 1 || part > MAX_PLUGIN_PARTS) return c.json({ error: 'invalid_part' }, 400);
+  const declared = Number(c.req.header('content-length') ?? 0);
+  if (declared > MAX_PLUGIN_ARCHIVE) return c.json({ error: 'too_large' }, 413);
+  const bytes = await c.req.arrayBuffer();
+  if (!bytes.byteLength || bytes.byteLength > MAX_PLUGIN_ARCHIVE) return c.json({ error: 'invalid_part' }, 400);
+  const up = c.env.BUCKET.resumeMultipartUpload(t.key, c.req.param('upload'));
+  const done = await up.uploadPart(part, bytes);
+  return c.json({ partNumber: done.partNumber, etag: done.etag });
+});
+
+pluginsAdmin.post('/plugins/:id/uploads/:upload/complete', async (c) => {
+  const t = target(c);
+  if (!t) return c.json({ error: 'invalid_target' }, 400);
+  const meta = parsePluginMeta(c.req.header('x-plugin-meta'));
+  if (!meta || meta.version !== t.version) return c.json({ error: 'invalid_meta' }, 400);
+  const body = await c.req.json<{ parts?: { partNumber: number; etag: string }[]; sha256?: string }>().catch(() => null);
+  const parts = body?.parts ?? [];
+  const sha256 = (body?.sha256 ?? '').toLowerCase();
+  if (!parts.length || parts.length > MAX_PLUGIN_PARTS || !SHA256.test(sha256)) return c.json({ error: 'invalid_parts' }, 400);
+  const up = c.env.BUCKET.resumeMultipartUpload(t.key, c.req.param('upload'));
+  const obj = await up.complete(parts.map((p) => ({ partNumber: Number(p.partNumber), etag: String(p.etag) })));
+  if (obj.size > MAX_PLUGIN_TOTAL) {
+    await c.env.BUCKET.delete(t.key);
+    return c.json({ error: 'too_large' }, 413);
+  }
+  const head = await c.env.BUCKET.get(t.key, { range: { offset: 0, length: 4 } });
+  const magic = head ? new Uint8Array(await head.arrayBuffer()) : new Uint8Array();
+  if (!ZIP_MAGIC.every((b, i) => magic[i] === b)) {
+    await c.env.BUCKET.delete(t.key);
+    return c.json({ error: 'invalid_archive' }, 400);
+  }
+  return c.json(await record(c.env, t.id, t.platform, meta, t.key, obj.size, sha256));
+});
+
+pluginsAdmin.delete('/plugins/:id/uploads/:upload', async (c) => {
+  const t = target(c);
+  if (!t) return c.json({ error: 'invalid_target' }, 400);
+  await c.env.BUCKET.resumeMultipartUpload(t.key, c.req.param('upload')).abort();
+  return c.json({ ok: true });
 });
 
 pluginsAdmin.delete('/plugins/:id/archive', async (c) => {

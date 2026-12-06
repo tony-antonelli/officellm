@@ -1,10 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { convertFileSrc } from '@tauri-apps/api/core';
-import { buildApi, reelsApi, type ReelsTools } from '../../shared/api/client';
+import { buildApi, filesApi, reelsApi, type ReelsTools, type VoiceTools } from '../../shared/api/client';
 import { onReelsExport, onReelsInstall, type ReelsProgress } from '../../shared/api/events';
 import { useT } from '../../shared/i18n';
 import type { BuildState, Manifest } from '../../shared/types';
-import { IPlay, IRefresh } from '../../shared/ui/Icons';
+import { newLocalId } from '../../shared/format';
+import { IChat, IPlay, IRefresh } from '../../shared/ui/Icons';
+import type { ReelAttachment } from '../chat/attachments';
+import VoiceNotice from './VoiceNotice';
+import AudioMenu from './AudioMenu';
+import StylePicker from './StylePicker';
+import { queuePrompt } from '../../shared/pendingPrompt';
+import { signalApp } from '../../shared/appActions';
+import type { ReelStyle } from '../../shared/api/client';
 import './reels.css';
 
 type Info = { duration: number; width: number; height: number; fps: number; scenes: { start: number; duration: number; file: string }[] };
@@ -12,7 +20,7 @@ type Tab = 'preview' | 'video';
 
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}.${Math.floor((s % 1) * 10)}`;
 
-export default function ReelsPanel({ path, m, build }: { path: string; m: Manifest; build: BuildState | null }) {
+export default function ReelsPanel({ path, m, build, onAttach, onPlugins }: { path: string; m: Manifest; build: BuildState | null; onAttach: (a: ReelAttachment) => void; onPlugins: () => void }) {
   const t = useT();
   const r = t.reels;
   const frame = useRef<HTMLIFrameElement>(null);
@@ -25,9 +33,20 @@ export default function ReelsPanel({ path, m, build }: { path: string; m: Manife
   const [videoKey, setVideoKey] = useState(0);
   const [tools, setTools] = useState<ReelsTools | null>(null);
   const [progress, setProgress] = useState<ReelsProgress | null>(null);
-  const [busy, setBusy] = useState<'' | 'export' | 'install'>('');
+  const [busy, setBusy] = useState<'' | 'export' | 'install' | 'voice' | 'audio'>('');
+  const [voice, setVoice] = useState<VoiceTools | null>(null);
   const [note, setNote] = useState('');
   const timeRef = useRef(0);
+  const ready = !!tools?.ffmpeg && !!tools?.chrome;
+  const sound = useRef<HTMLAudioElement>(null);
+  const [track, setTrack] = useState<string | null>(null);
+  const [trackKey, setTrackKey] = useState(0);
+  const [dragFrom, setDragFrom] = useState<number | null>(null);
+  const [dragOver, setDragOver] = useState<number | null>(null);
+  const [preparing, setPreparing] = useState(false);
+  const [thumbs, setThumbs] = useState<{ t: number; file: string }[]>([]);
+  const [audioOpen, setAudioOpen] = useState(false);
+  const [stylesOpen, setStylesOpen] = useState(false);
 
   const load = useCallback(() => {
     reelsApi.bundle(path).then(setHtml).catch((e) => setNote(String(e)));
@@ -36,6 +55,7 @@ export default function ReelsPanel({ path, m, build }: { path: string; m: Manife
   useEffect(() => { load(); }, [load, build?.version, build?.finishedAt]);
   useEffect(() => {
     reelsApi.tools().then(setTools).catch(() => {});
+    reelsApi.voiceTools().then(setVoice).catch(() => {});
     reelsApi.video(path).then(setVideo).catch(() => {});
   }, [path]);
   useEffect(() => {
@@ -61,6 +81,8 @@ export default function ReelsPanel({ path, m, build }: { path: string; m: Manife
   const seek = useCallback((v: number) => {
     timeRef.current = v;
     setTime(v);
+    const a = sound.current;
+    if (a && Math.abs(a.currentTime - v) > 0.15) a.currentTime = v;
     frame.current?.contentWindow?.postMessage({ reel: 'seek', t: v }, '*');
   }, []);
 
@@ -68,16 +90,83 @@ export default function ReelsPanel({ path, m, build }: { path: string; m: Manife
     if (!playing || !info) return;
     let raf = 0;
     let last = performance.now();
+    const a = sound.current;
+    if (a && track) { a.currentTime = timeRef.current; a.play().catch(() => {}); }
     const tick = (now: number) => {
-      let next = timeRef.current + (now - last) / 1000;
+      let next = a && track && !a.paused ? a.currentTime : timeRef.current + (now - last) / 1000;
       last = now;
-      if (next >= info.duration) next = 0;
-      seek(next);
+      if (next >= info.duration - 0.02) {
+        next = 0;
+        if (a && track) { a.currentTime = 0; a.play().catch(() => {}); }
+      }
+      timeRef.current = next;
+      setTime(next);
+      frame.current?.contentWindow?.postMessage({ reel: 'seek', t: next }, '*');
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [playing, info, seek]);
+    return () => { cancelAnimationFrame(raf); a?.pause(); };
+  }, [playing, info, track]);
+
+  useEffect(() => {
+    if (!ready || build?.status === 'building') return;
+    let live = true;
+    let slow = false;
+    const timer = setTimeout(() => { slow = true; if (live) setPreparing(true); }, 250);
+    reelsApi.previewAudio(path)
+      .then((out) => {
+        if (!live) return;
+        setTrack(out); setTrackKey((k) => k + 1);
+        if (slow) setNote(r.audioReady);
+      })
+      .catch((e) => { if (live) setNote(`${r.audioFailed}: ${String(e)}`); })
+      .finally(() => { clearTimeout(timer); if (live) setPreparing(false); });
+    return () => { live = false; clearTimeout(timer); };
+  }, [path, ready, build?.version, build?.finishedAt, build?.status]);
+
+  useEffect(() => {
+    if (!tools?.chrome || build?.status === 'building') return;
+    let live = true;
+    const id = setTimeout(() => {
+      reelsApi.thumbs(path).then((x) => { if (live) setThumbs(x); }).catch(() => {});
+    }, 300);
+    return () => { live = false; clearTimeout(id); };
+  }, [path, tools?.chrome, build?.version, build?.finishedAt, build?.status]);
+
+  const sceneAt = (v: number) => info?.scenes.findIndex((s) => v >= s.start && v < s.start + s.duration) ?? -1;
+
+  const askAi = () => {
+    if (!info) return;
+    const i = Math.max(0, sceneAt(time));
+    const s = info.scenes[i];
+    if (!s) return;
+    setPlaying(false);
+    onAttach({ id: newLocalId(), type: 'reel', scene: i + 1, file: s.file, t: time, local: time - s.start, duration: s.duration, text: '' });
+  };
+
+  const pickStyle = async (s: ReelStyle) => {
+    setStylesOpen(false);
+    try {
+      await reelsApi.applyStyle(path, s.id);
+      const text = r.restylePrompt(s.id, s.name);
+      queuePrompt(path, text);
+      signalApp({ type: 'open', path, prompt: text });
+    } catch (e) { setNote(String(e)); }
+  };
+
+  const reorder = async (from: number, to: number) => {
+    if (from === to) return;
+    try {
+      const file = m.main || 'reel.json';
+      const doc = JSON.parse(await filesApi.readSource(path, file));
+      const list = doc.scenes as unknown[];
+      const [it] = list.splice(from, 1);
+      list.splice(to, 0, it);
+      await filesApi.writeSource(path, file, JSON.stringify(doc, null, 2) + '\n');
+      setNote(r.reordered);
+      buildApi.now(path);
+    } catch (e) { setNote(String(e)); }
+  };
 
   const install = async () => {
     setBusy('install'); setNote('');
@@ -85,41 +174,42 @@ export default function ReelsPanel({ path, m, build }: { path: string; m: Manife
     setBusy(''); setProgress(null);
   };
 
-  const exportMp4 = async () => {
+  const run = async (fn: (p: string) => Promise<string>) => {
     setBusy('export'); setNote(''); setPlaying(false);
     try {
-      const out = await reelsApi.export(path);
+      const out = await fn(path);
       setVideo(out); setVideoKey((k) => k + 1); setTab('video'); setNote(r.exported);
+      reelsApi.previewAudio(path).then((a) => { setTrack(a); setTrackKey((k) => k + 1); }).catch(() => {});
     } catch (e) { setNote(String(e)); }
     setBusy(''); setProgress(null);
   };
 
-  const ready = !!tools?.ffmpeg && !!tools?.chrome;
   const st = build?.status || 'idle';
   const status = busy === 'export' && progress
-    ? (progress.stage === 'render' ? r.exporting(progress.done, progress.total) : progress.stage === 'encode' ? r.encoding : '')
-    : busy === 'install' && progress?.total ? `${r.installing} ${Math.round((progress.done / progress.total) * 100)}%` : busy === 'install' ? r.installing : note;
+    ? (progress.stage === 'render' ? r.exporting(progress.done, progress.total) : progress.stage === 'encode' ? r.encoding : progress.stage === 'audio' ? r.mixing : '')
+    : busy === 'voice' ? `${r.installingVoice} ${progress?.stage ?? ''}`
+    : busy === 'install' && progress?.total ? `${r.installing} ${Math.round((progress.done / progress.total) * 100)}%` : busy === 'install' ? r.installing
+    : preparing ? r.preparingAudio : note;
   const ratio = info ? `${info.width} / ${info.height}` : '9 / 16';
+  const total = info?.duration || 1;
+  const current = sceneAt(time);
+  const needVoice = voice && !voice.vieneu && !voice.kokoro;
 
   return (
     <section className="pdf-side reels-side">
+      {needVoice && <VoiceNotice onInstall={onPlugins} />}
+      {stylesOpen && <StylePicker onPick={pickStyle} onClose={() => setStylesOpen(false)} />}
       <header className="pdf-toolbar" data-tauri-drag-region>
         {(st === 'building' || st === 'error') && <span className={`pill ${st}`}><span className="pill-dot" />{t.slides.status[st] || st}</span>}
         <div className="seg">
           <button className={tab === 'preview' ? 'active' : ''} onClick={() => setTab('preview')}>{r.preview}</button>
           <button className={tab === 'video' ? 'active' : ''} onClick={() => { setTab('video'); setPlaying(false); }}>{r.video}</button>
         </div>
-        <span className="muted ellipsis">{status}</span>
         <span className="spacer" data-tauri-drag-region />
         <button className="icon-btn" onClick={() => buildApi.now(path)} title={t.slides.rebuild}><IRefresh /></button>
-        <button className="btn primary sm" disabled={!!busy || !ready} onClick={exportMp4}>{r.exportBtn}</button>
+        {video && <button className="btn sm" disabled={!!busy || !ready} onClick={() => run(reelsApi.remix)} title={r.remixTip}>{r.remix}</button>}
+        <button className="btn primary sm" disabled={!!busy || !ready} onClick={() => run(reelsApi.export)}>{r.exportBtn}</button>
       </header>
-      {tools && !ready && (
-        <div className="reels-tools">
-          <span>{r.needTools}</span>
-          <button className="btn sm" disabled={!!busy || !tools.canInstall} onClick={install}>{busy === 'install' ? r.installing : r.install}</button>
-        </div>
-      )}
       <div className="reels-stage">
         {tab === 'preview' ? (
           <div className="reels-screen" style={{ aspectRatio: ratio }}>
@@ -131,25 +221,57 @@ export default function ReelsPanel({ path, m, build }: { path: string; m: Manife
           <div className="reels-empty muted">{r.noVideo}</div>
         )}
       </div>
-      {tab === 'preview' && (
-        <footer className="reels-bar">
+      {tab === 'preview' && info && (
+        <div className="reels-timeline">
+          {info.scenes.length === 0 ? <span className="muted">{r.noScenes}</span> : (
+            <div className="reels-track">
+              {info.scenes.map((s, i) => (
+                <div key={`${s.file}:${i}`} draggable title={`${s.file} · ${r.dragTip}`}
+                  className={`reels-clip${i === current ? ' on' : ''}${dragFrom === i ? ' dragging' : ''}${dragOver === i && dragFrom !== i ? ' over' : ''}`}
+                  style={{ flexGrow: s.duration }}
+                  onDragStart={(e) => { setDragFrom(i); e.dataTransfer.effectAllowed = 'move'; }}
+                  onDragOver={(e) => { e.preventDefault(); setDragOver(i); }}
+                  onDragLeave={() => setDragOver((o) => (o === i ? null : o))}
+                  onDrop={(e) => { e.preventDefault(); if (dragFrom !== null) void reorder(dragFrom, i); setDragFrom(null); setDragOver(null); }}
+                  onDragEnd={() => { setDragFrom(null); setDragOver(null); }}
+                  onClick={(e) => {
+                    const b = e.currentTarget.getBoundingClientRect();
+                    setPlaying(false);
+                    seek(Math.min(s.start + s.duration - 0.01, s.start + ((e.clientX - b.left) / b.width) * s.duration));
+                  }}>
+                  <div className="reels-film">
+                    {thumbs.filter((x) => x.t >= s.start && x.t < s.start + s.duration).map((x) => (
+                      <img key={x.file} src={convertFileSrc(x.file)} alt="" draggable={false} />
+                    ))}
+                  </div>
+                  <span className="reels-clip-tag">{i + 1} · {s.duration}s</span>
+                </div>
+              ))}
+              <div className="reels-head" style={{ left: `${(time / total) * 100}%` }} />
+            </div>
+          )}
+        </div>
+      )}
+      <footer className="reels-bar">
+        {track && <audio ref={sound} key={trackKey} src={`${convertFileSrc(track)}?v=${trackKey}`} preload="auto" />}
+        {tab === 'preview' && <>
           <button className="icon-btn" onClick={() => setPlaying((p) => !p)} title={playing ? r.pause : r.play}>
             {playing ? <span className="reels-pause" /> : <IPlay />}
           </button>
-          <input type="range" min={0} max={info?.duration || 1} step={0.01} value={time}
+          <input type="range" min={0} max={total} step={0.01} value={time}
             onChange={(e) => { setPlaying(false); seek(Number(e.target.value)); }} />
           <span className="page-info">{fmt(time)} / {fmt(info?.duration || 0)}</span>
-        </footer>
-      )}
-      {tab === 'preview' && info && (
-        <div className="reels-scenes">
-          {info.scenes.length === 0 ? <span className="muted">{r.noScenes}</span> : info.scenes.map((s, i) => (
-            <button key={i} className={time >= s.start && time < s.start + s.duration ? 'on' : ''} onClick={() => { setPlaying(false); seek(s.start); }} title={s.file}>
-              {r.scene(i + 1)} · {s.duration}s
-            </button>
-          ))}
-        </div>
-      )}
+          <button className="btn sm" disabled={!info?.scenes.length} onClick={askAi} title={r.askAiTip}><IChat /> {r.askAi}</button>
+        </>}
+        <button className="btn sm" onClick={() => setStylesOpen(true)}>✦ {r.styles}</button>
+        <span className="reels-audio-wrap">
+          <button className={`btn sm${audioOpen ? ' active' : ''}`} onClick={() => setAudioOpen((o) => !o)}>♪ {r.audio}</button>
+          {audioOpen && <AudioMenu path={path} file={m.main || 'reel.json'} offline={!needVoice} onClose={() => setAudioOpen(false)} />}
+        </span>
+        <span className="reels-status muted ellipsis" title={status}>{status}</span>
+        {tools && !ready && <button className="btn sm" disabled={!!busy || !tools.canInstall} onClick={install} title={r.needTools}>{r.install}</button>}
+        {needVoice && <button className="btn sm ghost" onClick={onPlugins} title={r.offlineVoiceTip}>{r.offlineVoice}</button>}
+      </footer>
     </section>
   );
 }

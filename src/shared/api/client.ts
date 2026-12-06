@@ -33,12 +33,23 @@ export const filesApi = {
 
 export type ReelsTools = { ffmpeg: string | null; chrome: string | null; ffmpegManaged: boolean; chromeManaged: boolean; canInstall: boolean };
 
+export type ReelStyle = { id: string; name: string; blurb: string; category: string; genre: string; technique: string[]; thumb: string };
+export type VoiceTools = { python: string | null; plugin: boolean; managed: boolean; vieneu: boolean; kokoro: boolean; edge: boolean };
+
 export const reelsApi = {
   tools: () => invoke<ReelsTools>('reels_tools'),
   install: () => invoke<ReelsTools>('reels_install'),
   bundle: (path: string) => invoke<string>('reels_bundle', { path }),
   video: (path: string) => invoke<string | null>('reels_video', { path }),
   export: (path: string) => invoke<string>('reels_export', { path }),
+  voiceTools: (refresh = false) => invoke<VoiceTools>('reels_voice_tools', { refresh }),
+  installVoice: () => invoke<VoiceTools>('reels_voice_install'),
+  remix: (path: string) => invoke<string>('reels_remix', { path }),
+  styles: () => invoke<ReelStyle[]>('reels_styles'),
+  applyStyle: (path: string, id: string) => invoke<void>('reels_apply_style', { path, id }),
+  voiceSample: (speaker: string, text: string) => invoke<string>('reels_voice_sample', { speaker, text }),
+  thumbs: (path: string) => invoke<{ t: number; file: string }[]>('reels_thumbs', { path }),
+  previewAudio: (path: string) => invoke<string | null>('reels_preview_audio', { path }),
 };
 
 export const buildApi = {

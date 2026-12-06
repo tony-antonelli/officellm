@@ -425,7 +425,7 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
         <div className="splitter" onMouseDown={startDrag} />
         </>}
         {m.kind === 'reels'
-          ? <ReelsPanel path={path} m={m} build={build} />
+          ? <ReelsPanel path={path} m={m} build={build} onAttach={attachFromPdf} onPlugins={() => setView({ kind: 'plugins' })} />
           : m.kind === 'slides'
           ? <SlidesPanel path={path} m={m} build={build} onAttach={attachFromPdf} onSource={openSource}
             canComment={shared && !joining} notes={notes} onChanged={() => setCommentRev((n) => n + 1)} />

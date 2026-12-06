@@ -49,7 +49,9 @@
       "icons/icon.ico"
     ],
     "resources": {
-      "../resources/doc-types.json": "doc-types.json"
+      "../resources/doc-types.json": "doc-types.json",
+      "../resources/reels/styles": "reels/styles",
+      "../resources/reels/fonts": "reels/fonts"
     },
     "macOS": {
       "signingIdentity": "-"

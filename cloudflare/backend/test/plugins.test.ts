@@ -71,4 +71,48 @@ describe('plugin market', () => {
     expect((await call('/admin/market/plugins/tool', { method: 'DELETE', headers: auth })).status).toBe(200);
     expect((await call('/v1/market/plugins/tool')).status).toBe(404);
   });
+
+  it('assembles a large build uploaded in parts', async () => {
+    const auth = { authorization: `Bearer ${ADMIN}` };
+    const q = '?platform=darwin-aarch64&version=1.0.0';
+    const first = new Uint8Array(5 * 1024 * 1024);
+    first.set([0x50, 0x4b, 0x03, 0x04]);
+    const second = new TextEncoder().encode('tail');
+    expect((await call(`/admin/market/plugins/voice/uploads${q}`, { method: 'POST', headers: { authorization: 'Bearer wrong' } })).status).toBe(401);
+    const started = (await (await call(`/admin/market/plugins/voice/uploads${q}`, { method: 'POST', headers: auth })).json()) as { uploadId: string };
+    const parts = [];
+    for (const [n, body] of [[1, first], [2, second]] as const) {
+      const res = await call(`/admin/market/plugins/voice/uploads/${started.uploadId}/${n}${q}`, { method: 'PUT', headers: auth, body });
+      expect(res.status).toBe(200);
+      parts.push(await res.json());
+    }
+    const sha256 = 'a'.repeat(64);
+    const done = await call(`/admin/market/plugins/voice/uploads/${started.uploadId}/complete${q}`, {
+      method: 'POST',
+      headers: { ...auth, 'x-plugin-meta': meta(), 'content-type': 'application/json' },
+      body: JSON.stringify({ parts, sha256 }),
+    });
+    expect(done.status).toBe(200);
+    const plugin = ((await done.json()) as { plugin: Plugin }).plugin;
+    expect(plugin).toMatchObject({ id: 'voice', platforms: ['darwin-aarch64'], size: first.length + second.length });
+    const got = await call('/v1/market/plugins/voice/archive?platform=darwin-aarch64');
+    expect(got.headers.get('x-plugin-sha256')).toBe(sha256);
+    expect((await got.arrayBuffer()).byteLength).toBe(first.length + second.length);
+  });
+
+  it('refuses to finish a multipart build that is not a zip', async () => {
+    const auth = { authorization: `Bearer ${ADMIN}` };
+    const q = '?platform=any&version=1.0.0';
+    const started = (await (await call(`/admin/market/plugins/junk/uploads${q}`, { method: 'POST', headers: auth })).json()) as { uploadId: string };
+    const part = await (await call(`/admin/market/plugins/junk/uploads/${started.uploadId}/1${q}`, {
+      method: 'PUT', headers: auth, body: new TextEncoder().encode('not a zip'),
+    })).json();
+    const res = await call(`/admin/market/plugins/junk/uploads/${started.uploadId}/complete${q}`, {
+      method: 'POST',
+      headers: { ...auth, 'x-plugin-meta': meta(), 'content-type': 'application/json' },
+      body: JSON.stringify({ parts: [part], sha256: 'b'.repeat(64) }),
+    });
+    expect(res.status).toBe(400);
+    expect(await env.BUCKET.head('market/plugins/junk/any/1.0.0.zip')).toBeNull();
+  });
 });

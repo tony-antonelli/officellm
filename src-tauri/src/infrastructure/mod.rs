@@ -22,6 +22,8 @@ pub mod oflm;
 pub mod opener;
 pub mod packages;
 pub mod reels;
+pub mod edge_tts;
+pub mod reels_audio;
 pub mod reels_runtime;
 pub mod run_host;
 pub mod runtimes;

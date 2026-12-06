@@ -63,6 +63,7 @@ fn bundled_root(app: &tauri::AppHandle) -> PathBuf {
 }
 
 fn compose(app: &tauri::AppHandle) -> AppState {
+    infrastructure::reels::init_assets(bundled_root(app).join("reels"));
     let store = Arc::new(FsProjectStore::default());
     let sink = Arc::new(TauriEvents::new(app.clone()));
     let compilers = Compilers::default()
@@ -166,8 +167,6 @@ fn compose(app: &tauri::AppHandle) -> AppState {
     let tools = Arc::new(AppTools {
         projects: projects.clone(),
         skills: skills.clone(),
-        plugins: Some(plugins.clone()),
-        chats: Some(chats.clone()),
         ui: Arc::new(TauriUi::new(app.clone())),
         llms: Arc::new(move || detect_src.detect()),
         projects_dir: default_projects_dir(),
@@ -448,6 +447,14 @@ pub fn run() {
             commands::reels::reels_bundle,
             commands::reels::reels_video,
             commands::reels::reels_export,
+            commands::reels::reels_voice_tools,
+            commands::reels::reels_voice_install,
+            commands::reels::reels_remix,
+            commands::reels::reels_preview_audio,
+            commands::reels::reels_thumbs,
+            commands::reels::reels_voice_sample,
+            commands::reels::reels_styles,
+            commands::reels::reels_apply_style,
             commands::runtimes::runtime_status,
             commands::runtimes::runtime_install,
             commands::runtimes::runtime_login,

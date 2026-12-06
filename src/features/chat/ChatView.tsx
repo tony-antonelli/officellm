@@ -12,7 +12,7 @@ import type { Access, Conversation, FileRef, Llm, TurnOptions } from '../../shar
 import Pick from './Pick';
 import SuggestionBar from './SuggestionBar';
 import { IBolt, IClose, IEdit, IFile, IList, IPlus, IShield, ISpark, IUser } from '../../shared/ui/Icons';
-import { filesToAttachments, packMessage, slideWhere, whereText, type Attachment, type Display } from './attachments';
+import { filesToAttachments, packMessage, reelWhere, slideWhere, whereText, type Attachment, type Display } from './attachments';
 
 const ACCESS_ICON: Record<Access, ReactNode> = {
   plan: <IList size={14} />, edit: <IEdit size={14} />, auto: <IShield size={14} />, full: <IBolt size={14} />,
@@ -100,10 +100,12 @@ export default function ChatView(props: {
                 <div key={a.id} className={`chip ${a.type === 'file' ? 'file' : ''}`}>
                   {a.type === 'file'
                     ? (a.preview ? <img src={a.preview} alt="" /> : <span className="file-ic"><IFile /></span>)
-                    : a.type !== 'slide' && a.url ? <img src={a.url} alt="" /> : null}
+                    : a.type !== 'slide' && a.type !== 'reel' && a.url ? <img src={a.url} alt="" /> : null}
                   <div className="chip-main">
                     {a.type === 'file'
                       ? <><div className="chip-name">{a.name}</div><div className="chip-where">{fmtSize(a.size)}</div></>
+                      : a.type === 'reel'
+                        ? <><div className="chip-where">{reelWhere(a)}</div><div className="chip-text" title={a.text}>{a.text || t.reels.frame}</div></>
                       : a.type === 'slide'
                         ? <><div className="chip-where">{`${a.mode === 'region' ? t.chat.region : t.chat.element} · ` + slideWhere(a)}</div><div className="chip-text" title={a.text || a.selector}>{a.text || a.selector}</div></>
                         : <><div className="chip-where">{`${a.type === 'region' ? t.chat.region : t.chat.selection} · ` + whereText(a)}</div><div className="chip-text" title={a.text}>{a.text || t.chat.noText}</div></>}

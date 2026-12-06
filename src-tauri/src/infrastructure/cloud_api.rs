@@ -61,6 +61,7 @@ fn gunzip(bytes: &[u8]) -> CloudResult<Vec<u8>> {
 pub struct HttpCloud {
     base: String,
     agent: ureq::Agent,
+    download: ureq::Agent,
     bulk: ureq::Agent,
 }
 
@@ -89,7 +90,7 @@ impl From<User> for Account {
 
 const MAX_ARCHIVE: u64 = 60 * 1024 * 1024;
 
-const MAX_PLUGIN_ARCHIVE: u64 = 110 * 1024 * 1024;
+const MAX_PLUGIN_ARCHIVE: u64 = 4 * 1024 * 1024 * 1024;
 
 #[derive(Deserialize)]
 struct PluginList {
@@ -141,10 +142,16 @@ impl HttpCloud {
             .timeout_global(Some(Duration::from_secs(600)))
             .build()
             .into();
+        let download = ureq::Agent::config_builder()
+            .timeout_connect(Some(Duration::from_secs(20)))
+            .timeout_recv_response(Some(Duration::from_secs(60)))
+            .build()
+            .into();
         Self {
             base: base.trim_end_matches('/').to_string(),
             agent,
             bulk,
+            download,
         }
     }
 
@@ -298,7 +305,7 @@ impl PluginMarket for HttpCloud {
     ) -> AppResult<PluginArchive> {
         let path = format!("/v1/market/plugins/{}/archive", urlencoding_path(id));
         let mut r = match self
-            .agent
+            .download
             .get(self.url(&path))
             .query("platform", platform)
             .call()
