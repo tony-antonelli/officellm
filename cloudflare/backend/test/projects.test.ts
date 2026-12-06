@@ -532,3 +532,19 @@ describe('share links', () => {
     expect((await app.request(`${BASE}/v1/shared/${on.token}/file`, {}, env)).status).toBe(404);
   });
 });
+
+describe('shared slide files', () => {
+  it('redirects a top-level visit to the share page instead of rendering the html', async () => {
+    const a = await user('chu2');
+    const p = (await (await a.json('/v1/projects', 'POST', { name: 'Slides', kind: 'slides' })).json()) as { id: string };
+    const on = (await (await a.call(`/v1/projects/${p.id}/share`, { method: 'POST' })).json()) as { token: string };
+    await a.call(`/v1/projects/${p.id}/share/build?kind=html`, { method: 'PUT', body: bytes('<p>deck</p>') });
+    const top = await app.request(`${BASE}/v1/shared/${on.token}/file`, { headers: { 'sec-fetch-dest': 'document' } }, env);
+    expect(top.status).toBe(302);
+    expect(top.headers.get('location')).toBe(`https://officellm.vn/s/${on.token}`);
+    const framed = await app.request(`${BASE}/v1/shared/${on.token}/file`, { headers: { 'sec-fetch-dest': 'iframe' } }, env);
+    expect(framed.status).toBe(200);
+    expect(await framed.text()).toBe('<p>deck</p>');
+    expect((await app.request(`${BASE}/v1/shared/${on.token}/file`, {}, env)).status).toBe(200);
+  });
+});

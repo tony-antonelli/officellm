@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import type { AppEnv, Bindings } from '../env';
 import { requireUser } from '../sessions';
+import { limitsFor } from '../limits';
 
 const MAX_KEY = 512;
 const LIST_LIMIT = 1000;
@@ -27,6 +28,17 @@ const describe = (prefix: string, o: R2Object) => ({
   uploadedAt: o.uploaded.getTime(),
   contentType: o.httpMetadata?.contentType ?? null,
 });
+
+async function usedBytes(env: Bindings, prefix: string, skip: string) {
+  let total = 0;
+  let cursor: string | undefined;
+  do {
+    const page = await env.BUCKET.list({ prefix, cursor, limit: LIST_LIMIT });
+    for (const o of page.objects) if (o.key !== skip) total += o.size;
+    cursor = page.truncated ? page.cursor : undefined;
+  } while (cursor);
+  return total;
+}
 
 export async function deleteAllFiles(env: Bindings, userId: string) {
   const prefix = prefixOf(userId);
@@ -62,6 +74,9 @@ files.put('/:path{.+}', async (c) => {
   const body = c.req.raw.body;
   if (!body && length > 0) return c.json({ error: 'empty_body' }, 400);
   const prefix = prefixOf(c.get('user').id);
+  const { resourceBytes } = await limitsFor(c.env, c.get('user').id);
+  const used = await usedBytes(c.env, prefix, prefix + path);
+  if (used + length > resourceBytes) return c.json({ error: 'quota_exceeded', limit: resourceBytes, used }, 413);
   const stored = await c.env.BUCKET.put(prefix + path, body ?? new Uint8Array(), {
     httpMetadata: { contentType: c.req.header('content-type') || 'application/octet-stream' },
     onlyIf: c.req.header('if-match') ? { etagMatches: c.req.header('if-match') } : undefined,

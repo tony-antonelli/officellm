@@ -65,6 +65,10 @@ fn bundled_root(app: &tauri::AppHandle) -> PathBuf {
 
 fn compose(app: &tauri::AppHandle) -> AppState {
     infrastructure::reels::init_assets(bundled_root(app).join("reels"));
+    commands::allow_dir(app, &bundled_root(app));
+    let samples = std::env::temp_dir().join("officellm-voice-samples");
+    let _ = std::fs::create_dir_all(&samples);
+    commands::allow_dir(app, &samples);
     let store = Arc::new(FsProjectStore::default());
     let sink = Arc::new(TauriEvents::new(app.clone()));
     let compilers = Compilers::default()

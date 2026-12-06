@@ -188,6 +188,18 @@ describe('files', () => {
     method: 'PUT', headers: bearer(token, { 'content-type': 'text/plain', 'content-length': String(new TextEncoder().encode(text).length) }), body: text,
   });
 
+  it('caps the total size of a user\'s files by plan', async () => {
+    const a = await login('google', { id: 'g-quota', email: 'quota@example.com', name: 'Q' });
+    vi.restoreAllMocks();
+    await env.DB.prepare("INSERT INTO plans (email, plan, project_mb, created_at) VALUES ('quota@example.com', 'tiny', 1, 0)").run();
+    const big = 'x'.repeat(600 * 1024);
+    expect((await put(a.token, 'a.bin', big)).status).toBe(201);
+    expect((await put(a.token, 'a.bin', big)).status).toBe(201);
+    const over = await put(a.token, 'b.bin', big);
+    expect(over.status).toBe(413);
+    expect(((await over.json()) as { error: string }).error).toBe('quota_exceeded');
+  });
+
   it('uploads, lists, downloads and deletes per user', async () => {
     const a = await login('google', { id: 'g-10', email: 'j@example.com', name: 'J' });
     vi.restoreAllMocks();

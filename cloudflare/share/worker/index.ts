@@ -15,6 +15,7 @@ async function proxy(env: Env, req: Request, path: string) {
   const headers = new Headers();
   const etag = req.headers.get('if-none-match');
   if (etag) headers.set('if-none-match', etag);
+  headers.set('sec-fetch-dest', 'iframe');
   const res = await fetch(`${env.API_URL}${path}`, { headers, cf: { cacheTtl: 0 } });
   const out = new Headers(res.headers);
   out.delete('set-cookie');
@@ -54,8 +55,7 @@ async function page(env: Env, req: Request, token: string) {
   return new Response(res.body, { status: info ? 200 : 404, headers });
 }
 
-export default {
-  async fetch(req: Request, env: Env): Promise<Response> {
+async function route(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
     if (req.method !== 'GET' && req.method !== 'HEAD') return new Response('Method not allowed', { status: 405 });
     if (STATIC.test(url.pathname)) return env.ASSETS.fetch(req);
@@ -64,7 +64,24 @@ export default {
     const token = parts[1];
     if (parts.length === 2) return page(env, req, token);
     if (parts.length === 3 && parts[2] === 'api') return proxy(env, req, `/v1/shared/${token}`);
-    if (parts.length === 3 && parts[2] === 'file') return proxy(env, req, `/v1/shared/${token}/file`);
+    if (parts.length === 3 && parts[2] === 'file') {
+      const res = await proxy(env, req, `/v1/shared/${token}/file`);
+      const dest = req.headers.get('sec-fetch-dest');
+      const html = (res.headers.get('content-type') ?? '').startsWith('text/html');
+      if (html && dest !== 'iframe' && dest !== 'empty') {
+        await res.body?.cancel();
+        return Response.redirect(new URL(`/s/${token}`, req.url).toString(), 302);
+      }
+      return res;
+    }
     return new Response('Not found', { status: 404 });
+}
+
+export default {
+  async fetch(req: Request, env: Env): Promise<Response> {
+    const res = await route(req, env);
+    const out = new Response(res.body, res);
+    out.headers.set('x-robots-tag', 'noindex, nofollow, noarchive');
+    return out;
   },
 } satisfies ExportedHandler<Env>;

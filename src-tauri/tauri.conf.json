@@ -31,8 +31,10 @@
       "assetProtocol": {
         "enable": true,
         "scope": [
-          "**",
-          "**/.officellm/attachments/*"
+          "$APPDATA/**",
+          "$APPLOCALDATA/**",
+          "$APPCACHE/**",
+          "$RESOURCE/**"
         ]
       }
     }

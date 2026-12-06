@@ -262,7 +262,8 @@ impl ProjectCloud for FakeCloud {
         if !s.shared {
             return Err(CloudFail::NotFound);
         }
-        s.share_builds.push((kind.into(), String::from_utf8_lossy(bytes).into()));
+        s.share_builds
+            .push((kind.into(), String::from_utf8_lossy(bytes).into()));
         Ok(())
     }
 

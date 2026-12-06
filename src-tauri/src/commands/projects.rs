@@ -18,9 +18,13 @@ pub struct Created {
 }
 
 #[tauri::command]
-pub async fn list_recent(s: State<'_, AppState>) -> AppResult<Vec<Recent>> {
+pub async fn list_recent(app: tauri::AppHandle, s: State<'_, AppState>) -> AppResult<Vec<Recent>> {
     let s = s.inner().clone();
-    super::off_ui(move || Ok(s.projects.list_recent())).await
+    let list = super::off_ui(move || Ok(s.projects.list_recent())).await?;
+    for r in list.iter().filter(|r| r.exists) {
+        super::allow_dir(&app, Path::new(&r.path));
+    }
+    Ok(list)
 }
 
 #[tauri::command]
@@ -62,6 +66,7 @@ pub fn default_parent_dir() -> String {
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn create_project(
+    app: tauri::AppHandle,
     s: State<'_, AppState>,
     name: String,
     parent: String,
@@ -88,6 +93,7 @@ pub async fn create_project(
         })
     })
     .await
+    .inspect(|c| super::allow_dir(&app, Path::new(&c.path)))
 }
 
 #[tauri::command]
@@ -105,9 +111,16 @@ pub async fn suggest_extensions(
 }
 
 #[tauri::command]
-pub async fn open_project(s: State<'_, AppState>, path: String) -> AppResult<Manifest> {
+pub async fn open_project(
+    app: tauri::AppHandle,
+    s: State<'_, AppState>,
+    path: String,
+) -> AppResult<Manifest> {
     let s = s.inner().clone();
-    super::off_ui(move || s.projects.open(Path::new(&path))).await
+    let dir = PathBuf::from(&path);
+    let m = super::off_ui(move || s.projects.open(Path::new(&path))).await?;
+    super::allow_dir(&app, &dir);
+    Ok(m)
 }
 
 fn changes_shared(op: &ProjectCommand) -> bool {
@@ -233,9 +246,17 @@ pub async fn export_pdf(s: State<'_, AppState>, path: String, dest: String) -> A
 }
 
 #[tauri::command]
-pub async fn file_info(s: State<'_, AppState>, paths: Vec<String>) -> AppResult<Vec<FileStat>> {
+pub async fn file_info(
+    app: tauri::AppHandle,
+    s: State<'_, AppState>,
+    paths: Vec<String>,
+) -> AppResult<Vec<FileStat>> {
     let s = s.inner().clone();
-    super::off_ui(move || Ok(s.projects.stat(&paths))).await
+    let list = super::off_ui(move || Ok(s.projects.stat(&paths))).await?;
+    for f in list.iter().filter(|f| !f.is_dir) {
+        super::allow_preview(&app, Path::new(&f.path));
+    }
+    Ok(list)
 }
 
 #[tauri::command]

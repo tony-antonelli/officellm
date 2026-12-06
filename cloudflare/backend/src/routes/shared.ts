@@ -1,9 +1,14 @@
 import { Hono } from 'hono';
 import type { AppEnv } from '../env';
 import { requireUser } from '../sessions';
-import { SHARE_TOKEN, shareByToken, shareKey } from '../shares';
+import { SHARE_TOKEN, shareByToken, shareKey, shareUrl } from '../shares';
 
 export const shared = new Hono<AppEnv>();
+
+shared.use('*', async (c, next) => {
+  await next();
+  c.res.headers.set('x-robots-tag', 'noindex, nofollow, noarchive');
+});
 
 const SANDBOX = "sandbox allow-scripts allow-popups; default-src 'none'; img-src data: blob:; media-src data: blob:; font-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'";
 
@@ -26,6 +31,8 @@ shared.get('/:token/file', async (c) => {
   if (!SHARE_TOKEN.test(token)) return c.json({ error: 'not_found' }, 404);
   const s = await shareByToken(c.env, token);
   if (!s?.build_hash) return c.json({ error: 'not_found' }, 404);
+  const dest = c.req.header('sec-fetch-dest');
+  if (s.build_kind !== 'pdf' && dest && dest !== 'iframe' && dest !== 'empty') return c.redirect(shareUrl(c.env, token), 302);
   const obj = await c.env.BUCKET.get(shareKey(s.project_id));
   if (!obj) return c.json({ error: 'not_found' }, 404);
   const pdf = s.build_kind === 'pdf';

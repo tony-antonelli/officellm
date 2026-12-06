@@ -63,3 +63,23 @@ impl AppState {
         Ok(true)
     }
 }
+
+const PREVIEW_EXT: [&str; 8] = ["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "avif"];
+
+pub(crate) fn allow_dir(app: &tauri::AppHandle, dir: &std::path::Path) {
+    use tauri::Manager;
+    if dir.is_dir() {
+        let _ = app.asset_protocol_scope().allow_directory(dir, true);
+    }
+}
+
+pub(crate) fn allow_preview(app: &tauri::AppHandle, file: &std::path::Path) {
+    use tauri::Manager;
+    let image = file
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .is_some_and(|e| PREVIEW_EXT.contains(&e.as_str()));
+    if image && file.is_file() {
+        let _ = app.asset_protocol_scope().allow_file(file);
+    }
+}
