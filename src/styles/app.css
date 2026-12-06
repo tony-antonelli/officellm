@@ -24,7 +24,7 @@ body.resizing * { pointer-events: none !important; }
 .tabs { position: relative; display: flex; align-items: center; gap: 2px; min-width: 0; flex: 0 1 auto; overflow-x: auto; scrollbar-width: none; }
 .tabs::-webkit-scrollbar { display: none; }
 .tab {
-  position: relative; flex: 0 1 200px; min-width: 96px; max-width: 220px; height: 30px; display: flex; align-items: center; gap: 6px;
+  position: relative; flex: 0 1 auto; width: 200px; min-width: 120px; max-width: 220px; height: 30px; display: flex; align-items: center; gap: 6px;
   padding: 0 6px 0 10px; border-radius: 8px; color: var(--muted); font-size: 12.5px; cursor: default; transition: background-color .12s, color .12s;
 }
 .tab.sep::before { content: ''; position: absolute; left: -2px; top: 9px; bottom: 9px; width: 1px; background: var(--line-2); }

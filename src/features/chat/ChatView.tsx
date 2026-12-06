@@ -23,6 +23,7 @@ export type SendFn = (prompt: string, display: Display, files: FileRef[], option
 export default function ChatView(props: {
   path: string;
   slides?: boolean;
+  reels?: boolean;
   conv: Conversation | null;
   draftLlm: string;
   setDraftLlm: (id: string) => void;
@@ -180,7 +181,9 @@ export default function ChatView(props: {
               )}
           </div>
         </div>
-        {props.slides
+        {props.reels
+          ? <div className="hint">{t.chat.hintReels}</div>
+          : props.slides
           ? <div className="hint"><kbd>V</kbd>{t.chat.hintSlides}<kbd>R</kbd>{t.chat.hintSlidesAfter}</div>
           : <div className="hint">{t.chat.hintBefore}<kbd>⌘L</kbd>{t.chat.hintMiddle}<kbd>R</kbd>{t.chat.hintAfter}</div>}
       </div>

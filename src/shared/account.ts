@@ -14,12 +14,20 @@ export type AccountStore = {
 let state: AccountStore = { loaded: false, onboarded: false, account: null, server: '', signingIn: null };
 const subscribers = new Set<() => void>();
 
+const sameProfile = (a: Account, b: Account) =>
+  a.id === b.id && a.name === b.name && a.email === b.email && a.avatarUrl === b.avatarUrl && a.provider === b.provider;
+
+const optional = (who: Identify, key: string, value: string | null) =>
+  value ? who.set(key, value) : who.unset(key);
+
 const track = (before: Account | null, after: Account | null) => {
   if (after) {
+    if (before && before.id !== after.id) reset();
     if (before?.id !== after.id) setUserId(after.id);
-    if (before?.id === after.id && before.name === after.name && before.email === after.email && before.provider === after.provider) return;
+    if (before && sameProfile(before, after)) return;
     const who = new Identify().set('name', after.name).set('provider', String(after.provider));
-    if (after.email) who.set('email', after.email);
+    optional(who, 'email', after.email);
+    optional(who, 'avatar', after.avatarUrl);
     identify(who);
   } else if (before) {
     reset();

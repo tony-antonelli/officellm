@@ -357,7 +357,7 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
   const chatTitle = conv ? conv.title : t.panel.newConversation;
   const chatView = (
     <ChatView
-      path={path} slides={m.kind === 'slides'} conv={conv} llms={llms} draftLlm={draftLlm || m.llm} setDraftLlm={setDraftLlm}
+      path={path} slides={m.kind === 'slides'} reels={m.kind === 'reels'} conv={conv} llms={llms} draftLlm={draftLlm || m.llm} setDraftLlm={setDraftLlm}
       agentId={conv ? convAgents[conv.id] || WRITER : draftAgent} setDraftAgent={setDraftAgent}
       mount={chat.mount}
       running={!!activeConv && chat.running.has(activeConv)}

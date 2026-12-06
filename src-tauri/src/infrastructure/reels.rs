@@ -49,7 +49,7 @@ const CHECK_JS: &str = r#"(() => {
     if (b.left < stage.left - 2 || b.right > stage.right + 2 || b.top < stage.top - 2 || b.bottom > stage.bottom + 2) out.push({ issue: 'outside-frame', text: short });
     if (el.scrollWidth > el.clientWidth + 2 && cs.overflow !== 'visible') out.push({ issue: 'clipped', text: short });
     const fam = cs.fontFamily.split(',')[0].trim().replace(/["']/g, '');
-    if (document.fonts && !['serif', 'sans-serif', 'monospace', 'system-ui', 'cursive'].includes(fam) && !document.fonts.check(`${size}px "${fam}"`, text)) out.push({ issue: 'font-missing', text: short, font: fam });
+    if (document.fonts && !['serif', 'sans-serif', 'monospace', 'system-ui', 'cursive'].includes(fam) && ![...document.fonts].some((f) => f.family.replace(/["']/g, '') === fam && f.status === 'loaded')) out.push({ issue: 'font-missing', text: short, font: fam });
   }
   return out;
 })()"#;
@@ -930,6 +930,34 @@ mod tests {
         let (_, _, errors) = bundle(&d, &manifest()).unwrap();
         assert!(!errors.is_empty());
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    #[ignore]
+    fn checks_template_frames() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../content/resources/templates");
+        let only = std::env::var("REELS_ONLY").unwrap_or_else(|_| "reels-".into());
+        let out = std::env::temp_dir().join("reels-check");
+        let mut ids: Vec<String> = std::fs::read_dir(&root)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .filter(|n| n.starts_with(&only))
+            .collect();
+        ids.sort();
+        for id in ids {
+            let d = std::env::temp_dir().join(format!("reels-check-{}", uuid::Uuid::new_v4()));
+            super::super::system::copy_dir(&root.join(&id).join("files"), &d).unwrap();
+            thumbs(&d, &manifest()).unwrap();
+            let dest = out.join(&id);
+            std::fs::create_dir_all(&dest).unwrap();
+            std::fs::copy(d.join("build/check.json"), dest.join("check.json")).unwrap();
+            for e in std::fs::read_dir(d.join("build/frames")).unwrap().flatten() {
+                std::fs::copy(e.path(), dest.join(e.file_name())).unwrap();
+            }
+            eprintln!("{id}");
+            let _ = std::fs::remove_dir_all(&d);
+        }
     }
 
     #[test]

@@ -18,6 +18,18 @@ packages, and in the crate sources on crates.io for Rust crates.
 | Amplitude SDK (`@amplitude/unified`) | 1.x | MIT | https://github.com/amplitude/Amplitude-TypeScript |
 | Newsreader font (`@fontsource-variable/newsreader`) | 5.x | SIL Open Font License 1.1 | https://github.com/productiontype/Newsreader |
 
+## Reels engine
+
+The Reels project type (short vertical videos) is based on the work below. Its license texts ship in
+`resources/reels/` and in each reels template's `files/fonts/` folder.
+
+| Component | Version | License | Source |
+|---|---|---|---|
+| lumreels (reels engine), Copyright (c) 2026 Lumtek | | MIT | `resources/reels/LICENSE-lumreels` |
+| three.js | r187 | MIT | https://github.com/mrdoob/three.js |
+| GSAP (GreenSock Animation Platform) | 3.15.1 | GreenSock standard "no charge" license | https://gsap.com/standard-license |
+| Fonts used by the reels styles (Alfa Slab One, Anton, Baloo 2, Be Vietnam Pro, Bungee, Grenze Gotisch, IBM Plex Mono, JetBrains Mono, Lobster, Lora, Mali, Manrope, Montserrat, Nunito, Oswald, Pacifico, Patrick Hand, Playfair Display, Space Grotesk, Space Mono, VT323) | | SIL Open Font License 1.1 | `content/resources/templates/reels-*/files/fonts/` |
+
 ## Rust crates
 
 The desktop app is built from several hundred Rust crates. Almost all are licensed under MIT, Apache-2.0 or both;

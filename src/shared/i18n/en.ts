@@ -316,6 +316,7 @@ export const en: Dict = {
     hintBefore: 'Select text in the PDF, then ',
     hintMiddle: ' to add it to the chat · ',
     hintAfter: ' to select a region · drag files here',
+    hintReels: 'Pause on the scene to fix, then click “Send this frame to AI” · drag files here',
     hintSlides: ' picks an element, ',
     hintSlidesAfter: ' marks a region on the slide to edit exactly there · drag files here',
     page: (label) => `Page ${label}`,

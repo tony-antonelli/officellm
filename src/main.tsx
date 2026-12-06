@@ -13,7 +13,7 @@ if (!amplitudeKey) {
 } else {
   initAll(amplitudeKey, {
     serverZone: 'US',
-    analytics: { autocapture: true },
+    analytics: { autocapture: true, identityStorage: 'localStorage' },
     sessionReplay: { sampleRate: 1 },
   });
 }

@@ -312,6 +312,7 @@ export const vi = {
     hintBefore: 'Chọn chữ trên PDF rồi nhấn ',
     hintMiddle: ' để gửi vào chat · ',
     hintAfter: ' để khoanh vùng · kéo thả tệp vào đây',
+    hintReels: 'Dừng ở cảnh cần sửa rồi bấm “Gửi khung này cho AI” · kéo thả tệp vào đây',
     hintSlides: ' chọn một phần, ',
     hintSlidesAfter: ' khoanh vùng trên slide để sửa đúng chỗ · kéo thả tệp vào đây',
     page: (label: string) => `Trang ${label}`,

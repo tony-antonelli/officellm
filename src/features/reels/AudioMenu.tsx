@@ -1,3 +1,4 @@
+import Select from '../../shared/ui/Select';
 import { useEffect, useRef, useState } from 'react';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { buildApi, filesApi, reelsApi } from '../../shared/api/client';
@@ -69,31 +70,27 @@ export default function AudioMenu({ path, file, offline, onClose }: { path: stri
       </header>
       {!doc ? <div className="muted">{error || '…'}</div> : <>
         <label>{r.music}</label>
-        <select value={music} onChange={(e) => save((x) => {
-          if (e.target.value === 'none') { x.musicOff = true; return; }
+        <Select ariaLabel={r.music} value={music} onChange={(v) => save((x) => {
+          if (v === 'none') { x.musicOff = true; return; }
           x.musicOff = false;
-          x.music = { ...(x.music || {}), style: e.target.value };
-        })}>
-          <option value="none">{r.noMusic}</option>
-          {MUSIC.map((m) => <option key={m.id} value={m.id}>{m.id} · {m.note}</option>)}
-        </select>
+          x.music = { ...(x.music || {}), style: v };
+        })} options={[
+          { value: 'none', label: r.noMusic },
+          ...MUSIC.map((m) => ({ value: m.id, label: m.id, hint: m.note })),
+        ]} />
 
         <label>{r.voice}</label>
         <div className="reels-audio-row">
-          <select value={voice} onChange={(e) => save((x) => {
-            if (e.target.value === 'none') { x.voiceOff = true; return; }
+          <Select ariaLabel={r.voice} value={voice} onChange={(v) => save((x) => {
+            if (v === 'none') { x.voiceOff = true; return; }
             x.voiceOff = false;
             x.voice = { ...(x.voice || { lines: [] }) };
-            if (e.target.value === 'auto') delete x.voice.speaker; else x.voice.speaker = e.target.value;
-          })}>
-            <option value="none">{r.noVoice}</option>
-            <option value="auto">{r.autoVoice}</option>
-            {groups.map(([label, list]) => (
-              <optgroup key={label} label={label}>
-                {list.map((v) => <option key={v.id} value={v.id}>{v.name} · {v.note}</option>)}
-              </optgroup>
-            ))}
-          </select>
+            if (v === 'auto') delete x.voice.speaker; else x.voice.speaker = v;
+          })} options={[
+            { value: 'none', label: r.noVoice },
+            { value: 'auto', label: r.autoVoice },
+            ...groups.flatMap(([label, list]) => list.map((v) => ({ value: v.id, label: v.name, hint: `${label} · ${v.note}` }))),
+          ]} />
           <button className="icon-btn" disabled={!!playing || voice === 'none' || voice === 'auto'} onClick={() => sample(voice)} title={r.listen}>
             {playing ? <span className="spinner sm" /> : <IPlay />}
           </button>
