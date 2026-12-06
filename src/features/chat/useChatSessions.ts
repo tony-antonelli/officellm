@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { chatApi, projectsApi } from '../../shared/api/client';
-import { getT } from '../../shared/i18n';
 import { useSettings } from '../../shared/settings';
 import { onChatEvent } from '../../shared/api/events';
 import type { ChatEvent, FileRef, LogEntry, TurnOptions } from '../../shared/types';
@@ -59,7 +58,7 @@ export function useChatSessions(opts: {
     const conv = optsRef.current.active();
     if (!conv) {
       const draft = storeFor(DRAFT);
-      if (!draft.loaded) { draft.thread.contextDraft(getT().chat.suggestions); draft.loaded = true; }
+      draft.loaded = true;
       el.replaceChildren(draft.el);
       return;
     }
@@ -94,8 +93,6 @@ export function useChatSessions(opts: {
         break;
     }
   }), [path]);
-
-  const draftPurpose = (fallback: string): string => stores.current.get(DRAFT)?.thread.takeDraftPurpose(fallback) || fallback;
 
   const adoptDraft = (conv: string) => {
     const draft = stores.current.get(DRAFT);
@@ -132,7 +129,7 @@ export function useChatSessions(opts: {
   };
 
   return {
-    running, waiting, unread, mount, send, draftPurpose, adoptDraft, resetDraft,
+    running, waiting, unread, mount, send, adoptDraft, resetDraft,
     stop: (conv: string) => chatApi.stop(conv),
     forget: (conv: string) => { stores.current.delete(conv); },
   };

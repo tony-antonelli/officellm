@@ -3,7 +3,7 @@ import { useAccount } from '../../shared/account';
 import { ask, save } from '@tauri-apps/plugin-dialog';
 import { revealItemInDir } from '@tauri-apps/plugin-opener';
 import { createPortal } from 'react-dom';
-import { agentsApi, buildApi, filesApi, syncApi } from '../../shared/api/client';
+import { agentsApi, buildApi, filesApi, projectsApi, syncApi } from '../../shared/api/client';
 import type { ProjectMenuAction } from '../../shared/api/events';
 import { saveAsPackage } from '../packages/saveAs';
 import { loadAgents, useAgents, WRITER } from '../../shared/agents';
@@ -16,6 +16,7 @@ import { usePackage } from '../packages/usePackage';
 import type { Comment, Conversation, FileRef, Llm, Peer, Resource, TurnOptions } from '../../shared/types';
 import { AppFrame, type RailBadge } from '../../shared/ui/Frame';
 import { IChat, IChevron, ICode, IExpand, IFloat, IHistory, IImage, IPlus, ISidebar, IPlug, ISkill, ITruth } from '../../shared/ui/Icons';
+import { RBook, REdit } from '../../shared/ui/RailIcons';
 import { useOpenSettings } from '../../shared/ui/SettingsContext';
 import { useTabActive, useTabActiveRef } from '../../shared/ui/TabContext';
 import SkillsManager from '../skills/SkillsManager';
@@ -26,6 +27,7 @@ import HistoryView from '../history/HistoryView';
 import CollabPanel from '../collab/CollabPanel';
 import { filesToAttachments, resourceAttachment, type Attachment, type Display } from '../chat/attachments';
 import { useChatSessions } from '../chat/useChatSessions';
+import { inProject, type CiteHit } from '../chat/Citations';
 import type { Pending } from '../library/AddDialog';
 import ResourcesView from '../library/ResourcesView';
 import TruthView from '../library/TruthView';
@@ -62,6 +64,11 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
   const pkg = usePackage(path, build);
   const [view, setViewRaw] = useState<View>(() => (restore?.wake ? restore.view : { kind: 'chat', conv: null }));
   const [mode, setMode] = useRetained<Mode>(`mode:${path}`, 'chat');
+  const [learnOn, setLearnOn] = useRetained(`learn:${path}`, false);
+  const canLearn = m?.kind === 'docs' || m?.kind === 'slides';
+  const learn = learnOn && canLearn;
+  const learnRef = useRef(learn);
+  learnRef.current = learn;
   const [source, setSource] = useState<SourceState>(EMPTY_SOURCE);
   const setView = (v: View) => {
     if (v.kind === 'chat') setMode('chat');
@@ -174,7 +181,7 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
       const firstLine = display.text.split('\n')[0].slice(0, 120) || t.chat.defaultPurpose;
       try {
         const fixed = agents.list.find((a) => a.id === draftAgent)?.runtime;
-        const c = await project.createConversation(fixed || draftLlm || m.llm, chat.draftPurpose(firstLine));
+        const c = await project.createConversation(fixed || draftLlm || m.llm, firstLine, learnRef.current);
         if (draftAgent !== WRITER) await agentsApi.assign(path, c.id, draftAgent);
         setConvAgents((x) => ({ ...x, [c.id]: draftAgent }));
         conv = c.id;
@@ -194,8 +201,9 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
   const runAgent = async (agentId: string, brief: string) => {
     if (!m) return;
     const llm = agents.list.find((a) => a.id === agentId)?.runtime || draftLlm || m.llm;
+    if (learnRef.current) setLearnOn(false);
     try {
-      const c = await project.createConversation(llm, chat.draftPurpose(brief.split('\n')[0].slice(0, 120)));
+      const c = await project.createConversation(llm, brief.split('\n')[0].slice(0, 120));
       if (agentId !== WRITER) await agentsApi.assign(path, c.id, agentId);
       setConvAgents((x) => ({ ...x, [c.id]: agentId }));
       setView({ kind: 'chat', conv: c.id });
@@ -306,13 +314,50 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
     backToChat();
   };
 
+  const setLearn = (on: boolean) => {
+    if (on === learnRef.current || !m) return;
+    setLearnOn(on);
+    setAttachments([]);
+    setCollab(false);
+    chat.resetDraft();
+    const last = m.conversations.filter((c) => !!c.learn === on && !c.archived).sort((a, b) => b.updated - a.updated)[0];
+    setView({ kind: 'chat', conv: last?.id ?? null });
+  };
+  useEffect(() => {
+    if (!learn || !m) return;
+    if (view.kind !== 'chat' && view.kind !== 'source') { setView({ kind: 'chat', conv: null }); return; }
+    const c = activeConv ? m.conversations.find((x) => x.id === activeConv) : null;
+    if (c && !c.learn) openChat(null);
+  }, [learn, view.kind, activeConv]);
+  const quoteWords = (q: string) => q.split('…')[0]
+    .replace(/\\[a-zA-Z]+\*?(\[[^\]]*\])?/g, ' ').replace(/[{}$~\\%&_^#]/g, ' ')
+    .split(/\s+/).filter(Boolean);
+  const quoteTries = (q: string) => {
+    const w = quoteWords(q);
+    return [...new Set([w.slice(0, 10), w.slice(0, 6), w.slice(-6)].map((x) => x.join(' ')).filter((x) => x.length >= 8))];
+  };
+  const openCite = (h: CiteHit, external: boolean) => {
+    const c = h.check;
+    if (!c?.found || !m) return;
+    const local = inProject(c);
+    const outside = () => projectsApi.openCitation(path, { src: h.src, loc: h.loc, quote: h.quote }).catch((e) => setError(String(e)));
+    if (m.kind === 'slides') {
+      const n = Number(/\d+/.exec(h.loc)?.[0] ?? 0);
+      if (local && n > 0) setSlideGo({ page: n, nonce: Date.now() });
+      else if (external) void outside();
+      return;
+    }
+    const shown = pdf.current?.cite(quoteTries(h.quote), local ? c.page : null);
+    if (external && !local) void shown?.then((ok) => { if (!ok) void outside(); });
+  };
+
   const dropHint = useFileDrop(async (target: DropTarget, paths: string[]) => {
     if (joiningRef.current) return setError(t.dock.viewOnly);
     if (target === 'truth') return setPending({ mode: 'truth', paths });
     if (target === 'resources') return setPending({ mode: 'res-files', paths });
     const stats = await filesApi.stat(paths);
     setAttachments((a) => [...a, ...filesToAttachments(stats)]);
-  });
+  }, () => (learnRef.current ? t.learn.noDrop : ''));
 
   const own = m ? m.conversations.map((c) => c.id) : [];
   const ownUnread = own.filter((id) => chat.unread.has(id)).length;
@@ -364,7 +409,7 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
     if (action === 'search') searchConversations();
     if (action === 'present' && m.kind === 'slides') window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F5' }));
   };
-  const chatTitle = conv ? conv.title : t.panel.newConversation;
+  const chatTitle = conv ? conv.title : learn ? t.learn.newConversation : t.panel.newConversation;
   const chatView = (
     <ChatView
       path={path} slides={m.kind === 'slides'} reels={m.kind === 'reels'} conv={conv} llms={llms} draftLlm={draftLlm || m.llm} setDraftLlm={setDraftLlm}
@@ -375,6 +420,7 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
       attachments={attachments} setAttachments={setAttachments}
       onSend={onSend} onStop={() => activeConv && chat.stop(activeConv)}
       readOnly={joining ? t.dock.viewOnlyShort : undefined}
+      learn={learn} onCite={openCite}
     />
   );
   const collabPanel = covering && <CollabPanel path={path} build={build} syncedAt={sync?.lastSync ?? 0} file={focusFile} line={picked?.line ?? source.line} quote={picked?.quote ?? ''} tabNonce={commentNonce} audit={auditFocus} onComment={() => { setPicked(null); setCommentRev((n) => n + 1); }} onOpen={(f, l) => openSource(f, l)} onPreview={m?.kind === 'slides' ? undefined : (c) => setPdfFocus((f) => ({ id: c.id, nonce: (f?.nonce ?? 0) + 1 }))} onClose={() => setCollab(false)} />;
@@ -388,6 +434,7 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
           path={path} m={m} llms={llms} chatBadge={chatBadge}
           onHome={onHome} panelOpen={panel.open} current={collabMain ? 'collab' : view.kind} onMode={(next) => { if (collabMain) setCollab(false); switchMode(next); }}
           onLibrary={(kind) => { setCollab(false); setView({ kind }); }}
+          learn={learn}
           collab={shared ? { open: collab, onToggle: () => setCollab((open) => { if (!open) setCommentNonce((n) => n + 1); return !open; }) } : undefined}
         />
       )}
@@ -401,6 +448,7 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
           onUpdate={updateConversation} onDelete={deleteConversation}
           onCollapse={panel.toggle} onResizeStart={panel.startResize} pkg={pkg}
           onFork={onOpenProject && fork}
+          learn={learn}
           cover={!collabMain && collabPanel}
         />
       )}
@@ -429,7 +477,7 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
           {view.kind === 'resources' && <ResourcesView path={path} m={m} setM={setManifest} pending={pending} setPending={setPending} onUse={attachResource} />}
           </fieldset>
           </>}
-          {view.kind === 'source' && <SourceView path={path} m={m} build={build} target={view} showSwitcher={!panel.open} shared={shared} syncedAt={sync?.lastSync ?? 0} readOnly={joining} comments={commentRev} onState={setSource}
+          {view.kind === 'source' && <SourceView path={path} m={m} build={build} target={view} showSwitcher={!panel.open} shared={shared} syncedAt={sync?.lastSync ?? 0} readOnly={joining || learn} comments={commentRev} onState={setSource}
             onPick={(p) => { setPicked(p); setCommentNonce((n) => n + 1); setCollab(true); }} />}
         </section>
         <div className="splitter" onMouseDown={startDrag} />
@@ -468,6 +516,12 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
       {dropHint && <div className="drop-hint">{dropHint}</div>}
       <UnsharedNotice m={m} onOpen={() => setView({ kind: 'truth' })} />
       {tabOn && slot && createPortal(<>
+        {canLearn && (
+          <div className="learn-toggle" role="group">
+            <button className={learn ? '' : 'on'} aria-pressed={!learn} title={t.learn.toggleOff} onClick={() => setLearn(false)}><REdit /> {t.learn.edit}</button>
+            <button className={learn ? 'on' : ''} aria-pressed={learn} title={t.learn.toggle} onClick={() => setLearn(true)}><RBook /> {t.learn.learn}</button>
+          </div>
+        )}
         {m.kind !== 'reels' && <ShareMenu path={path} name={m.name} status={sync} setStatus={setSync} people={people} onOpenFile={(f) => openSource(f)} onFork={onOpenProject && fork} onJump={jumpTo} />}
       </>, slot)}
     </AppFrame>

@@ -14,7 +14,7 @@ const SLEEP_MS = 2 * 60_000;
 
 export type PdfComment = { file: string | null; line: number; quote: string; page: number; y: number };
 
-export type PdfHandle = { pane: () => PdfPane | null; goToPage: (n: number) => void };
+export type PdfHandle = { pane: () => PdfPane | null; goToPage: (n: number) => void; find: (q: string) => void; cite: (tries: string[], page?: number | null) => Promise<boolean> };
 
 export default forwardRef<PdfHandle, {
   path: string; name: string; build: BuildState | null; onAttach: (a: any, update?: boolean) => void;
@@ -89,6 +89,15 @@ export default forwardRef<PdfHandle, {
     goToPage: (n: number) => {
       const v = (pane.current as unknown as { viewer?: { pagesCount: number; scrollPageIntoView: (o: { pageNumber: number }) => void } } | null)?.viewer;
       if (v && n >= 1 && n <= v.pagesCount) v.scrollPageIntoView({ pageNumber: n });
+    },
+    find: (q: string) => { void pane.current?.find(q); },
+    cite: async (tries: string[], page?: number | null) => {
+      const p = pane.current;
+      if (!p) return false;
+      for (const q of tries) if (q && await p.locate(q)) return true;
+      const v = (p as unknown as { viewer?: { pagesCount: number; scrollPageIntoView: (o: { pageNumber: number }) => void } }).viewer;
+      if (page && v && page <= v.pagesCount) v.scrollPageIntoView({ pageNumber: page });
+      return false;
     },
   }), []);
 

@@ -161,6 +161,7 @@ pub struct TurnRequest {
     pub env: Vec<(String, String)>,
     pub options: TurnOptions,
     pub tools: Option<ToolServer>,
+    pub learn: bool,
 }
 
 pub const TOOL_SERVER_NAME: &str = "officellm";

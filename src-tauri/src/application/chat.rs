@@ -58,6 +58,7 @@ pub struct ChatService {
     clock_label: fn() -> String,
     shared: Arc<Shared>,
     tools: OnceLock<ToolServer>,
+    questions: Mutex<HashMap<PathBuf, (String, Vec<String>)>>,
 }
 
 pub struct SendTurn {
@@ -89,6 +90,7 @@ impl ChatService {
             clock_label,
             shared: Default::default(),
             tools: OnceLock::new(),
+            questions: Mutex::new(HashMap::new()),
         }
     }
 
@@ -104,13 +106,9 @@ impl ChatService {
         Ok(self.llms.get(llm)?.choices())
     }
 
-    pub fn suggest_extensions(&self, dir: &Path, refresh: bool) -> AppResult<Vec<Suggestion>> {
-        let m = self.store.load(dir)?;
-        if m.description.trim().is_empty() || (m.suggested > 0 && !refresh) {
-            return Ok(m.suggestions);
-        }
-        let runtime = match self.llms.get(&m.llm) {
-            Ok(r) if r.info().available => r,
+    fn helper_runtime(&self, llm: &str) -> AppResult<Arc<dyn crate::ports::AgentRuntime>> {
+        match self.llms.get(llm) {
+            Ok(r) if r.info().available => Ok(r),
             _ => self
                 .llms
                 .all()
@@ -122,8 +120,41 @@ impl ChatService {
                         "Chưa có AI nào trên máy để gợi ý.",
                         "No AI is installed on this computer to make suggestions."
                     ))
-                })?,
-        };
+                }),
+        }
+    }
+
+    pub fn learn_questions(&self, dir: &Path) -> AppResult<Vec<String>> {
+        let m = self.store.load(dir)?;
+        let own = super::learn::headings(&self.store.source_files(dir, &["tex", "md", "typ"]));
+        let knowledge = super::learn::knowledge_outline(self.store.as_ref(), dir);
+        if own.is_empty() && knowledge.is_empty() {
+            return Ok(vec![]);
+        }
+        let prompt =
+            super::learn::questions_prompt(m.kind(), &own, &knowledge, crate::shared::language());
+        if let Some((key, list)) = self.questions.lock().unwrap().get(dir) {
+            if *key == prompt {
+                return Ok(list.clone());
+            }
+        }
+        let runtime = self.helper_runtime(&m.llm)?;
+        let list = super::learn::parse_questions(&suggest::ask(&runtime, prompt.clone())?);
+        if !list.is_empty() {
+            self.questions
+                .lock()
+                .unwrap()
+                .insert(dir.to_path_buf(), (prompt, list.clone()));
+        }
+        Ok(list)
+    }
+
+    pub fn suggest_extensions(&self, dir: &Path, refresh: bool) -> AppResult<Vec<Suggestion>> {
+        let m = self.store.load(dir)?;
+        if m.description.trim().is_empty() || (m.suggested > 0 && !refresh) {
+            return Ok(m.suggestions);
+        }
+        let runtime = self.helper_runtime(&m.llm)?;
         let skills = &self.agents.skills;
         let mut installed: HashSet<(String, String)> = skills
             .list(SkillScope::Project, Some(dir))
@@ -223,6 +254,11 @@ impl ChatService {
             .start(&mut session, runtime.id(), host.id())?;
 
         let assistant = m.kind() == ASSISTANT_KIND;
+        let learn = c.learn && !assistant && matches!(m.kind(), "docs" | "slides");
+        let mut options = options;
+        if learn {
+            options.access = Some(Access::Plan);
+        }
         let src = guide::sources_with_texts(self.store.as_ref(), &dir, &m);
         if !assistant {
             let _ = guide::write_guide(self.store.as_ref(), &self.compilers, &dir, &m, &src);
@@ -266,7 +302,7 @@ impl ChatService {
         let said = display.get("text").and_then(|v| v.as_str()).unwrap_or("");
         let last = head(said, LAST_PREVIEW);
         let label = head(said.trim(), LABEL_LEN);
-        if !assistant {
+        if !assistant && !learn {
             let _ = self.history.checkpoint(
                 &dir,
                 Checkpoint {
@@ -304,7 +340,11 @@ impl ChatService {
             .load(&dir)
             .map(|m| m.kind().to_string())
             .unwrap_or_default();
-        let note = guide::system_note(&kind);
+        let note = if learn {
+            guide::learn_note(&kind, self.store.search_command().as_deref())
+        } else {
+            guide::system_note(&kind)
+        };
         let mut brief = agent.brief(if assistant {
             guide::ASSISTANT_NOTE
         } else {
@@ -356,6 +396,7 @@ impl ChatService {
             env: workspace.env(),
             options,
             tools: self.tools.get().cloned(),
+            learn,
         };
 
         self.shared

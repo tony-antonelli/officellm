@@ -503,6 +503,7 @@ impl ProjectService {
         dir: &Path,
         llm: String,
         purpose: String,
+        learn: bool,
     ) -> AppResult<Conversation> {
         let now = now_ms();
         let c = Conversation {
@@ -510,6 +511,7 @@ impl ProjectService {
             title: purpose.clone(),
             purpose,
             llm,
+            learn,
             created: now,
             updated: now,
             ..Default::default()
@@ -523,6 +525,14 @@ impl ProjectService {
             Ok(())
         })?;
         Ok(c)
+    }
+
+    pub fn verify_citations(
+        &self,
+        dir: &Path,
+        cites: &[crate::domain::cite::CiteRequest],
+    ) -> Vec<crate::domain::cite::CiteCheck> {
+        super::learn::verify(self.store.as_ref(), dir, cites)
     }
 
     pub fn history(&self, dir: &Path, conv: &str) -> Vec<serde_json::Value> {

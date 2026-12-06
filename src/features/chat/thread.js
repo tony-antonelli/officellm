@@ -2,6 +2,7 @@ import { marked } from 'marked';
 import { getT } from '../../shared/i18n';
 import { TextStream } from './stream.js';
 import { mathExtension } from './math.js';
+import { citeExtension, hideOpenCite } from './cite.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -17,7 +18,8 @@ marked.use({
   },
 });
 marked.use(mathExtension);
-export const md = (s) => marked.parse(String(s || ''));
+marked.use(citeExtension);
+export const md = (s) => marked.parse(hideOpenCite(s));
 
 let projectRoot = '';
 export const setProjectRoot = (p) => { projectRoot = String(p || '').replace(/\/$/, '') + '/'; };
@@ -109,7 +111,7 @@ export class Thread {
   reset() {
     for (const s of this.streams) s.stop();
     this.streams.clear(); this.stream = null;
-    this.draft = null; this.steps = null; this.root.innerHTML = ''; this.tools.clear(); this.plan = null; this.cur = null; this.curText = ''; this.think = null; this.spark = null; }
+    this.steps = null; this.root.innerHTML = ''; this.tools.clear(); this.plan = null; this.cur = null; this.curText = ''; this.think = null; this.spark = null; }
 
   nearBottom() { const m = this.scroller; if (!m) return false; return m.scrollHeight - m.scrollTop - m.clientHeight < 160; }
   scroll(force = false) { if (!this.root.isConnected || !this.scroller) return; if (force || this.nearBottom()) this.scroller.scrollTop = this.scroller.scrollHeight; }
@@ -192,39 +194,6 @@ export class Thread {
       box.append(det);
     }
     return this.append(box);
-  }
-  contextDraft(suggestions = []) {
-    const box = el('div', 'ctx-card draft');
-    const t = getT().thread;
-    box.append(el('div', 'ctx-label', t.draftLabel));
-    const input = el('input', 'ctx-input');
-    input.placeholder = t.draftPlaceholder;
-    input.maxLength = 300;
-    input.onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); document.getElementById('composer-input')?.focus(); } };
-    const chips = el('div', 'ctx-chips');
-    for (const sug of suggestions) {
-      const b = el('button', 'ctx-chip', sug);
-      b.type = 'button';
-      b.onclick = () => { input.value = sug; input.focus(); };
-      chips.append(b);
-    }
-    box.append(input, chips);
-    box.append(el('div', 'ctx-note', t.draftNote));
-    this.draft = { box, input };
-    return this.append(box);
-  }
-  takeDraftPurpose(fallback) {
-    if (!this.draft) return '';
-    const purpose = this.draft.input.value.trim();
-    const shown = purpose || fallback;
-    const box = this.draft.box;
-    box.className = 'ctx-card';
-    box.replaceChildren();
-    const head = el('div', 'ctx-head');
-    head.append(el('span', 'ctx-label', getT().thread.context), el('span', 'ctx-purpose', shown));
-    box.append(head);
-    this.draft = null;
-    return purpose;
   }
 
   user(text, attachments = [], images = []) {

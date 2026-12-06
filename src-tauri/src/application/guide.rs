@@ -27,6 +27,22 @@ pub fn system_note(kind: &str) -> String {
     format!("{head} {NOTE_COMMON}")
 }
 
+const NOTE_LEARN: &str = "OfficeLLM Learn mode: the user is studying this project's {WHAT} (read-only, shown beside the chat) and the trusted sources listed in AGENTS.md. Answer only from those. Never edit, create or delete files, build, plan or call ExitPlanMode.\n\nStyle: a direct answer first, then a short plain explanation; define new terms; add an example only when it helps. Stay under about 250 words unless the user asks for more.\n\nCite each statement taken from a source right after it as [[cite|SOURCE|PLACE|QUOTE]]. SOURCE: the document's file name (e.g. report.pdf) or the project file path. PLACE: p.N (from the `## Page N` line), slide N or line N. QUOTE: 6 to 15 words copied exactly, without | or ]; use … to skip words. The app checks every quote.\n\nIf the sources do not cover the question, say so and ask before using outside knowledge; label any outside part as such.";
+
+pub fn learn_note(kind: &str, search: Option<&str>) -> String {
+    let what = if kind == "slides" {
+        "slide deck"
+    } else {
+        "document (PDF)"
+    };
+    let mut s = NOTE_LEARN.replace("{WHAT}", what);
+    if let Some(cmd) = search {
+        let read = cmd.replacen("search-truth", "read-pages", 1);
+        s.push_str(&format!("\n\nFind passages with `{cmd} \"keywords\"` (gives pages), then read only the pages you need with `{read} <file name> <from>-<to>` (up to 5 pages). Never read a whole text copy."));
+    }
+    format!("{s} {NOTE_COMMON}")
+}
+
 pub fn reply_language(lang: &str) -> String {
     let name = if lang == "en" {
         "English"

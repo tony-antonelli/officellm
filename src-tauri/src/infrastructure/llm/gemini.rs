@@ -343,6 +343,7 @@ mod tests {
             env: vec![],
             options: Default::default(),
             tools: None,
+            learn: false,
         };
         let has =
             |a: &[String], v: &str| a.windows(2).any(|w| w[0] == "--allowed-tools" && w[1] == v);

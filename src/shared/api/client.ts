@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import type {
-  Account, AccountState, ErrorEntry, Suggestion, AppDownload, AppRelease, AppUpdateInfo, Agent, AgentDraft, DocType, AgentSession, AuthProvider, BuildState, BlameRange, ChangedFile, CloudProject, CloudVersionInfo, Comment, Page, TimelineEntry, Conversation, FileDiff, FileRef, FileStat, InstalledPlugin, InstalledSkill, EmailInvite, Invite, InviteInfo, Invitee, InvitePreview, MarketPlugin, PluginContributions, PluginOutcome, PluginScope, Llm, LogEntry, Manifest, MarketSkill, Members, Peer, ProjectCommand, Recent, RuntimeChoices, SetupItem, SharePreview, SkillScope, SourceFile, SyncRole, SyncStatus, Template, TemplatePreview, TurnOptions, PackageOpened, UiInfo, UiOutcome, VersionSummary, EventPage, Notices, NotifyPrefs, RuntimeStatus,
+  Account, AccountState, CiteCheck, CiteRequest, ErrorEntry, Suggestion, AppDownload, AppRelease, AppUpdateInfo, Agent, AgentDraft, DocType, AgentSession, AuthProvider, BuildState, BlameRange, ChangedFile, CloudProject, CloudVersionInfo, Comment, Page, TimelineEntry, Conversation, FileDiff, FileRef, FileStat, InstalledPlugin, InstalledSkill, EmailInvite, Invite, InviteInfo, Invitee, InvitePreview, MarketPlugin, PluginContributions, PluginOutcome, PluginScope, Llm, LogEntry, Manifest, MarketSkill, Members, Peer, ProjectCommand, Recent, RuntimeChoices, SetupItem, SharePreview, SkillScope, SourceFile, SyncRole, SyncStatus, Template, TemplatePreview, TurnOptions, PackageOpened, UiInfo, UiOutcome, VersionSummary, EventPage, Notices, NotifyPrefs, RuntimeStatus,
 } from '../types';
 
 export const projectsApi = {
@@ -16,7 +16,10 @@ export const projectsApi = {
   suggest: (path: string, refresh = false) => invoke<Suggestion[]>('suggest_extensions', { path, refresh }),
   open: (path: string) => invoke<Manifest>('open_project', { path }),
   apply: (path: string, op: ProjectCommand) => invoke<Manifest>('project_op', { path, op }),
-  createConversation: (path: string, llm: string, purpose: string) => invoke<Conversation>('create_conversation', { path, llm, purpose }),
+  createConversation: (path: string, llm: string, purpose: string, learn = false) => invoke<Conversation>('create_conversation', { path, llm, purpose, learn }),
+  verifyCitations: (path: string, cites: CiteRequest[]) => invoke<CiteCheck[]>('verify_citations', { path, cites }),
+  openCitation: (path: string, cite: CiteRequest) => invoke<void>('open_citation', { path, cite }),
+  learnQuestions: (path: string) => invoke<string[]>('learn_questions', { path }),
   history: (path: string, conv: string) => invoke<LogEntry[]>('read_history', { path, conv }),
 };
 

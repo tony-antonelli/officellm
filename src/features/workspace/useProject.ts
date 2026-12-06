@@ -18,8 +18,8 @@ export function useProject(path: string) {
   const reload = useCallback(() => projectsApi.open(path).then(setManifest), [path]);
   const apply = useCallback((op: ProjectCommand) => projectsApi.apply(path, op).then((m) => { setManifest(m); return m; }), [path]);
 
-  const createConversation = useCallback(async (llm: string, purpose: string) => {
-    const c = await projectsApi.createConversation(path, llm, purpose);
+  const createConversation = useCallback(async (llm: string, purpose: string, learn = false) => {
+    const c = await projectsApi.createConversation(path, llm, purpose, learn);
     setManifest((m) => (m ? { ...m, conversations: [c, ...m.conversations] } : m));
     return c;
   }, [path]);

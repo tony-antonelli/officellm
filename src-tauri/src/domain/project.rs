@@ -108,6 +108,8 @@ pub struct Conversation {
     pub pinned: bool,
     pub archived: bool,
     pub last: String,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub learn: bool,
 }
 
 fn is_zero(n: &u64) -> bool {

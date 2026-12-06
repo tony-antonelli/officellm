@@ -22,6 +22,7 @@ export default function WorkspaceRail(props: {
   onMode: (mode: Mode) => void;
   onLibrary: (kind: Library) => void;
   collab?: { open: boolean; onToggle: () => void };
+  learn?: boolean;
 }) {
   const { m, current } = props;
   const t = useT();
@@ -59,14 +60,14 @@ export default function WorkspaceRail(props: {
           label={t.rail.source} tip={t.rail.modeTip(t.rail.source, props.panelOpen && current === 'source')}
           icon={<REdit />} active={current === 'source'} onClick={() => props.onMode('source')}
         />
-        {props.collab && (
+        {props.collab && !props.learn && (
           <RailSpace
             label={t.rail.collab} tip={t.collab.title}
             icon={<RUsers />} active={props.collab.open} onClick={props.collab.onToggle}
           />
         )}
-        <span className="rail-sep" aria-hidden="true" />
-        {library.map(([kind, label, tip, icon, n]) => (
+        {!props.learn && <span className="rail-sep" aria-hidden="true" />}
+        {!props.learn && library.map(([kind, label, tip, icon, n]) => (
           <RailSpace
             key={kind} label={label} tip={n ? `${tip} · ${n}` : tip} icon={icon}
             active={current === kind} onClick={() => props.onLibrary(kind)}

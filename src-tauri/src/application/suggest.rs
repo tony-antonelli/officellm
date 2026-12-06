@@ -227,6 +227,7 @@ pub fn ask(runtime: &Arc<dyn AgentRuntime>, text: String) -> AppResult<String> {
             ..TurnOptions::default()
         },
         tools: None,
+        learn: false,
     };
     let result = runtime.start(turn, sink.clone()).and_then(|h| {
         *sink.handle.lock().unwrap() = Some(h);

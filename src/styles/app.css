@@ -2066,3 +2066,34 @@ button.rail-tile:not(.brand):hover, .rail-tile:not(.brand)[aria-expanded="true"]
 .share-viewer-tag { font-size: 10.5px; padding: 2px 7px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); }
 .share-viewer-body { flex: 1; min-height: 0; display: grid; place-items: center; background: var(--bg-2, #f4f4f5); }
 .share-viewer-body iframe { width: 100%; height: 100%; border: 0; background: #fff; }
+
+.learn-toggle { display: inline-flex; align-items: center; gap: 2px; padding: 2px; margin-right: 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--rail-hover); }
+.learn-toggle button { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 12px; border: 0; border-radius: 999px; background: transparent; color: var(--muted); font: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer; transition: background .15s, color .15s; }
+.learn-toggle button:hover:not(.on) { color: var(--text); }
+.learn-toggle button svg { width: 14px; height: 14px; }
+.learn-toggle button.on { background: var(--card); color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, .08); }
+.learn-toggle button.on:last-child { color: var(--accent); }
+:root[data-theme="dark"] .learn-toggle button.on { background: var(--bg-3); box-shadow: 0 1px 2px rgba(0, 0, 0, .35); }
+.learn-starters { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 2px 8px; }
+.learn-starters button { border: 1px solid var(--line); background: var(--panel, #fff); border-radius: 999px; padding: 5px 11px; font: inherit; font-size: 12.5px; color: inherit; cursor: pointer; }
+.learn-starters button:hover { border-color: var(--accent); color: var(--accent); }
+.md button.cite { display: inline-flex; align-items: center; gap: 4px; max-width: 220px; margin: 0 2px; padding: 0 7px; height: 19px; vertical-align: 1px; border: 1px solid var(--accent-soft); border-radius: 999px; background: var(--accent-soft); color: var(--accent); font: inherit; font-size: 11.5px; font-weight: 500; line-height: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.md button.cite::before { content: ''; flex-shrink: 0; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .35; }
+.md button.cite[data-v="ok"]::before { opacity: 1; background: #1e9e55; }
+.md button.cite[data-v="bad"], .md button.cite[data-v="missing"] { background: #fff4e5; border-color: #f5c98a; color: #a15c00; }
+.md button.cite[data-v="bad"]::before, .md button.cite[data-v="missing"]::before { opacity: 1; background: #e8912d; }
+.md button.cite:hover { filter: brightness(.96); }
+.cite-pop { position: fixed; z-index: 1000; width: 320px; padding: 10px 12px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel, #fff); box-shadow: 0 10px 30px rgba(0, 0, 0, .14); font-size: 13px; }
+.cite-pop-head { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.cite-pop-head .ellipsis { flex: 1; min-width: 0; }
+.cite-pop-where { flex-shrink: 0; font-weight: 500; color: var(--muted); font-size: 12px; }
+.cite-pop blockquote { margin: 8px 0; padding: 6px 10px; border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 0 6px 6px 0; font-size: 12.5px; line-height: 1.5; max-height: 140px; overflow: auto; }
+.cite-pop-state { margin-bottom: 8px; font-size: 12px; color: var(--muted); }
+.cite-pop-state.ok { color: #1e7e45; }
+.cite-pop-state.bad, .cite-pop-state.missing { color: #a15c00; }
+.pdf-panel .page .cite-flash { position: absolute; z-index: 3; pointer-events: none; border-radius: 3px; background: rgba(255, 200, 0, .55); mix-blend-mode: multiply; box-shadow: 0 0 0 2px rgba(255, 170, 0, .5); animation: cite-flash 2.8s ease-out forwards; }
+@keyframes cite-flash { 0% { opacity: 0; } 8% { opacity: 1; } 55% { opacity: 1; } 100% { opacity: 0; } }
+.md button.cite.jumped { animation: cite-jumped .6s ease-out 1; }
+@keyframes cite-jumped { 0% { box-shadow: 0 0 0 0 var(--accent); } 100% { box-shadow: 0 0 0 5px transparent; } }
+.learn-starters-wait { font-size: 12.5px; color: var(--muted); padding: 5px 2px; animation: learn-wait 1.6s ease-in-out infinite; }
+@keyframes learn-wait { 50% { opacity: .45; } }

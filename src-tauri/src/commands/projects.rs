@@ -163,13 +163,63 @@ pub async fn create_conversation(
     path: String,
     llm: String,
     purpose: String,
+    learn: Option<bool>,
 ) -> AppResult<Conversation> {
     let s = s.inner().clone();
     super::off_ui(move || {
         s.projects
-            .create_conversation(Path::new(&path), llm, purpose)
+            .create_conversation(Path::new(&path), llm, purpose, learn.unwrap_or(false))
     })
     .await
+}
+
+#[tauri::command]
+pub async fn verify_citations(
+    s: State<'_, AppState>,
+    path: String,
+    cites: Vec<crate::domain::cite::CiteRequest>,
+) -> AppResult<Vec<crate::domain::cite::CiteCheck>> {
+    let s = s.inner().clone();
+    super::off_ui(move || Ok(s.projects.verify_citations(Path::new(&path), &cites))).await
+}
+
+#[tauri::command]
+pub async fn learn_questions(s: State<'_, AppState>, path: String) -> AppResult<Vec<String>> {
+    let s = s.inner().clone();
+    super::off_ui(move || s.chats.learn_questions(Path::new(&path))).await
+}
+
+#[tauri::command]
+pub async fn open_citation(
+    app: tauri::AppHandle,
+    s: State<'_, AppState>,
+    path: String,
+    cite: crate::domain::cite::CiteRequest,
+) -> AppResult<()> {
+    use tauri_plugin_opener::OpenerExt;
+    let s = s.inner().clone();
+    let file = super::off_ui(move || {
+        Ok(s.projects
+            .verify_citations(Path::new(&path), std::slice::from_ref(&cite))
+            .into_iter()
+            .next()
+            .filter(|c| !c.file.is_empty())
+            .map(|c| c.file))
+    })
+    .await?;
+    let Some(file) = file else {
+        return Err(crate::error::AppError::msg(tr!(
+            "Không tìm thấy tệp được trích dẫn.",
+            "The cited file was not found."
+        )));
+    };
+    app.opener().open_path(file, None::<&str>).map_err(|e| {
+        crate::error::AppError::msg(tr!(
+            "Không mở được tệp: {}",
+            "Could not open the file: {}",
+            e
+        ))
+    })
 }
 
 #[tauri::command]

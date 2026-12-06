@@ -43,6 +43,7 @@ export default function ProjectPanel(props: {
   pkg: PackageInfo | null;
   cover?: ReactNode;
   onFork?: () => void;
+  learn?: boolean;
 }) {
   const { m, running, waiting, unread } = props;
   const t = useT();
@@ -72,6 +73,7 @@ export default function ProjectPanel(props: {
   const groups = useMemo(() => {
     const needle = q.toLowerCase();
     const all = m.conversations
+      .filter((c) => !!c.learn === !!props.learn)
       .filter((c) => !needle || `${c.title} ${c.purpose} ${c.last}`.toLowerCase().includes(needle))
       .sort((a, b) => b.updated - a.updated);
     return {
@@ -79,7 +81,7 @@ export default function ProjectPanel(props: {
       recent: all.filter((c) => !c.pinned && !c.archived),
       archived: all.filter((c) => c.archived),
     };
-  }, [m, q]);
+  }, [m, q, props.learn]);
 
   const status = (c: Conversation) => (waiting.has(c.id) ? 'wait' : running.has(c.id) ? 'run' : unread.has(c.id) ? 'unread' : '');
   const subtitle = (c: Conversation) => (waiting.has(c.id) ? t.panel.waiting : running.has(c.id) ? t.panel.working : `${llmName(c.llm, props.llms)} · ${timeAgo(c.updated)}`);
@@ -159,14 +161,14 @@ export default function ProjectPanel(props: {
         {groups.pinned.length > 0 && <PanelSection label={t.panel.pinned} count={groups.pinned.length}>{groups.pinned.map(row)}</PanelSection>}
         {(groups.recent.length > 0 || empty || !q) && (
           <PanelSection
-            label={q ? t.panel.results : t.panel.conversations}
-            action={!q && <button className="icon-btn xs" title={t.panel.newConversation} onClick={props.onNew}><IPlus size={13} /></button>}
+            label={q ? t.panel.results : props.learn ? t.learn.conversations : t.panel.conversations}
+            action={!q && <button className="icon-btn xs" title={props.learn ? t.learn.newConversation : t.panel.newConversation} onClick={props.onNew}><IPlus size={13} /></button>}
           >
             {!q && (
               <li>
                 <button className={`prow new ${props.draftActive ? 'active' : ''}`} onClick={props.onNew}>
                   <span className="prow-ic"><ISpark /></span>
-                  <span className="prow-label">{t.panel.newConversation}</span>
+                  <span className="prow-label">{props.learn ? t.learn.newConversation : t.panel.newConversation}</span>
                 </button>
               </li>
             )}

@@ -11,6 +11,8 @@ import { useTurnOptions } from '../../shared/turnOptions';
 import type { Access, Conversation, FileRef, Llm, TurnOptions } from '../../shared/types';
 import Pick from './Pick';
 import SuggestionBar from './SuggestionBar';
+import { CitePopover, useCitations, type CiteHit } from './Citations';
+import { useLearnQuestions } from './useLearnQuestions';
 import { IBolt, IClose, IEdit, IFile, IList, IPlus, IShield, ISpark, IUser } from '../../shared/ui/Icons';
 import { filesToAttachments, packMessage, reelWhere, slideWhere, whereText, type Attachment, type Display } from './attachments';
 
@@ -39,12 +41,17 @@ export default function ChatView(props: {
   onStop: () => void;
   bare?: boolean;
   readOnly?: string;
+  learn?: boolean;
+  onCite?: (hit: CiteHit, external: boolean) => void;
 }) {
   const { conv, attachments, setAttachments } = props;
   const t = useT();
   const scroller = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const [text, setText] = useRetained(`chat-text:${props.path}`, '');
+  const learn = !!props.learn;
+  const questions = useLearnQuestions(props.path, learn && !conv);
+  const cites = useCitations(props.path, scroller, (h) => props.onCite?.(h, false));
 
   useLayoutEffect(() => { props.mount(scroller.current!); }, [conv?.id ?? null]);
   useEffect(() => { input.current?.focus(); }, [conv?.id]);
@@ -107,10 +114,20 @@ export default function ChatView(props: {
   const choose = (c: AgentCommand) => { setText(`/${c.name} `); input.current?.focus(); };
 
   return (
-    <div className="chat" data-drop="chat">
+    <div className={`chat ${learn ? 'learning' : ''}`} data-drop={learn ? undefined : 'chat'}>
       <div className="messages" ref={scroller} />
+      <CitePopover open={cites.open} onClose={cites.close} onOpen={(h) => props.onCite?.(h, true)} />
       <div className="composer-wrap">
-        {!props.readOnly && !props.bare && <SuggestionBar path={props.path} />}
+        {!props.readOnly && !props.bare && !learn && <SuggestionBar path={props.path} />}
+        {learn && !conv && !props.running && (
+          <div className="learn-starters">
+            {questions === null
+              ? <span className="learn-starters-wait">{t.learn.thinking}</span>
+              : questions.map((s) => (
+                <button key={s} type="button" onClick={() => { setText(s); input.current?.focus(); }}>{s}</button>
+              ))}
+          </div>
+        )}
         <div className="composer">
           {attachments.length > 0 && (
             <div className="attachments">
@@ -152,7 +169,7 @@ export default function ChatView(props: {
             rows={1}
             value={text}
             disabled={!!props.readOnly}
-            placeholder={props.readOnly || t.chat.placeholder(llmName(llmId, props.llms))}
+            placeholder={props.readOnly || (learn ? t.learn.placeholder : t.chat.placeholder(llmName(llmId, props.llms)))}
             onChange={(e) => setText(e.target.value)}
             onPaste={onPaste}
             onKeyDown={(e) => {
@@ -166,7 +183,7 @@ export default function ChatView(props: {
             }}
           />
           <div className="composer-row">
-            <button className="pick-btn icon" title={t.chat.attachTip} disabled={!!props.readOnly} onClick={pick}><IPlus size={16} /></button>
+            {!learn && <button className="pick-btn icon" title={t.chat.attachTip} disabled={!!props.readOnly} onClick={pick}><IPlus size={16} /></button>}
             {props.bare ? null : locked
               ? (agent && agent.id !== WRITER && <span className="pick-btn static" title={t.agents.locked}><IUser size={14} /><span className="ellipsis">{agentName(agent, t)}</span></span>)
               : agents.length > 1 && (
@@ -176,7 +193,8 @@ export default function ChatView(props: {
                   items={agents.map((a) => ({ value: a.id, label: agentName(a, t) }))}
                 />
               )}
-            {!props.bare && turn.choices && access && turn.choices.access.length > 0 && (
+            {learn && <span className="pick-btn static access-plan" title={t.learn.readOnlyTip}><IList size={14} /><span>{t.learn.readOnly}</span></span>}
+            {!learn && !props.bare && turn.choices && access && turn.choices.access.length > 0 && (
               <Pick
                 icon={ACCESS_ICON[access]} label={t.chat.accesses[access]} tone={`access-${access}`}
                 title={`${t.chat.access}: ${t.chat.accessTips[access]}`} value={access}
@@ -218,7 +236,9 @@ export default function ChatView(props: {
               )}
           </div>
         </div>
-        {props.reels
+        {learn
+          ? <div className="hint">{t.learn.hint}</div>
+          : props.reels
           ? <div className="hint">{t.chat.hintReels}</div>
           : props.slides
           ? <div className="hint"><kbd>V</kbd>{t.chat.hintSlides}<kbd>R</kbd>{t.chat.hintSlidesAfter}</div>

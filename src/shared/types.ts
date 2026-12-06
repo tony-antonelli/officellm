@@ -5,8 +5,10 @@ export type Truth = { id: string; path: string; kind: EntryKind; description: st
 export type Resource = { id: string; kind: ResourceKind; path: string; url: string; title: string; description: string; added: number };
 export type Conversation = {
   id: string; title: string; purpose: string; llm: string; sessionId: string;
-  created: number; updated: number; pinned: boolean; archived: boolean; last: string;
+  created: number; updated: number; pinned: boolean; archived: boolean; last: string; learn?: boolean;
 };
+export type CiteRequest = { src: string; loc: string; quote: string };
+export type CiteCheck = { ok: boolean; found: boolean; file: string; name: string; rel: string; page: number | null; line: number | null };
 export type Suggestion = { kind: 'skill' | 'plugin'; id: string; title: string; reason?: string };
 export type Manifest = {
   version: number; id: string; name: string; kind: string; llm: string; template: string; docTypes?: string[]; main: string; created: number;

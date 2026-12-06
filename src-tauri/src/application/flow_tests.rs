@@ -52,6 +52,7 @@ struct FakeLlm {
     seen: Arc<Mutex<Vec<String>>>,
     envs: Arc<Mutex<Vec<Env>>>,
     options: Arc<Mutex<Vec<TurnOptions>>>,
+    notes: Arc<Mutex<Vec<String>>>,
 }
 
 struct NoopHandle;
@@ -79,6 +80,7 @@ impl AgentRuntime for FakeLlm {
         self.seen.lock().unwrap().push(turn.text.clone());
         self.envs.lock().unwrap().push(turn.env.clone());
         self.options.lock().unwrap().push(turn.options.clone());
+        self.notes.lock().unwrap().push(turn.system_note.clone());
         let main = turn.dir.join("main.tex");
         std::thread::spawn(move || {
             if let Ok(t) = std::fs::read_to_string(&main) {
@@ -247,7 +249,7 @@ fn create_build_and_chat() {
     }
 
     let c = projects
-        .create_conversation(&dir, "fake".into(), "viết chương 1".into())
+        .create_conversation(&dir, "fake".into(), "viết chương 1".into(), false)
         .unwrap();
     chats
         .send(SendTurn {
@@ -364,6 +366,38 @@ fn create_build_and_chat() {
         chats.running().is_empty() && llm.seen.lock().unwrap().len() == 2
     });
     assert_eq!(llm.seen.lock().unwrap()[1], "Tiếp");
+    assert!(!llm.notes.lock().unwrap()[1].contains("Learn mode"));
+
+    let study = projects
+        .create_conversation(&dir, "fake".into(), "ôn chương 1".into(), true)
+        .unwrap();
+    assert!(
+        projects
+            .open(&dir)
+            .unwrap()
+            .conversation(&study.id)
+            .unwrap()
+            .learn
+    );
+    chats
+        .send(SendTurn {
+            dir: dir.clone(),
+            conv: study.id.clone(),
+            prompt: "Giải thích mở đầu".into(),
+            files: vec![],
+            display: json!({ "text": "Giải thích mở đầu" }),
+            options: TurnOptions {
+                access: Some(Access::Edit),
+                ..Default::default()
+            },
+        })
+        .unwrap();
+    wait_until("lượt học kết thúc", Duration::from_secs(5), || {
+        chats.running().is_empty() && llm.seen.lock().unwrap().len() == 3
+    });
+    assert_eq!(llm.options.lock().unwrap()[2].access, Some(Access::Plan));
+    let note = llm.notes.lock().unwrap()[2].clone();
+    assert!(note.contains("Learn mode") && note.contains("[[cite|"));
 
     projects
         .apply(

@@ -21,7 +21,6 @@ const CHUNK_LINES: usize = 30;
 const CHUNK_STEP: usize = 25;
 const CHUNK_CHARS: usize = 3000;
 const MAX_FILE: u64 = 512 * 1024;
-const PAGE_MARKS: [&str; 2] = ["## Page ", "## Trang "];
 const SNIPPET: usize = 220;
 const PER_FILE: usize = 2;
 
@@ -76,12 +75,7 @@ fn stamp(path: &Path) -> Option<(String, u64)> {
 }
 
 fn page_of(line: &str) -> Option<usize> {
-    PAGE_MARKS
-        .iter()
-        .find_map(|m| line.strip_prefix(m))?
-        .trim()
-        .parse()
-        .ok()
+    crate::domain::text::page_of(line)
 }
 
 fn chunks(text: &str) -> Vec<(usize, Option<usize>, String)> {
@@ -246,25 +240,7 @@ fn terms(query: &str) -> Vec<String> {
 }
 
 pub(crate) fn fold(s: &str) -> String {
-    s.to_lowercase()
-        .chars()
-        .map(|c| match c {
-            'à' | 'á' | 'ả' | 'ã' | 'ạ' | 'ă' | 'ằ' | 'ắ' | 'ẳ' | 'ẵ' | 'ặ' | 'â' | 'ầ' | 'ấ'
-            | 'ẩ' | 'ẫ' | 'ậ' => 'a',
-            'è' | 'é' | 'ẻ' | 'ẽ' | 'ẹ' | 'ê' | 'ề' | 'ế' | 'ể' | 'ễ' | 'ệ' => {
-                'e'
-            }
-            'ì' | 'í' | 'ỉ' | 'ĩ' | 'ị' => 'i',
-            'ò' | 'ó' | 'ỏ' | 'õ' | 'ọ' | 'ô' | 'ồ' | 'ố' | 'ổ' | 'ỗ' | 'ộ' | 'ơ' | 'ờ' | 'ớ'
-            | 'ở' | 'ỡ' | 'ợ' => 'o',
-            'ù' | 'ú' | 'ủ' | 'ũ' | 'ụ' | 'ư' | 'ừ' | 'ứ' | 'ử' | 'ữ' | 'ự' => {
-                'u'
-            }
-            'ỳ' | 'ý' | 'ỷ' | 'ỹ' | 'ỵ' => 'y',
-            'đ' => 'd',
-            c => c,
-        })
-        .collect()
+    crate::domain::text::fold(s)
 }
 
 pub fn search(db: &Path, query: &str, limit: usize) -> AppResult<Vec<SearchHit>> {

@@ -95,6 +95,46 @@ export class PdfPane {
     });
   }
 
+  async locate(query) {
+    await this.ready;
+    if (!this.doc || !query) return false;
+    const state = await new Promise((done) => {
+      const timer = setTimeout(() => { this.bus.off('updatefindcontrolstate', got); done(1); }, 4000);
+      const got = (e) => {
+        if (e.state === 3 || e.source !== this.finder) return;
+        clearTimeout(timer);
+        this.bus.off('updatefindcontrolstate', got);
+        done(e.state);
+      };
+      this.bus.on('updatefindcontrolstate', got);
+      this.bus.dispatch('find', { source: this, type: '', query, caseSensitive: false, entireWord: false, highlightAll: false, findPrevious: false, matchDiacritics: false });
+    });
+    if (state !== 0 && state !== 2) return false;
+    const spans = await this.selectedSpans();
+    for (const span of spans) {
+      const pageEl = span.closest('.page');
+      if (!pageEl) continue;
+      const r = span.getBoundingClientRect();
+      const p = pageEl.getBoundingClientRect();
+      const mark = document.createElement('div');
+      mark.className = 'cite-flash';
+      Object.assign(mark.style, { left: `${r.left - p.left - 2}px`, top: `${r.top - p.top - 1}px`, width: `${r.width + 4}px`, height: `${r.height + 2}px` });
+      pageEl.append(mark);
+      mark.addEventListener('animationend', () => mark.remove());
+    }
+    this.bus.dispatch('findbarclose', { source: this });
+    return true;
+  }
+
+  async selectedSpans() {
+    for (let i = 0; i < 40; i++) {
+      const found = [...this.container.querySelectorAll('.textLayer .highlight.selected')];
+      if (found.length) return found;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    return [];
+  }
+
   async clearFind() {
     await this.ready;
     this.bus.dispatch('findbarclose', { source: this });

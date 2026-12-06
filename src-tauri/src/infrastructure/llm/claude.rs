@@ -15,6 +15,8 @@ const MAX_INLINE_IMAGE: u64 = 5 * 1024 * 1024;
 const MAX_RESULT_TEXT: usize = 6000;
 const MAX_RESULT_IMAGE: usize = 1_500_000;
 const ALLOWED_TOOLS: &str = "Read,Edit,Write,Glob,Grep,TodoWrite,Bash(tectonic:*),Bash(ls:*),Bash(grep:*),Bash(cat:*),Bash(sed -n:*),Bash(head:*),Bash(wc:*)";
+const LEARN_TOOLS: &str = "Read,Grep,Glob,Bash";
+const TOOLS_FLAG: &str = "--tools <";
 const DENY_MESSAGE: &str =
     "The user declined this in OfficeLLM. Do not try another way around it; ask the user.";
 
@@ -71,6 +73,13 @@ fn args(turn: &TurnRequest, partial: bool) -> Vec<String> {
         allowed.push_str(&format!(",mcp__{TOOL_SERVER_NAME}"));
     }
     a.extend(["--allowedTools".into(), allowed]);
+    if turn.learn {
+        a.extend([
+            "--strict-mcp-config".into(),
+            "--tools".into(),
+            LEARN_TOOLS.into(),
+        ]);
+    }
     if let Some(m) = &turn.options.model {
         a.extend(["--model".into(), m.clone()]);
     }
@@ -179,6 +188,9 @@ impl AgentRuntime for ClaudeCode {
         let mut turn = turn;
         if !supports_flag(&bin, EFFORT_FLAG) {
             turn.options.effort = None;
+        }
+        if turn.learn && !supports_flag(&bin, TOOLS_FLAG) {
+            turn.learn = false;
         }
         let proc = spawn(&bin, &args(&turn, partial), &turn.dir, &turn.env)?;
         proc.send(&format!("{}\n", user_message(&turn)), false)?;
@@ -398,6 +410,7 @@ mod tests {
             env: vec![],
             options: Default::default(),
             tools: None,
+            learn: false,
         }
     }
 
@@ -417,6 +430,17 @@ mod tests {
         let allowed = &a[a.iter().position(|x| x == "--allowedTools").unwrap() + 1];
         assert!(allowed.ends_with(",mcp__officellm"));
         assert!(!a.iter().any(|x| x.contains("k\"") || x == "k"));
+    }
+
+    #[test]
+    fn learn_turns_get_a_small_toolset() {
+        let mut t = turn("");
+        assert!(!args(&t, false).contains(&"--tools".to_string()));
+        t.learn = true;
+        let a = args(&t, false);
+        let at = a.iter().position(|x| x == "--tools").unwrap();
+        assert_eq!(a[at + 1], LEARN_TOOLS);
+        assert!(a.contains(&"--strict-mcp-config".to_string()));
     }
 
     #[test]

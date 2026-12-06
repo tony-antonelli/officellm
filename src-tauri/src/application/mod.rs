@@ -4,6 +4,7 @@ pub mod builds;
 pub mod chat;
 pub mod guide;
 pub mod history;
+pub mod learn;
 pub mod plugins;
 pub mod projects;
 pub mod registry;
