@@ -1,3 +1,4 @@
+import { useKept } from '../../shared/kept';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ask } from '@tauri-apps/plugin-dialog';
@@ -23,14 +24,14 @@ export default function MarginComments({ host, path, notes, draft, layout, focus
   const t = dict.sync;
   const { account } = useAccount();
   const faces = useFaces(path, true);
-  const [role, setRole] = useState<SyncRole | null>(null);
+  const [role, setRole] = useKept<SyncRole | null>(`collab:role:${path}`, null);
   const { canAgents } = useMentionOptions(path);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [active, setActive] = useState<string | null>(null);
   const cards = useRef(new Map<string, HTMLDivElement>());
 
-  useEffect(() => { syncApi.members(path).then((m) => setRole(m.role)).catch(() => setRole(null)); }, [path]);
+  useEffect(() => { syncApi.members(path).then((m) => setRole(m.role)).catch(() => {}); }, [path]);
   useEffect(() => { setError(''); if (draft) setActive('draft'); }, [draft]);
   useEffect(() => { onLayout(); }, [notes, draft]);
   useEffect(() => { if (focus) setActive(focus.id); }, [focus?.nonce]);

@@ -94,7 +94,7 @@ export type ExternalItem = {
   kind: 'file' | 'folder' | 'project'; exists: boolean; files: number; bytes: number; shared: boolean;
 };
 export type SharePreview = { files: number; bytes: number; limit: number; resourceLimit: number; external: ExternalItem[] };
-export type Peer = { id: string; name: string; avatarUrl: string | null; device: string; file: string | null; line: number; since: number };
+export type Peer = { id: string; name: string; avatarUrl: string | null; device: string; file: string | null; line: number; page?: number; since: number };
 export type Presence = { project: string; people: Peer[] };
 export type Invite = { id: string; token: string; role: SyncRole; expiresAt: number };
 export type InviteInfo = {
@@ -218,3 +218,14 @@ export interface Transfer {
 export type RuntimeStatus = { id: string; path: string | null; managed: boolean; canInstall: boolean; loggedIn: boolean | null };
 export type PluginProgress = { name: string; scope: PluginScope; done: number; total: number };
 export type RuntimeProgress = { id: string; stage: 'resolve' | 'download' | 'extract' | 'done'; done: number; total: number };
+
+export type ErrorEntry = {
+  at: number;
+  last: number;
+  count: number;
+  source: string;
+  message: string;
+  detail: string;
+  version: string;
+  os: string;
+};

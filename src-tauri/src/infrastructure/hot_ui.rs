@@ -88,6 +88,25 @@ pub struct BundleRef {
     pub version: String,
 }
 
+fn release(version: &str) -> Vec<u64> {
+    version
+        .split(['+', '-'])
+        .next()
+        .unwrap_or_default()
+        .trim_start_matches('v')
+        .split('.')
+        .map(|p| p.parse().unwrap_or(0))
+        .collect()
+}
+
+pub fn older_than_app(bundle: &str, app: &str) -> bool {
+    let (mut b, mut a) = (release(bundle), release(app));
+    let n = b.len().max(a.len());
+    b.resize(n, 0);
+    a.resize(n, 0);
+    b < a
+}
+
 pub fn valid_id(id: &str) -> bool {
     id.len() == 36 && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
 }
@@ -129,6 +148,23 @@ impl BundleStore {
         store.commit(s);
         store.sweep();
         store
+    }
+
+    pub fn retire_older(&self, app_version: &str) -> bool {
+        let Some(active) = self.active() else {
+            return false;
+        };
+        if !older_than_app(&active.version, app_version) {
+            return false;
+        }
+        self.edit(|_, s| {
+            s.active = None;
+            s.previous = None;
+            s.next = None;
+            s.pending = false;
+            s.tries = 0;
+        });
+        true
     }
 
     pub fn root(&self) -> Root {
@@ -426,6 +462,29 @@ mod tests {
             .unwrap()
             .as_ref()
             .map(|p| fs::read_to_string(p.join("index.html")).unwrap())
+    }
+
+    #[test]
+    fn compares_bundle_with_app_release() {
+        assert!(older_than_app("0.1.7+20261206.0013", "0.1.10"));
+        assert!(!older_than_app("0.1.10+20261206.1359", "0.1.10"));
+        assert!(!older_than_app("0.1.11+1", "0.1.10"));
+        assert!(older_than_app("0.1.9", "0.1.10"));
+    }
+
+    #[test]
+    fn retires_a_bundle_older_than_the_app() {
+        let dir = temp();
+        let store = BundleStore::boot(dir.clone());
+        add(&store, A, "0.1.7+20261206.0013");
+        store.switch(Some(A));
+        store.confirm();
+        assert!(!store.retire_older("0.1.7"));
+        assert_eq!(served(&store).as_deref(), Some("0.1.7+20261206.0013"));
+        assert!(store.retire_older("0.1.10"));
+        assert!(served(&store).is_none());
+        let again = BundleStore::boot(dir);
+        assert!(again.active().is_none());
     }
 
     #[test]

@@ -79,7 +79,11 @@ pub async fn reels_voice_install(app: AppHandle) -> AppResult<reels_audio::Voice
 }
 
 #[tauri::command]
-pub async fn reels_remix(app: AppHandle, s: State<'_, AppState>, path: String) -> AppResult<String> {
+pub async fn reels_remix(
+    app: AppHandle,
+    s: State<'_, AppState>,
+    path: String,
+) -> AppResult<String> {
     let s = s.inner().clone();
     super::off_ui(move || {
         let dir = Path::new(&path);
@@ -93,7 +97,10 @@ pub async fn reels_remix(app: AppHandle, s: State<'_, AppState>, path: String) -
 }
 
 #[tauri::command]
-pub async fn reels_preview_audio(s: State<'_, AppState>, path: String) -> AppResult<Option<String>> {
+pub async fn reels_preview_audio(
+    s: State<'_, AppState>,
+    path: String,
+) -> AppResult<Option<String>> {
     let s = s.inner().clone();
     super::off_ui(move || {
         let dir = Path::new(&path);
@@ -115,8 +122,18 @@ pub async fn reels_thumbs(s: State<'_, AppState>, path: String) -> AppResult<Vec
 }
 
 #[tauri::command]
+pub fn reels_cover(path: String) -> Option<String> {
+    reels::cover(Path::new(&path))
+}
+
+#[tauri::command]
 pub async fn reels_voice_sample(speaker: String, text: String) -> AppResult<String> {
-    super::off_ui(move || Ok(reels::voice_sample(&speaker, &text)?.to_string_lossy().to_string())).await
+    super::off_ui(move || {
+        Ok(reels::voice_sample(&speaker, &text)?
+            .to_string_lossy()
+            .to_string())
+    })
+    .await
 }
 
 #[tauri::command]

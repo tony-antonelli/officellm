@@ -1,3 +1,4 @@
+import { useKept } from '../../shared/kept';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { open } from '@tauri-apps/plugin-dialog';
 import { skillsApi } from '../../shared/api/client';
@@ -40,8 +41,8 @@ function Meta({ icon, children, title }: { icon: ReactNode; children: ReactNode;
 }
 
 function useInstalled(scope: SkillScope, project?: string) {
-  const [items, setItems] = useState<InstalledSkill[] | null>(null);
-  const [error, setError] = useState('');
+  const [items, setItems] = useKept<InstalledSkill[] | null>(`skills:installed:${scope}:${project ?? ''}`, null);
+  const [error, setError] = useKept(`skills:installed-error:${scope}:${project ?? ''}`, '');
   const enabled = scope === 'global' || !!project;
   const reload = useCallback(async () => {
     if (!enabled) return;
@@ -51,7 +52,7 @@ function useInstalled(scope: SkillScope, project?: string) {
     } catch (e) {
       setError(errText(e));
     }
-  }, [scope, project, enabled]);
+  }, [scope, project, enabled, setItems, setError]);
   useEffect(() => { void reload(); }, [reload]);
   useEffect(() => onAppSignal((a) => { if (a.type === 'skills') void reload(); }), [reload]);
   return { items: enabled ? items : [], error, reload };
@@ -227,24 +228,27 @@ function Market({ project, docTypes, globals, locals, onInstalled }: {
   const allTypes = useDocTypes();
   const typeName = (id: string) => docLabel(allTypes.find((d) => d.id === id), lang, id);
   const allowed = project ? docTypes ?? [] : allTypes.map((d) => d.id);
-  const [filter, setFilter] = useState('');
-  const [query, setQuery] = useState('');
-  const [items, setItems] = useState<MarketSkill[] | null>(null);
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState('');
-  const [actionError, setActionError] = useState('');
+  const [filter, setFilter] = useKept(`skills:market:filter:${project ?? ''}`, '');
+  const [query, setQuery] = useKept('skills:market:query', '');
+  const [items, setItems] = useKept<MarketSkill[] | null>('skills:market:items', null);
+  const [loaded, setLoaded] = useKept('skills:market:loaded', '');
+  const [error, setError] = useKept('skills:market:error', '');
+  const [busy, setBusy] = useKept('skills:market:busy', '');
+  const [actionError, setActionError] = useKept('skills:market:action-error', '');
 
   const load = useCallback(async (q: string) => {
     setError('');
     try {
       setItems(await skillsApi.market(q));
+      setLoaded(`${lang}|${q}`);
     } catch (e) {
       setItems([]);
       setError(errText(e));
     }
-  }, []);
+  }, [lang, setItems, setLoaded, setError]);
 
   useEffect(() => {
+    if (items !== null && !error && loaded === `${lang}|${query.trim()}`) return;
     const h = setTimeout(() => void load(query.trim()), query ? 250 : 0);
     return () => clearTimeout(h);
   }, [query, load, lang]);
@@ -314,7 +318,7 @@ function Market({ project, docTypes, globals, locals, onInstalled }: {
 export default function SkillsManager({ project, docTypes, onOpenGlobal }: { project?: string; docTypes?: string[]; onOpenGlobal?: () => void }) {
   const dict = useT();
   const s = dict.skills;
-  const [tab, setTab] = useState<Tab>(project ? 'project' : 'global');
+  const [tab, setTab] = useKept<Tab>(`skills:tab:${project ?? ''}`, project ? 'project' : 'global');
   const globals = useInstalled('global');
   const locals = useInstalled('project', project);
 

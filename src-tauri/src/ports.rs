@@ -525,4 +525,25 @@ pub trait ProjectCloud: Send + Sync {
     fn live(&self, _token: &str, _id: &str, _device: &str) -> CloudResult<Box<dyn LiveConn>> {
         Err(CloudFail::Other("live channel unavailable".into()))
     }
+    fn share(&self, _token: &str, _id: &str) -> CloudResult<Value> {
+        Err(CloudFail::Other("link sharing unavailable".into()))
+    }
+    fn set_share(&self, _token: &str, _id: &str, _on: bool) -> CloudResult<Value> {
+        Err(CloudFail::Other("link sharing unavailable".into()))
+    }
+    fn upload_share_build(
+        &self,
+        _token: &str,
+        _id: &str,
+        _kind: &str,
+        _bytes: &[u8],
+    ) -> CloudResult<()> {
+        Err(CloudFail::Other("link sharing unavailable".into()))
+    }
+    fn shared_access(&self, _token: &str, _share: &str) -> CloudResult<Value> {
+        Err(CloudFail::Other("link sharing unavailable".into()))
+    }
+    fn shared_file(&self, _share: &str) -> CloudResult<Vec<u8>> {
+        Err(CloudFail::Other("link sharing unavailable".into()))
+    }
 }

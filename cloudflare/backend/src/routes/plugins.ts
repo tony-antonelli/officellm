@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { sha256HexBytes } from '../crypto';
 import type { AppEnv } from '../env';
-import { ID, VERSION, ZIP_MAGIC, languageList, requireAdmin, text } from './market';
+import { ID, VERSION, ZIP_MAGIC, languageList, localeList, localeText, requestLanguage, requireAdmin, text, type Locales } from './market';
 
 export const MAX_PLUGIN_ARCHIVE = 95 * 1024 * 1024;
 export const MAX_PLUGIN_TOTAL = 4 * 1024 * 1024 * 1024;
@@ -18,6 +18,7 @@ type Row = {
   version: string;
   tags: string;
   languages: string;
+  locales?: string;
   author: string;
   files: number;
   created_at: number;
@@ -41,6 +42,7 @@ type Meta = {
   version: string;
   tags: string[];
   languages: string[];
+  locales: Locales;
   author: string;
   files: number;
 };
@@ -62,6 +64,7 @@ export const parsePluginMeta = (raw: string | undefined): Meta | null => {
     languages: languageList(v.languages),
     author: text(v.author, 120),
     files: Number.isInteger(v.files) && (v.files as number) > 0 ? (v.files as number) : 0,
+    locales: localeList(v.locales),
   };
   return meta.title && meta.summary && VERSION.test(meta.version) ? meta : null;
 };
@@ -70,13 +73,11 @@ const objectKey = (id: string, platform: string, version: string) => `market/plu
 
 const current = (row: Row, archives: Archive[]) => archives.filter((a) => a.plugin_id === row.id && a.version === row.version);
 
-const toPlugin = (row: Row, archives: Archive[]) => {
+const toPlugin = (row: Row, archives: Archive[], lang = '') => {
   const live = current(row, archives);
   return {
     id: row.id,
-    title: row.title,
-    summary: row.summary,
-    description: row.description,
+    ...localeText(row.locales, lang, { title: row.title, summary: row.summary, description: row.description }),
     version: row.version,
     tags: JSON.parse(row.tags) as string[],
     languages: JSON.parse(row.languages || '[]') as string[],
@@ -95,7 +96,7 @@ const forPlatform = (platform: string) => (p: { platforms: string[] }) =>
 export const plugins = new Hono<AppEnv>();
 
 plugins.get('/plugins', async (c) => {
-  const lang = (c.req.query('lang') ?? '').trim().toLowerCase();
+  const lang = requestLanguage(c);
   const platform = (c.req.query('platform') ?? '').trim();
   const q = (c.req.query('q') ?? '').trim().toLowerCase().slice(0, 80);
   const like = `%${q.replace(/[%_\\]/g, (m) => `\\${m}`)}%`;
@@ -109,11 +110,12 @@ plugins.get('/plugins', async (c) => {
     : await c.env.DB.prepare('SELECT * FROM market_plugins ORDER BY updated_at DESC LIMIT ?1').bind(LIST_LIMIT).all<Row>();
   const { results: archives } = await c.env.DB.prepare('SELECT * FROM market_plugin_archives').all<Archive>();
   c.header('cache-control', 'public, max-age=60');
+  c.header('vary', 'x-officellm-lang');
   return c.json({
     plugins: results
-      .map((r) => toPlugin(r, archives))
+      .map((r) => toPlugin(r, archives, lang))
       .filter((p) => p.platforms.length)
-      .filter(forLanguage(lang))
+      .filter(forLanguage((c.req.query('lang') ?? '').trim().toLowerCase()))
       .filter(forPlatform(platform)),
   });
 });
@@ -128,7 +130,8 @@ const load = async (env: AppEnv['Bindings'], id: string) => {
 plugins.get('/plugins/:id', async (c) => {
   const found = await load(c.env, c.req.param('id'));
   if (!found) return c.json({ error: 'not_found' }, 404);
-  return c.json({ plugin: toPlugin(found.row, found.archives) });
+  c.header('vary', 'x-officellm-lang');
+  return c.json({ plugin: toPlugin(found.row, found.archives, requestLanguage(c)) });
 });
 
 plugins.get('/plugins/:id/archive', async (c) => {
@@ -185,13 +188,13 @@ pluginsAdmin.put('/plugins/:id', async (c) => {
 const record = async (env: AppEnv['Bindings'], id: string, platform: string, meta: Meta, key: string, size: number, sha256: string) => {
   const now = Date.now();
   await env.DB.prepare(
-    `INSERT INTO market_plugins (id, title, summary, description, version, tags, languages, author, files, created_at, updated_at)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)
+    `INSERT INTO market_plugins (id, title, summary, description, version, tags, languages, author, files, created_at, updated_at, locales)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11)
      ON CONFLICT (id) DO UPDATE SET title = excluded.title, summary = excluded.summary, description = excluded.description,
        version = excluded.version, tags = excluded.tags, languages = excluded.languages, author = excluded.author,
-       files = excluded.files, updated_at = excluded.updated_at`,
+       files = excluded.files, updated_at = excluded.updated_at, locales = excluded.locales`,
   ).bind(id, meta.title, meta.summary, meta.description, meta.version, JSON.stringify(meta.tags), JSON.stringify(meta.languages),
-    meta.author, meta.files, now).run();
+    meta.author, meta.files, now, JSON.stringify(meta.locales)).run();
 
   const { results: old } = await env.DB.prepare('SELECT * FROM market_plugin_archives WHERE plugin_id = ?1').bind(id).all<Archive>();
   const stale = old.filter((a) => a.object_key !== key && (a.platform === platform || a.version !== meta.version));

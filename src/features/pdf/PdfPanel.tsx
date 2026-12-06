@@ -1,8 +1,9 @@
+import Viewers from '../sync/Viewers';
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { save } from '@tauri-apps/plugin-dialog';
 import { buildApi, filesApi } from '../../shared/api/client';
 import { useT } from '../../shared/i18n';
-import type { BuildState, Comment } from '../../shared/types';
+import type { BuildState, Comment, Peer } from '../../shared/types';
 import { createPortal } from 'react-dom';
 import { PdfPane } from './pdfpane.js';
 import MarginComments, { type MarginDraft, type MarginLayout } from '../collab/MarginComments';
@@ -13,14 +14,17 @@ const SLEEP_MS = 2 * 60_000;
 
 export type PdfComment = { file: string | null; line: number; quote: string; page: number; y: number };
 
-export type PdfHandle = { pane: () => PdfPane | null };
+export type PdfHandle = { pane: () => PdfPane | null; goToPage: (n: number) => void };
 
 export default forwardRef<PdfHandle, {
   path: string; name: string; build: BuildState | null; onAttach: (a: any, update?: boolean) => void;
   onSource: (s: { file: string; line: number }) => void;
   canComment?: boolean; fallbackFile?: string | null; notes?: Comment[]; onChanged?: () => void; statusSlot?: HTMLElement | null;
   focus?: { id: string; nonce: number } | null; onFocused?: (found: boolean) => void;
-}>(function PdfPanel({ path, name, build, onAttach, onSource, canComment, fallbackFile, notes, onChanged, statusSlot, focus, onFocused }, ref) {
+  onPageNumber?: (n: number) => void; viewers?: Peer[]; joining?: boolean;
+}>(function PdfPanel({ path, name, build, onAttach, onSource, canComment, fallbackFile, notes, onChanged, statusSlot, focus, onFocused, onPageNumber, viewers = [], joining }, ref) {
+  const pageNumberRef = useRef(onPageNumber);
+  pageNumberRef.current = onPageNumber;
   const t = useT();
   const host = useRef<HTMLDivElement>(null);
   const pane = useRef<PdfPane | null>(null);
@@ -80,7 +84,13 @@ export default forwardRef<PdfHandle, {
     focusedCb.current?.(true);
   }, [focus?.nonce, layout]);
 
-  useImperativeHandle(ref, () => ({ pane: () => pane.current }), []);
+  useImperativeHandle(ref, () => ({
+    pane: () => pane.current,
+    goToPage: (n: number) => {
+      const v = (pane.current as unknown as { viewer?: { pagesCount: number; scrollPageIntoView: (o: { pageNumber: number }) => void } } | null)?.viewer;
+      if (v && n >= 1 && n <= v.pagesCount) v.scrollPageIntoView({ pageNumber: n });
+    },
+  }), []);
 
   useEffect(() => {
     const p = new PdfPane(host.current!, {
@@ -89,6 +99,7 @@ export default forwardRef<PdfHandle, {
       onScale: setScale,
       onFind: setFound,
       onPage: setPage,
+      onPageNumber: (n: number) => pageNumberRef.current?.(n),
       onLayout: () => relayoutRef.current(),
       onComment: (c: PdfComment) => {
         const file = c.file ?? fallbackRef.current;
@@ -108,10 +119,11 @@ export default forwardRef<PdfHandle, {
 
   useEffect(() => {
     if (!build) return;
+    if (joining && !build.version) { pane.current?.ready.then(() => pane.current?.showEmpty(t.pdf.joining)); return; }
     if (build.status === 'error') pane.current?.buildFailed();
     if (build.status !== 'building' && build.version) pane.current?.load(build.version);
     if (build.status !== 'building' && !build.version) pane.current?.ready.then(() => pane.current?.showEmpty(build.status === 'error' ? t.pdf.failedEmpty : t.pdf.empty));
-  }, [build?.status, build?.version]);
+  }, [build?.status, build?.version, joining]);
 
   useEffect(() => { pane.current?.setRegionMode(region); }, [region]);
   useEffect(() => { if (pane.current) pane.current.canComment = !!canComment; if (!canComment) setDraft(null); }, [canComment]);
@@ -158,7 +170,6 @@ export default forwardRef<PdfHandle, {
 
   const st = build?.status || 'idle';
   const info = st === 'building' ? build?.reason : build?.finishedAt ? `${(build.durationMs / 1000).toFixed(1)} s · ${new Date(build.finishedAt).toLocaleTimeString(t.locale)}` : '';
-  const errs = (build?.errors || []).filter((l) => !/^warning/.test(l));
 
   const zoomBar = (
     <>
@@ -179,6 +190,7 @@ export default forwardRef<PdfHandle, {
 
   return (
     <section className="pdf-side">
+      <Viewers people={viewers} />
       {statusSlot && visible && createPortal(zoomBar, statusSlot)}
       <header className="pdf-toolbar" data-tauri-drag-region>
         {(st === 'building' || st === 'error') && <span className={`pill ${st}`}><span className="pill-dot" />{t.pdf.status[st] || st}</span>}
@@ -190,7 +202,6 @@ export default forwardRef<PdfHandle, {
         <button className="icon-btn" onClick={() => buildApi.now(path)} title={t.pdf.rebuild}><IRefresh /></button>
         <button className="btn primary sm" onClick={exportPdf} title={t.pdf.exportTip}><IExport /> {t.pdf.exportTitle}</button>
       </header>
-      {st === 'error' && <div className="build-errors">{errs.join('\n')}{build?.log ? `\n\n${build.log}` : ''}</div>}
       {finding && (
         <div className="pdf-find" role="search">
           <ISearch size={13} />

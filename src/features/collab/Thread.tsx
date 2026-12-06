@@ -1,3 +1,4 @@
+import { useKept } from '../../shared/kept';
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { syncApi } from '../../shared/api/client';
 import { useAgents } from '../../shared/agents';
@@ -45,16 +46,16 @@ type Option = Mention & { hint: string };
 
 export function useMentionOptions(path: string) {
   const agents = useAgents();
-  const [members, setMembers] = useState<{ id: string; name: string; email: string | null }[]>([]);
-  const [role, setRole] = useState<SyncRole | null>(null);
+  const [members, setMembers] = useKept<{ id: string; name: string; email: string | null }[] | null>(`collab:members:${path}`, null);
+  const [role, setRole] = useKept<SyncRole | null>(`collab:role:${path}`, null);
   useEffect(() => {
     let alive = true;
     syncApi.members(path).then((m) => { if (alive) { setMembers(m.members); setRole(m.role); } }).catch(() => {});
     return () => { alive = false; };
-  }, [path]);
+  }, [path, setMembers, setRole]);
   const canAgents = role === 'owner' || role === 'editor';
   const options = useMemo<Option[]>(() => [
-    ...members.map((m) => ({ kind: 'user' as const, id: m.id, name: m.name || m.email || m.id, hint: m.email ?? '' })),
+    ...(members ?? []).map((m) => ({ kind: 'user' as const, id: m.id, name: m.name || m.email || m.id, hint: m.email ?? '' })),
     ...(canAgents ? agents.list.map((a) => ({ kind: 'agent' as const, id: a.id, name: a.name, hint: a.description })) : []),
   ], [members, agents.list, canAgents]);
   return { options, role, canAgents };

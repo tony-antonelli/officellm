@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { buildApi, filesApi, reelsApi, type ReelsTools, type VoiceTools } from '../../shared/api/client';
 import { onReelsExport, onReelsInstall, type ReelsProgress } from '../../shared/api/events';
 import { useT } from '../../shared/i18n';
 import type { BuildState, Manifest } from '../../shared/types';
 import { newLocalId } from '../../shared/format';
-import { IChat, IPlay, IRefresh } from '../../shared/ui/Icons';
+import { IChat, IClose, IInfo, IPlay, IRefresh } from '../../shared/ui/Icons';
 import type { ReelAttachment } from '../chat/attachments';
 import VoiceNotice from './VoiceNotice';
 import AudioMenu from './AudioMenu';
@@ -20,7 +21,7 @@ type Tab = 'preview' | 'video';
 
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}.${Math.floor((s % 1) * 10)}`;
 
-export default function ReelsPanel({ path, m, build, onAttach, onPlugins }: { path: string; m: Manifest; build: BuildState | null; onAttach: (a: ReelAttachment) => void; onPlugins: () => void }) {
+export default function ReelsPanel({ path, m, build, onAttach, onPlugins, statusSlot }: { path: string; m: Manifest; build: BuildState | null; onAttach: (a: ReelAttachment) => void; onPlugins: () => void; statusSlot?: HTMLElement | null }) {
   const t = useT();
   const r = t.reels;
   const frame = useRef<HTMLIFrameElement>(null);
@@ -36,6 +37,9 @@ export default function ReelsPanel({ path, m, build, onAttach, onPlugins }: { pa
   const [busy, setBusy] = useState<'' | 'export' | 'install' | 'voice' | 'audio'>('');
   const [voice, setVoice] = useState<VoiceTools | null>(null);
   const [note, setNote] = useState('');
+  const [fail, setFail] = useState<{ title: string; detail: string } | null>(null);
+  const [failOpen, setFailOpen] = useState(false);
+  const report = useCallback((title: string, e: unknown) => { setFail({ title, detail: String(e) }); setNote(''); }, []);
   const timeRef = useRef(0);
   const ready = !!tools?.ffmpeg && !!tools?.chrome;
   const sound = useRef<HTMLAudioElement>(null);
@@ -49,7 +53,7 @@ export default function ReelsPanel({ path, m, build, onAttach, onPlugins }: { pa
   const [stylesOpen, setStylesOpen] = useState(false);
 
   const load = useCallback(() => {
-    reelsApi.bundle(path).then(setHtml).catch((e) => setNote(String(e)));
+    reelsApi.bundle(path).then((h) => { setHtml(h); setFail(null); }).catch((e) => report(r.previewFailed, e));
   }, [path]);
 
   useEffect(() => { load(); }, [load, build?.version, build?.finishedAt]);
@@ -109,6 +113,13 @@ export default function ReelsPanel({ path, m, build, onAttach, onPlugins }: { pa
   }, [playing, info, track]);
 
   useEffect(() => {
+    const check = () => reelsApi.voiceTools().then((v) => setVoice((o) => (o && o.plugin === v.plugin && o.managed === v.managed ? o : v))).catch(() => {});
+    const id = setInterval(check, 5000);
+    window.addEventListener('focus', check);
+    return () => { clearInterval(id); window.removeEventListener('focus', check); };
+  }, []);
+
+  useEffect(() => {
     if (!ready || build?.status === 'building') return;
     let live = true;
     let slow = false;
@@ -119,10 +130,10 @@ export default function ReelsPanel({ path, m, build, onAttach, onPlugins }: { pa
         setTrack(out); setTrackKey((k) => k + 1);
         if (slow) setNote(r.audioReady);
       })
-      .catch((e) => { if (live) setNote(`${r.audioFailed}: ${String(e)}`); })
+      .catch((e) => { if (live) report(r.audioFailed, e); })
       .finally(() => { clearTimeout(timer); if (live) setPreparing(false); });
     return () => { live = false; clearTimeout(timer); };
-  }, [path, ready, build?.version, build?.finishedAt, build?.status]);
+  }, [path, ready, build?.version, build?.finishedAt, build?.status, voice?.plugin, voice?.managed]);
 
   useEffect(() => {
     if (!tools?.chrome || build?.status === 'building') return;
@@ -151,7 +162,7 @@ export default function ReelsPanel({ path, m, build, onAttach, onPlugins }: { pa
       const text = r.restylePrompt(s.id, s.name);
       queuePrompt(path, text);
       signalApp({ type: 'open', path, prompt: text });
-    } catch (e) { setNote(String(e)); }
+    } catch (e) { report(r.taskFailed, e); }
   };
 
   const reorder = async (from: number, to: number) => {
@@ -165,12 +176,12 @@ export default function ReelsPanel({ path, m, build, onAttach, onPlugins }: { pa
       await filesApi.writeSource(path, file, JSON.stringify(doc, null, 2) + '\n');
       setNote(r.reordered);
       buildApi.now(path);
-    } catch (e) { setNote(String(e)); }
+    } catch (e) { report(r.taskFailed, e); }
   };
 
   const install = async () => {
     setBusy('install'); setNote('');
-    try { setTools(await reelsApi.install()); } catch (e) { setNote(String(e)); }
+    try { setTools(await reelsApi.install()); } catch (e) { report(r.taskFailed, e); }
     setBusy(''); setProgress(null);
   };
 
@@ -180,7 +191,7 @@ export default function ReelsPanel({ path, m, build, onAttach, onPlugins }: { pa
       const out = await fn(path);
       setVideo(out); setVideoKey((k) => k + 1); setTab('video'); setNote(r.exported);
       reelsApi.previewAudio(path).then((a) => { setTrack(a); setTrackKey((k) => k + 1); }).catch(() => {});
-    } catch (e) { setNote(String(e)); }
+    } catch (e) { report(r.taskFailed, e); }
     setBusy(''); setProgress(null);
   };
 
@@ -190,6 +201,15 @@ export default function ReelsPanel({ path, m, build, onAttach, onPlugins }: { pa
     : busy === 'voice' ? `${r.installingVoice} ${progress?.stage ?? ''}`
     : busy === 'install' && progress?.total ? `${r.installing} ${Math.round((progress.done / progress.total) * 100)}%` : busy === 'install' ? r.installing
     : preparing ? r.preparingAudio : note;
+  const pct = busy === 'export' && progress?.stage === 'render' && progress.total ? Math.round((progress.done / progress.total) * 100)
+    : busy === 'install' && progress?.total ? Math.round((progress.done / progress.total) * 100) : null;
+  const working = !!busy || preparing;
+  const statusItem = fail
+    ? <button type="button" className="sb-item sb-btn err" title={r.showError} onClick={() => setFailOpen(true)}><IInfo size={12} />{fail.title}</button>
+    : status ? <span className="sb-item sb-transfer" title={status}>
+        {working && <span className={`sb-bar ${pct === null ? 'busy' : ''}`}><i style={pct === null ? undefined : { width: `${pct}%` }} /></span>}
+        <span className="ellipsis">{status}</span>{pct !== null && <span className="sb-dim">{pct}%</span>}
+      </span> : null;
   const ratio = info ? `${info.width} / ${info.height}` : '9 / 16';
   const total = info?.duration || 1;
   const current = sceneAt(time);
@@ -268,10 +288,23 @@ export default function ReelsPanel({ path, m, build, onAttach, onPlugins }: { pa
           <button className={`btn sm${audioOpen ? ' active' : ''}`} onClick={() => setAudioOpen((o) => !o)}>♪ {r.audio}</button>
           {audioOpen && <AudioMenu path={path} file={m.main || 'reel.json'} offline={!needVoice} onClose={() => setAudioOpen(false)} />}
         </span>
-        <span className="reels-status muted ellipsis" title={status}>{status}</span>
+        {!statusSlot && statusItem}
         {tools && !ready && <button className="btn sm" disabled={!!busy || !tools.canInstall} onClick={install} title={r.needTools}>{r.install}</button>}
         {needVoice && <button className="btn sm ghost" onClick={onPlugins} title={r.offlineVoiceTip}>{r.offlineVoice}</button>}
       </footer>
+      {statusSlot && statusItem && createPortal(statusItem, statusSlot)}
+      {failOpen && fail && (
+        <div className="reels-err-back" onMouseDown={(e) => { if (e.target === e.currentTarget) setFailOpen(false); }}>
+          <div className="reels-err" role="dialog" aria-label={fail.title}>
+            <header><b>{fail.title}</b><button className="icon-btn sm" onClick={() => setFailOpen(false)} title={r.close}><IClose size={12} /></button></header>
+            <pre>{fail.detail}</pre>
+            <footer>
+              <button className="btn sm" onClick={() => void navigator.clipboard.writeText(fail.detail)}>{r.copyError}</button>
+              <button className="btn sm" onClick={() => { setFail(null); setFailOpen(false); }}>{r.dismiss}</button>
+            </footer>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

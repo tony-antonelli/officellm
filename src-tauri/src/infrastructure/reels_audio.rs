@@ -107,7 +107,10 @@ fn venv_python() -> Option<PathBuf> {
 
 fn python_version(bin: &Path) -> Option<(u32, u32)> {
     let out = Command::new(bin)
-        .args(["-c", "import sys;print(sys.version_info[0],sys.version_info[1])"])
+        .args([
+            "-c",
+            "import sys;print(sys.version_info[0],sys.version_info[1])",
+        ])
         .output()
         .ok()?;
     let s = String::from_utf8_lossy(&out.stdout);
@@ -116,13 +119,23 @@ fn python_version(bin: &Path) -> Option<(u32, u32)> {
 }
 
 fn system_python() -> Option<PathBuf> {
-    let names = ["python3.12", "python3.11", "python3.10", "python3", "python"];
+    let names = [
+        "python3.12",
+        "python3.11",
+        "python3.10",
+        "python3",
+        "python",
+    ];
     let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
         .map(|p| std::env::split_paths(&p).collect())
         .unwrap_or_default();
     dirs.extend(["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"].map(PathBuf::from));
     for n in names {
-        let file = if cfg!(windows) { format!("{n}.exe") } else { n.to_string() };
+        let file = if cfg!(windows) {
+            format!("{n}.exe")
+        } else {
+            n.to_string()
+        };
         for d in &dirs {
             let p = d.join(&file);
             if p.is_file() && matches!(python_version(&p), Some((3, 10..=12))) {
@@ -136,10 +149,14 @@ fn system_python() -> Option<PathBuf> {
 pub const VOICE_PLUGIN: &str = "reels-voice";
 
 fn plugin_python() -> Option<PathBuf> {
-    let dir = runtimes::root()?.parent()?.join("plugins").join(VOICE_PLUGIN);
+    let dir = runtimes::root()?
+        .parent()?
+        .join("plugins")
+        .join(VOICE_PLUGIN);
     let text = std::fs::read_to_string(dir.join("plugin.json")).ok()?;
     let m: crate::domain::plugin::PluginManifest = serde_json::from_str(&text).ok()?;
-    crate::domain::plugin::binary_path(&m, &dir, "python", &crate::domain::plugin::platform()).filter(|p| p.is_file())
+    crate::domain::plugin::binary_path(&m, &dir, "python", &crate::domain::plugin::platform())
+        .filter(|p| p.is_file())
 }
 
 fn python() -> Option<PathBuf> {
@@ -155,7 +172,9 @@ fn has_module(py: &Path, m: &str) -> bool {
     Command::new(py)
         .args([
             "-c",
-            &format!("import importlib.util,sys;sys.exit(0 if importlib.util.find_spec('{m}') else 1)"),
+            &format!(
+                "import importlib.util,sys;sys.exit(0 if importlib.util.find_spec('{m}') else 1)"
+            ),
         ])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -163,10 +182,16 @@ fn has_module(py: &Path, m: &str) -> bool {
         .is_ok_and(|s| s.success())
 }
 
+pub fn engine_stamp() -> String {
+    format!("{}{}", plugin_python().is_some(), venv_python().is_some())
+}
+
 pub fn voice_tools(refresh: bool) -> VoiceTools {
     let mut g = TOOLS.lock().unwrap();
     if let (false, Some(t)) = (refresh, g.as_ref()) {
-        return t.clone();
+        if t.plugin == plugin_python().is_some() && t.managed == venv_python().is_some() {
+            return t.clone();
+        }
     }
     let py = python();
     let t = VoiceTools {
@@ -214,7 +239,10 @@ pub fn install_voice(progress: &dyn Fn(&str)) -> AppResult<VoiceTools> {
     if let Some(out) = child.stdout.take() {
         for line in BufReader::new(out).lines().map_while(Result::ok) {
             let l = line.trim();
-            if l.starts_with("Collecting") || l.starts_with("Installing") || l.starts_with("Successfully") {
+            if l.starts_with("Collecting")
+                || l.starts_with("Installing")
+                || l.starts_with("Successfully")
+            {
                 progress(l);
             }
         }
@@ -259,7 +287,14 @@ fn ff(ffmpeg: &Path, args: &[String], what: &str) -> AppResult<String> {
     let mut last = String::new();
     for _ in 0..3 {
         let out = Command::new(ffmpeg)
-            .args(["-y", "-hide_banner", "-nostats", "-nostdin", "-filter_complex_threads", "1"])
+            .args([
+                "-y",
+                "-hide_banner",
+                "-nostats",
+                "-nostdin",
+                "-filter_complex_threads",
+                "1",
+            ])
             .args(args)
             .stdin(Stdio::null())
             .output()
@@ -270,7 +305,14 @@ fn ff(ffmpeg: &Path, args: &[String], what: &str) -> AppResult<String> {
         }
         last = text;
     }
-    let tail: String = last.chars().rev().take(800).collect::<String>().chars().rev().collect();
+    let tail: String = last
+        .chars()
+        .rev()
+        .take(800)
+        .collect::<String>()
+        .chars()
+        .rev()
+        .collect();
     Err(err(format!("{what}: {tail}")))
 }
 
@@ -279,7 +321,10 @@ fn loudnorm(out: &str) -> AppResult<Value> {
     let Some(a) = start else {
         return Err(err("loudnorm"));
     };
-    let b = out[a..].find('}').map(|i| a + i + 1).ok_or_else(|| err("loudnorm"))?;
+    let b = out[a..]
+        .find('}')
+        .map(|i| a + i + 1)
+        .ok_or_else(|| err("loudnorm"))?;
     serde_json::from_str(&out[a..b]).map_err(err)
 }
 
@@ -314,13 +359,17 @@ fn engine_for(b: &mut Browser, spec: &VoiceSpec, text: &str) -> AppResult<(Strin
         return Ok(("edge".into(), speaker));
     }
     let tools = voice_tools(false);
-    let kokoro = b.eval(&format!("ReelAudio.isKokoroVoice({})", js_str(&speaker)))? == Value::Bool(true);
+    let kokoro =
+        b.eval(&format!("ReelAudio.isKokoroVoice({})", js_str(&speaker)))? == Value::Bool(true);
     let local = if kokoro { tools.kokoro } else { tools.vieneu };
     if local {
         return Ok((if kokoro { "kokoro" } else { "vieneu" }.into(), speaker));
     }
     let edge = b.eval(&format!("ReelAudio.edgeVoiceFor({})", js_str(&speaker)))?;
-    Ok(("edge".into(), edge.as_str().unwrap_or("vi-VN-NamMinhNeural").to_string()))
+    Ok((
+        "edge".into(),
+        edge.as_str().unwrap_or("vi-VN-NamMinhNeural").to_string(),
+    ))
 }
 
 fn to_wav48(ffmpeg: &Path, src: &Path, dst: &Path) -> AppResult<()> {
@@ -369,7 +418,10 @@ fn synth_voice(
             js_str(&lang)
         ))?;
         let spoken = spoken.as_str().unwrap_or(&l.text).to_string();
-        let file = cache.join(format!("voice-{}.wav", hash(&format!("{engine}|{voice}|{spoken}"))));
+        let file = cache.join(format!(
+            "voice-{}.wav",
+            hash(&format!("{engine}|{voice}|{spoken}"))
+        ));
         items.push((l.t, spoken, file));
     }
     let todo: Vec<&(f64, String, PathBuf)> = items.iter().filter(|it| !it.2.is_file()).collect();
@@ -443,9 +495,14 @@ fn synth_voice(
         .unwrap_or_default();
     let mut out = Vec::new();
     for (t, _, file) in items {
-        let key = file.file_name().unwrap_or_default().to_string_lossy().to_string();
+        let key = file
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_string();
         if !meta.contains_key(&key) {
-            let data = base64::engine::general_purpose::STANDARD.encode(std::fs::read(&file).map_err(err)?);
+            let data = base64::engine::general_purpose::STANDARD
+                .encode(std::fs::read(&file).map_err(err)?);
             let r = b.eval(&format!("ReelAudio.trimNormalize({})", js_str(&data)))?;
             std::fs::write(&file, b64(r["wav"].as_str().unwrap_or_default())?).map_err(err)?;
             meta.insert(key, json!({ "dur": r["dur"] }));
@@ -456,17 +513,30 @@ fn synth_voice(
     Ok(out)
 }
 
-pub fn sample(b: &mut Browser, speaker: &str, text: &str, ffmpeg: &Path, work: &Path) -> AppResult<PathBuf> {
+pub fn sample(
+    b: &mut Browser,
+    speaker: &str,
+    text: &str,
+    ffmpeg: &Path,
+    work: &Path,
+) -> AppResult<PathBuf> {
     b.eval(&format!("{AUDIO_JS};typeof ReelAudio"))?;
     let cache = std::env::temp_dir().join("officellm-voice-samples");
     std::fs::create_dir_all(&cache).map_err(err)?;
     let spec = VoiceSpec {
         speaker: Some(speaker.to_string()),
-        lines: vec![Line { t: 0.0, text: text.to_string(), say: None }],
+        lines: vec![Line {
+            t: 0.0,
+            text: text.to_string(),
+            say: None,
+        }],
         ..Default::default()
     };
     let v = synth_voice(b, &spec, ffmpeg, &cache, work)?;
-    v.into_iter().next().map(|v| v.file).ok_or_else(|| err("voice sample"))
+    v.into_iter()
+        .next()
+        .map(|v| v.file)
+        .ok_or_else(|| err("voice sample"))
 }
 
 fn synth_file(b: &mut Browser, expr: &str, file: &Path) -> AppResult<()> {
@@ -520,7 +590,9 @@ fn mix(
             &f,
         )?;
         let k = add(&f, &mut inputs);
-        let g = m.gain.unwrap_or(if vlabels.is_empty() { -6.0 } else { -12.0 });
+        let g = m
+            .gain
+            .unwrap_or(if vlabels.is_empty() { -6.0 } else { -12.0 });
         chains.push(format!("[{k}:a]{FMT},volume={g}dB,apad,atrim=0:{d}[mus]"));
         if vlabels.is_empty() {
             labels.push("[mus]".into());
@@ -543,7 +615,11 @@ fn mix(
         }
         let seed = x.seed.unwrap_or(i as u64 + 1);
         let f = cache.join(format!("sfx-{}-{seed}.wav", x.name));
-        synth_file(b, &format!("ReelAudio.sfx({}, {seed})", js_str(&x.name)), &f)?;
+        synth_file(
+            b,
+            &format!("ReelAudio.sfx({}, {seed})", js_str(&x.name)),
+            &f,
+        )?;
         let k = add(&f, &mut inputs);
         chains.push(format!(
             "[{k}:a]{FMT},adelay={}:all=1,volume={}dB[s{i}]",

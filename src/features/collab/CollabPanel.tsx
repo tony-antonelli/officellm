@@ -1,3 +1,4 @@
+import { useKept } from '../../shared/kept';
 import { useEffect, useMemo, useState } from 'react';
 import { syncApi } from '../../shared/api/client';
 import { timeAgo } from '../../shared/format';
@@ -83,7 +84,7 @@ export default function CollabPanel({ path, build, syncedAt, file, line, quote =
 }) {
   const t = useT();
   const faces = useFaces(path, true);
-  const [tab, setTab] = useState<'timeline' | 'comments' | 'audit'>('timeline');
+  const [tab, setTab] = useKept<'timeline' | 'comments' | 'audit'>(`collab:tab:${path}`, 'timeline');
   const [tick, setTick] = useState(0);
   useEffect(() => { setTick((n) => n + 1); }, [syncedAt]);
   useEffect(() => { if (tabNonce) setTab('comments'); }, [tabNonce]);

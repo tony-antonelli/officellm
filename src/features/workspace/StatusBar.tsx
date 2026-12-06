@@ -1,8 +1,9 @@
+import LlmStatus from '../../shared/ui/LlmStatus';
 import { useEffect, useState } from 'react';
 import { buildApi } from '../../shared/api/client';
 import { fmtSize, timeAgo } from '../../shared/format';
 import { useT } from '../../shared/i18n';
-import type { BuildState, SyncStatus } from '../../shared/types';
+import type { BuildState, Llm, SyncStatus } from '../../shared/types';
 import { ICheck, ICloud, IClose, IDoc, IInfo, IRefresh, ISlides } from '../../shared/ui/Icons';
 import { useTransfer } from '../sync/Transfer';
 
@@ -10,8 +11,8 @@ const TICK = 30_000;
 
 const seconds = (ms: number) => (ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);
 
-export default function StatusBar({ path, kind, build, sync, slot }: {
-  path: string; kind: string; build: BuildState | null; sync: SyncStatus | null; slot?: (el: HTMLElement | null) => void;
+export default function StatusBar({ path, kind, build, sync, slot, llms, joining }: {
+  path: string; kind: string; build: BuildState | null; sync: SyncStatus | null; slot?: (el: HTMLElement | null) => void; llms?: Llm[]; joining?: boolean;
 }) {
   const t = useT();
   const s = t.statusbar;
@@ -22,7 +23,10 @@ export default function StatusBar({ path, kind, build, sync, slot }: {
     return () => window.clearInterval(h);
   }, []);
 
-  const status = build?.status ?? 'idle';
+  const [errOpen, setErrOpen] = useState(false);
+  const raw = build?.status ?? 'idle';
+  const status = joining && raw !== 'building' ? 'idle' : raw;
+  useEffect(() => { if (status !== 'error') setErrOpen(false); }, [status]);
   const errors = build?.errors.length ?? 0;
   const built = build?.finishedAt ? build.finishedAt : 0;
   const pct = transfer?.total ? Math.min(100, Math.round((transfer.done / transfer.total) * 100)) : null;
@@ -40,14 +44,26 @@ export default function StatusBar({ path, kind, build, sync, slot }: {
       <button
         type="button"
         className={`sb-item sb-btn ${status === 'error' ? 'err' : ''}`}
-        title={status === 'error' && build?.errors.length ? build.errors.slice(0, 5).join('\n') : s.buildNow}
-        disabled={status === 'building'}
-        onClick={() => void buildApi.now(path).catch(() => {})}
+        title={joining ? s.waitJoin : status === 'error' ? s.showErrors : s.buildNow}
+        disabled={status === 'building' || joining}
+        onClick={() => (status === 'error' ? setErrOpen((v) => !v) : void buildApi.now(path).catch(() => {}))}
       >
         {status === 'building' ? <span className="spinner xs" /> : status === 'error' ? <IClose size={11} /> : status === 'ok' ? <ICheck size={12} /> : <IRefresh size={11} />}
-        {status === 'building' ? s.building : status === 'error' ? s.failed(errors) : status === 'ok' ? s.built : s.notBuilt}
+        {joining && status !== 'building' ? s.waitJoin : status === 'building' ? s.building : status === 'error' ? s.failed(errors) : status === 'ok' ? s.built : s.notBuilt}
         {status === 'ok' && built > 0 ? <span className="sb-dim" title={`${new Date(built).toLocaleString(t.locale)}${build?.durationMs ? ` · ${seconds(build.durationMs)}` : ''}`}>{timeAgo(built)}</span> : null}
       </button>
+
+      {errOpen && status === 'error' && (
+        <div className="sb-errors" role="dialog" aria-label={s.errorTitle}>
+          <div className="sb-errors-head">
+            <b>{s.errorTitle}</b>
+            <span className="sb-fill" />
+            <button className="btn sm" onClick={() => { setErrOpen(false); void buildApi.now(path).catch(() => {}); }}><IRefresh size={11} /> {s.rebuild}</button>
+            <button className="icon-btn sm" onClick={() => setErrOpen(false)} aria-label={t.common.close}><IClose size={12} /></button>
+          </div>
+          <pre>{[...(build?.errors ?? []), build?.log ? `\n${build.log}` : ''].filter(Boolean).join('\n')}</pre>
+        </div>
+      )}
 
       <span className="sb-fill" />
       <span className="sb-slot" ref={slot} />
@@ -70,6 +86,8 @@ export default function StatusBar({ path, kind, build, sync, slot }: {
           </span>
         </span>
       )}
+
+      {llms && <LlmStatus llms={llms} bar />}
     </footer>
   );
 }

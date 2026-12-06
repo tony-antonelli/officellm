@@ -214,7 +214,16 @@ impl UiUpdater {
     }
 
     fn run<R: Runtime>(self: &Arc<Self>, app: &AppHandle<R>) -> AppResult<Outcome> {
-        let answer = self.fetch(&app.package_info().version.to_string())?;
+        let app_version = app.package_info().version.to_string();
+        let mut answer = self.fetch(&app_version)?;
+        if answer
+            .bundle
+            .as_ref()
+            .is_some_and(|b| super::hot_ui::older_than_app(&b.version, &app_version))
+        {
+            answer.bundle = None;
+            answer.force = false;
+        }
         let target = answer.bundle.as_ref().map(|b| b.id.clone());
         let current = self.store.active().map(|b| b.id);
         if target == current {

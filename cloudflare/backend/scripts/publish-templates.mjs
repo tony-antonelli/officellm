@@ -89,7 +89,7 @@ const LOCALES = 'locales';
 
 const localeVariant = (dir, spec, lang) => {
   const overlay = join(dir, LOCALES, lang);
-  if (!existsSync(overlay)) return null;
+  if (!existsSync(overlay) && !spec.i18n?.[lang]) return null;
   const work = mkdtempSync(join(tmpdir(), `officellm-template-${lang}-`));
   const files = join(work, 'files');
   mkdirSync(files, { recursive: true });
@@ -168,7 +168,8 @@ for (const [id, { dir, info }] of entries) {
   if (only.length && !only.includes(id)) continue;
   const spec = JSON.parse(readFileSync(join(dir, 'template.json'), 'utf8'));
   await publish(id, dir, info, spec, null);
-  const langs = existsSync(join(dir, LOCALES)) ? readdirSync(join(dir, LOCALES)).filter((l) => /^[a-z]{2}$/.test(l) && l !== 'vi') : [];
+  const overlays = existsSync(join(dir, LOCALES)) ? readdirSync(join(dir, LOCALES)) : [];
+  const langs = [...new Set([...overlays, ...Object.keys(spec.i18n ?? {})])].filter((l) => /^[a-z]{2}$/.test(l) && l !== 'vi');
   for (const lang of langs) {
     if (spec.languages?.length && !spec.languages.includes(lang)) continue;
     const variant = localeVariant(dir, spec, lang);

@@ -80,8 +80,15 @@ pub fn sync_poke(s: State<'_, AppState>, path: String) {
 }
 
 #[tauri::command]
-pub fn sync_focus(s: State<'_, AppState>, path: String, file: Option<String>, line: u64) {
-    s.sync.focus(Path::new(&path), file, line);
+pub fn sync_focus(
+    s: State<'_, AppState>,
+    path: String,
+    file: Option<String>,
+    line: u64,
+    page: Option<u64>,
+) {
+    s.sync
+        .focus(Path::new(&path), file, line, page.unwrap_or(0));
 }
 
 #[tauri::command]
@@ -401,4 +408,29 @@ pub fn pending_links() -> Vec<String> {
         .lock()
         .map(|mut q| std::mem::take(&mut *q))
         .unwrap_or_default()
+}
+
+#[tauri::command]
+pub async fn sync_link_share(s: State<'_, AppState>, path: String) -> AppResult<serde_json::Value> {
+    blocking(&s, move |svc| svc.link_share(Path::new(&path))).await
+}
+
+#[tauri::command]
+pub async fn sync_set_link_share(
+    s: State<'_, AppState>,
+    path: String,
+    on: bool,
+) -> AppResult<serde_json::Value> {
+    blocking(&s, move |svc| svc.set_link_share(Path::new(&path), on)).await
+}
+
+#[tauri::command]
+pub async fn share_access(s: State<'_, AppState>, token: String) -> AppResult<serde_json::Value> {
+    blocking(&s, move |svc| svc.share_access(&token)).await
+}
+
+#[tauri::command]
+pub async fn share_file(s: State<'_, AppState>, token: String) -> AppResult<tauri::ipc::Response> {
+    let bytes = blocking(&s, move |svc| svc.share_file(&token)).await?;
+    Ok(tauri::ipc::Response::new(bytes))
 }

@@ -50,3 +50,29 @@ pub fn conversation_session(
 ) -> AppResult<Option<AgentSession>> {
     s.sessions.find(Path::new(&path), &conv)
 }
+
+#[tauri::command]
+pub async fn agent_commands(
+    llm: String,
+    path: Option<String>,
+) -> crate::error::AppResult<Vec<crate::infrastructure::agent_commands::AgentCommand>> {
+    super::off_ui(move || {
+        let dir = path.filter(|p| !p.is_empty()).map(std::path::PathBuf::from);
+        Ok(crate::infrastructure::agent_commands::list(
+            &llm,
+            dir.as_deref(),
+        ))
+    })
+    .await
+}
+
+#[tauri::command]
+pub fn agent_command_expand(
+    llm: String,
+    path: Option<String>,
+    name: String,
+    args: String,
+) -> Option<String> {
+    let dir = path.filter(|p| !p.is_empty()).map(std::path::PathBuf::from);
+    crate::infrastructure::agent_commands::expand(&llm, dir.as_deref(), &name, &args)
+}

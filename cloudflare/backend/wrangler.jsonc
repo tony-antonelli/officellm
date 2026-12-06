@@ -26,6 +26,7 @@
       "workers_dev": true,
       "vars": {
         "PUBLIC_URL": "https://officellm-api-staging.ltanh-2604-47f.workers.dev",
+        "SHARE_URL": "https://officellm-share-staging.ltanh-2604-47f.workers.dev",
         "SESSION_DAYS": "30",
         "MAX_UPLOAD_MB": "100"
       },
@@ -49,6 +50,7 @@
       ],
       "vars": {
         "PUBLIC_URL": "https://api.officellm.vn",
+        "SHARE_URL": "https://officellm.vn",
         "SESSION_DAYS": "90",
         "MAX_UPLOAD_MB": "100"
       },

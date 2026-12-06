@@ -11,6 +11,7 @@ import { me } from './routes/me';
 import { plugins, pluginsAdmin } from './routes/plugins';
 import { appReleases, releasesAdmin } from './routes/releases';
 import { invites, projects } from './routes/projects';
+import { shared } from './routes/shared';
 import { notifications } from './routes/notifications';
 import { LOGO_PNG } from './logo';
 
@@ -60,6 +61,7 @@ app.route('/v1/market', plugins);
 app.route('/v1/projects', projects);
 app.route('/v1/invites', invites);
 app.route('/v1/notifications', notifications);
+app.route('/v1/shared', shared);
 app.route('/admin/market', marketAdmin);
 app.route('/admin/market', catalogAdmin);
 app.route('/admin/market', pluginsAdmin);

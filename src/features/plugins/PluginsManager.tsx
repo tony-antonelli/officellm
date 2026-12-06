@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { ask, open } from '@tauri-apps/plugin-dialog';
 import { pluginsApi } from '../../shared/api/client';
 import { onPluginProgress } from '../../shared/api/events';
+import { useKept, writeKept } from '../../shared/kept';
 import { fmtSize } from '../../shared/format';
 import { getT, useT } from '../../shared/i18n';
 import { useSettings } from '../../shared/settings';
@@ -43,16 +44,18 @@ export const changed = () => signalApp({ type: 'plugins' });
 
 type Tick = { done: number; total: number };
 
+let watching = false;
+const watchProgress = () => {
+  if (watching) return;
+  watching = true;
+  void onPluginProgress((p) => writeKept<Tick | null>(`plugins:tick:${p.scope}:${p.name}`, { done: p.done, total: p.total }, null));
+};
+
 function useProgress(name: string, scope: PluginScope, active: boolean) {
-  const [tick, setTick] = useState<Tick | null>(null);
-  useEffect(() => {
-    setTick(null);
-    if (!active) return;
-    return onPluginProgress((p) => {
-      if (p.name === name && p.scope === scope) setTick({ done: p.done, total: p.total });
-    });
-  }, [name, scope, active]);
-  return tick;
+  watchProgress();
+  const [tick, setTick] = useKept<Tick | null>(`plugins:tick:${scope}:${name}`, null);
+  useEffect(() => { if (!active) setTick(null); }, [active, setTick]);
+  return active ? tick : null;
 }
 
 function Progress({ tick }: { tick: Tick | null }) {
@@ -91,8 +94,8 @@ function useMenu() {
 }
 
 function useInstalled(scope: PluginScope, project?: string) {
-  const [items, setItems] = useState<InstalledPlugin[] | null>(null);
-  const [error, setError] = useState('');
+  const [items, setItems] = useKept<InstalledPlugin[] | null>(`plugins:installed:${scope}:${project ?? ''}`, null);
+  const [error, setError] = useKept(`plugins:installed-error:${scope}:${project ?? ''}`, '');
   const enabled = scope === 'global' || !!project;
   const reload = useCallback(async () => {
     if (!enabled) return;
@@ -102,7 +105,7 @@ function useInstalled(scope: PluginScope, project?: string) {
     } catch (e) {
       setError(errText(e));
     }
-  }, [scope, project, enabled]);
+  }, [scope, project, enabled, setItems, setError]);
   useEffect(() => { void reload(); }, [reload]);
   useEffect(() => onAppSignal((a) => { if (a.type === 'plugins') void reload(); }), [reload]);
   return { items: enabled ? items : [], error, reload };
@@ -119,8 +122,8 @@ export async function confirmTrust(p: InstalledPlugin, project?: string) {
 
 function Row({ p, project, editors, latest, onError }: { p: InstalledPlugin; project?: string; editors: ReturnType<typeof useEditors>; latest?: string; onError: (e: string) => void }) {
   const s = useT().plugins;
-  const [busy, setBusy] = useState(false);
-  const [fetching, setFetching] = useState(false);
+  const [busy, setBusy] = useKept(`plugins:row-busy:${p.scope}:${p.name}`, false);
+  const [fetching, setFetching] = useKept(`plugins:row-fetching:${p.scope}:${p.name}`, false);
   const tick = useProgress(p.name, p.scope, fetching);
   const menu = useMenu();
   const act = async (f: () => Promise<unknown>, download = false) => {
@@ -325,23 +328,26 @@ function MarketCard({ m, project, globals, locals, busy, onInstall }: {
 function Market({ project, globals, locals }: { project?: string; globals: InstalledPlugin[] | null; locals: InstalledPlugin[] | null }) {
   const s = useT().plugins;
   const { lang } = useSettings();
-  const [query, setQuery] = useState('');
-  const [items, setItems] = useState<MarketPlugin[] | null>(null);
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState('');
-  const [actionError, setActionError] = useState('');
+  const [query, setQuery] = useKept('plugins:market:query', '');
+  const [items, setItems] = useKept<MarketPlugin[] | null>('plugins:market:items', null);
+  const [loaded, setLoaded] = useKept('plugins:market:loaded', '');
+  const [error, setError] = useKept('plugins:market:error', '');
+  const [busy, setBusy] = useKept('plugins:market:busy', '');
+  const [actionError, setActionError] = useKept('plugins:market:action-error', '');
 
   const load = useCallback(async (q: string) => {
     setError('');
     try {
       setItems(await pluginsApi.market(q));
+      setLoaded(`${lang}|${q}`);
     } catch (e) {
       setItems([]);
       setError(errText(e));
     }
-  }, []);
+  }, [lang, setItems, setLoaded, setError]);
 
   useEffect(() => {
+    if (items !== null && !error && loaded === `${lang}|${query.trim()}`) return;
     const h = setTimeout(() => void load(query.trim()), query ? 250 : 0);
     return () => clearTimeout(h);
   }, [query, load, lang]);
@@ -394,7 +400,7 @@ function Market({ project, globals, locals }: { project?: string; globals: Insta
 export default function PluginsManager({ project, onOpenGlobal }: { project?: string; onOpenGlobal?: () => void }) {
   const t = useT();
   const s = t.plugins;
-  const [tab, setTab] = useState<Tab>(project ? 'project' : 'global');
+  const [tab, setTab] = useKept<Tab>(`plugins:tab:${project ?? ''}`, project ? 'project' : 'global');
   const globals = useInstalled('global');
   const locals = useInstalled('project', project);
 

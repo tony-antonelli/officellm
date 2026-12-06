@@ -1,11 +1,42 @@
-const INITIAL: [u32; 8] = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
-const STATE: [u32; 8] = [0xfd9fbea2, 0x91243ce7, 0xbe499094, 0xcd2e1e0a, 0x6c006f49, 0x4bd35ab, 0xfeb0a7e4, 0x3effbd2];
-const SCHEDULE: [u32; 14] = [0xeb24bf9e, 0x1558691f, 0xa0c09ee2, 0xcfa32ba, 0xa622ee8c, 0xd1dd9491, 0xc0dd25a0, 0xf9e70ab6, 0xf0c31573, 0x7058ce4e, 0x7188e606, 0xe5ab33, 0xd258b060, 0x72766564];
-const K: [u32; 64] = [0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0xfc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x6ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2];
+const INITIAL: [u32; 8] = [
+    0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+];
+const STATE: [u32; 8] = [
+    0xfd9fbea2, 0x91243ce7, 0xbe499094, 0xcd2e1e0a, 0x6c006f49, 0x4bd35ab, 0xfeb0a7e4, 0x3effbd2,
+];
+const SCHEDULE: [u32; 14] = [
+    0xeb24bf9e, 0x1558691f, 0xa0c09ee2, 0xcfa32ba, 0xa622ee8c, 0xd1dd9491, 0xc0dd25a0, 0xf9e70ab6,
+    0xf0c31573, 0x7058ce4e, 0x7188e606, 0xe5ab33, 0xd258b060, 0x72766564,
+];
+const K: [u32; 64] = [
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0xfc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x6ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+];
 const ADJ: u32 = 0xc9dc06a7;
 const S0_ADJ: u32 = 0x59c0b80;
 const S1_ADJ: u32 = 0xb92c0;
-const CS64: [(u32, u32); 14] = [(0xe82e91b1, 0xb32700d0), (0x44de24c6, 0x88dff51d), (0x3beb65bc, 0x29514038), (0xc89c5933, 0xb328cbdf), (0x8d1ec211, 0xd405b4d5), (0x314ef5d5, 0x26e55f3c), (0xe92491b1, 0x607801c6), (0xf0a5b9d5, 0x82b2c1fb), (0x6064cf3, 0xfa51a3da), (0xda79fa60, 0x207cc464), (0xbed20560, 0x3c3c74f3), (0x89f9c9f8, 0xd2d14b61), (0x35fa38c6, 0xbb04a2c1), (0xcb49e3c6, 0xc5626167)];
+const CS64: [(u32, u32); 14] = [
+    (0xe82e91b1, 0xb32700d0),
+    (0x44de24c6, 0x88dff51d),
+    (0x3beb65bc, 0x29514038),
+    (0xc89c5933, 0xb328cbdf),
+    (0x8d1ec211, 0xd405b4d5),
+    (0x314ef5d5, 0x26e55f3c),
+    (0xe92491b1, 0x607801c6),
+    (0xf0a5b9d5, 0x82b2c1fb),
+    (0x6064cf3, 0xfa51a3da),
+    (0xda79fa60, 0x207cc464),
+    (0xbed20560, 0x3c3c74f3),
+    (0x89f9c9f8, 0xd2d14b61),
+    (0x35fa38c6, 0xbb04a2c1),
+    (0xcb49e3c6, 0xc5626167),
+];
 const CS64_FACTOR: u32 = 0x82893933;
 const CS64_ADJ0: u32 = 0xf2f90b1a;
 const CS64_ADJ1: u32 = 0xb1a0000;
@@ -103,7 +134,10 @@ fn digest(data: &[u8]) -> [u8; 32] {
     let length = 57 + data.len() as i64;
     let mut p = data[7..].to_vec();
     p.push(0x80);
-    p.extend(std::iter::repeat_n(0u8, (55 - length).rem_euclid(64) as usize));
+    p.extend(std::iter::repeat_n(
+        0u8,
+        (55 - length).rem_euclid(64) as usize,
+    ));
     p.extend(((length * 8) as u64).to_be_bytes());
     let mut state = init(&data[..7]);
     for block in p.chunks(64) {
@@ -197,7 +231,10 @@ pub fn sec_ms_gec(unix: u64) -> String {
 }
 
 fn now() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
 }
 
 fn stamp() -> String {
@@ -207,7 +244,9 @@ fn stamp() -> String {
 }
 
 fn escape(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 fn fail(e: impl std::fmt::Display) -> AppError {
@@ -228,7 +267,10 @@ pub fn synth(voice: &str, text: &str, rate: &str) -> AppResult<Vec<u8>> {
     for (k, v) in [
         ("Pragma", "no-cache".to_string()),
         ("Cache-Control", "no-cache".to_string()),
-        ("Origin", "chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold".to_string()),
+        (
+            "Origin",
+            "chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold".to_string(),
+        ),
         ("User-Agent", ua),
         ("Accept-Language", "en-US,en;q=0.9".to_string()),
         ("Cookie", format!("muid={muid};")),
@@ -311,7 +353,12 @@ mod tests {
     #[test]
     #[ignore]
     fn speaks_vietnamese() {
-        let mp3 = synth("vi-VN-HoaiMyNeural", "Xin chào, đây là giọng đọc thử.", "+0%").unwrap();
+        let mp3 = synth(
+            "vi-VN-HoaiMyNeural",
+            "Xin chào, đây là giọng đọc thử.",
+            "+0%",
+        )
+        .unwrap();
         assert!(mp3.len() > 5000);
         std::fs::write(std::env::temp_dir().join("edge-rust.mp3"), mp3).unwrap();
     }

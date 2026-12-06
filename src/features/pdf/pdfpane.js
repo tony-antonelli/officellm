@@ -161,6 +161,7 @@ export class PdfPane {
   pageInfo() {
     if (!this.doc) return;
     const n = this.viewer.currentPageNumber;
+    this.opts.onPageNumber?.(n);
     this.opts.onPage?.(getT().pdf.pageOf(this.pageLabel(n), n, this.doc.numPages));
   }
   sectionOf(page) {

@@ -181,7 +181,10 @@ impl TemplateCatalog for MarketCatalog {
         let Some(remote) = found else {
             return self.bundled.preview(id);
         };
-        if !matches!(remote.kind.as_str(), "slides" | "reels") || !safe_segment(&remote.id) || !safe_segment(&remote.version) {
+        if !matches!(remote.kind.as_str(), "slides" | "reels")
+            || !safe_segment(&remote.id)
+            || !safe_segment(&remote.version)
+        {
             return Ok(None);
         }
         let file = self

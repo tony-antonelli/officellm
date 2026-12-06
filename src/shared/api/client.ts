@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import type {
-  Account, AccountState, Suggestion, AppDownload, AppRelease, AppUpdateInfo, Agent, AgentDraft, DocType, AgentSession, AuthProvider, BuildState, BlameRange, ChangedFile, CloudProject, CloudVersionInfo, Comment, Page, TimelineEntry, Conversation, FileDiff, FileRef, FileStat, InstalledPlugin, InstalledSkill, EmailInvite, Invite, InviteInfo, Invitee, InvitePreview, MarketPlugin, PluginContributions, PluginOutcome, PluginScope, Llm, LogEntry, Manifest, MarketSkill, Members, Peer, ProjectCommand, Recent, RuntimeChoices, SetupItem, SharePreview, SkillScope, SourceFile, SyncRole, SyncStatus, Template, TemplatePreview, TurnOptions, PackageOpened, UiInfo, UiOutcome, VersionSummary, EventPage, Notices, NotifyPrefs, RuntimeStatus,
+  Account, AccountState, ErrorEntry, Suggestion, AppDownload, AppRelease, AppUpdateInfo, Agent, AgentDraft, DocType, AgentSession, AuthProvider, BuildState, BlameRange, ChangedFile, CloudProject, CloudVersionInfo, Comment, Page, TimelineEntry, Conversation, FileDiff, FileRef, FileStat, InstalledPlugin, InstalledSkill, EmailInvite, Invite, InviteInfo, Invitee, InvitePreview, MarketPlugin, PluginContributions, PluginOutcome, PluginScope, Llm, LogEntry, Manifest, MarketSkill, Members, Peer, ProjectCommand, Recent, RuntimeChoices, SetupItem, SharePreview, SkillScope, SourceFile, SyncRole, SyncStatus, Template, TemplatePreview, TurnOptions, PackageOpened, UiInfo, UiOutcome, VersionSummary, EventPage, Notices, NotifyPrefs, RuntimeStatus,
 } from '../types';
 
 export const projectsApi = {
@@ -48,6 +48,7 @@ export const reelsApi = {
   styles: () => invoke<ReelStyle[]>('reels_styles'),
   applyStyle: (path: string, id: string) => invoke<void>('reels_apply_style', { path, id }),
   voiceSample: (speaker: string, text: string) => invoke<string>('reels_voice_sample', { speaker, text }),
+  cover: (path: string) => invoke<string | null>('reels_cover', { path }),
   thumbs: (path: string) => invoke<{ t: number; file: string }[]>('reels_thumbs', { path }),
   previewAudio: (path: string) => invoke<string | null>('reels_preview_audio', { path }),
 };
@@ -88,6 +89,12 @@ export const accountApi = {
   logout: () => invoke<void>('account_logout'),
 };
 
+export type LinkShare = {
+  enabled: boolean; token: string | null; url: string | null; createdAt: number | null;
+  build: { kind: 'pdf' | 'html'; hash: string; size: number; builtAt: number } | null;
+};
+export type ShareAccess = { projectId: string | null; role: SyncRole | null; name: string; kind: string };
+
 export const syncApi = {
   status: (path: string) => invoke<SyncStatus>('sync_status', { path }),
   link: (path: string) => invoke<SyncStatus>('sync_link', { path }),
@@ -99,7 +106,7 @@ export const syncApi = {
   now: (path: string) => invoke<SyncStatus>('sync_now', { path }),
   watch: (path: string) => invoke<void>('sync_watch', { path }),
   poke: (path: string) => invoke<void>('sync_poke', { path }),
-  focus: (path: string, file: string | null, line: number) => invoke<void>('sync_focus', { path, file, line }),
+  focus: (path: string, file: string | null, line: number, page = 0) => invoke<void>('sync_focus', { path, file, line, page }),
   people: (path: string) => invoke<Peer[]>('sync_people', { path }),
   cloud: () => invoke<CloudProject[]>('sync_cloud_list'),
   clone: (id: string, parent: string, key: string) => invoke<string>('sync_clone', { id, parent, key }),
@@ -131,10 +138,18 @@ export const syncApi = {
   notifications: () => invoke<Notices>('sync_notifications'),
   notificationsRead: (ids?: string[]) => invoke<void>('sync_notifications_read', { ids: ids ?? null }),
   pendingLinks: () => invoke<string[]>('pending_links'),
+  linkShare: (path: string) => invoke<LinkShare>('sync_link_share', { path }),
+  setLinkShare: (path: string, on: boolean) => invoke<LinkShare>('sync_set_link_share', { path, on }),
+  shareAccess: (token: string) => invoke<ShareAccess>('share_access', { token }),
+  shareFile: (token: string) => invoke<ArrayBuffer>('share_file', { token }),
   notifyPrefs: (email?: boolean) => invoke<NotifyPrefs>('sync_notify_prefs', { email: email ?? null }),
 };
 
+export type AgentCommand = { name: string; description: string; hint: string; project: boolean };
+
 export const agentsApi = {
+  commands: (llm: string, path?: string) => invoke<AgentCommand[]>('agent_commands', { llm, path: path ?? null }),
+  expandCommand: (llm: string, name: string, args: string, path?: string) => invoke<string | null>('agent_command_expand', { llm, name, args, path: path ?? null }),
   list: () => invoke<Agent[]>('agents_list'),
   save: (draft: AgentDraft) => invoke<Agent>('agent_save', { draft }),
   remove: (id: string) => invoke<void>('agent_delete', { id }),
@@ -193,4 +208,11 @@ export const packagesApi = {
   source: (path: string) => invoke<string | null>('package_source', { path }),
   pending: () => invoke<string[]>('package_pending'),
   adopt: (path: string) => invoke<string>('package_adopt', { path }),
+};
+
+export const devApi = {
+  errors: () => invoke<ErrorEntry[]>('dev_errors'),
+  clear: () => invoke<void>('dev_clear_errors'),
+  report: (source: string, message: string, detail?: string) => invoke<void>('dev_report_error', { source, message, detail }),
+  file: () => invoke<string | null>('dev_error_file'),
 };

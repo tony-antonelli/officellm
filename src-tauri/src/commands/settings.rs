@@ -68,3 +68,23 @@ pub async fn setup_prepare(s: State<'_, AppState>, llm: String) -> AppResult<Vec
     };
     Ok(prepare(&LocalEnv(state), &llm, &paths))
 }
+
+#[tauri::command]
+pub fn dev_errors() -> Vec<crate::diagnostics::ErrorEntry> {
+    crate::diagnostics::list()
+}
+
+#[tauri::command]
+pub fn dev_clear_errors() {
+    crate::diagnostics::clear();
+}
+
+#[tauri::command]
+pub fn dev_report_error(source: String, message: String, detail: Option<String>) {
+    crate::diagnostics::record(&source, &message, detail.as_deref().unwrap_or_default());
+}
+
+#[tauri::command]
+pub fn dev_error_file() -> Option<String> {
+    crate::diagnostics::file().map(|p| p.to_string_lossy().to_string())
+}

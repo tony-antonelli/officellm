@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { open } from '@tauri-apps/plugin-dialog';
-import { filesApi } from '../../shared/api/client';
+import { filesApi, agentsApi, type AgentCommand } from '../../shared/api/client';
 import { fmtSize, toBase64 } from '../../shared/format';
 import { useT } from '../../shared/i18n';
 import { agentName, findAgent, useAgents, WRITER } from '../../shared/agents';
@@ -72,10 +72,14 @@ export default function ChatView(props: {
     }
   };
 
-  const send = () => {
+  const send = async () => {
     const t = text.trim();
     if (props.readOnly || props.running || (!t && !attachments.length)) return;
-    const { prompt, display, files } = packMessage(t, attachments);
+    const slash = /^\/(\S+)(?:\s+([\s\S]*))?$/.exec(t);
+    const cmd = slash && commands.find((c) => c.name === slash[1]);
+    const expanded = cmd ? await agentsApi.expandCommand(llmId, cmd.name, slash?.[2] ?? '', props.path).catch(() => null) : null;
+    const { prompt, files } = packMessage(expanded ?? t, attachments);
+    const { display } = packMessage(t, attachments);
     props.onSend(prompt, display, files, turn.opts);
     setText('');
     setAttachments(() => []);
@@ -88,6 +92,19 @@ export default function ChatView(props: {
   const locked = !!conv;
   const turn = useTurnOptions(llmId);
   const access = turn.opts.access ?? turn.choices?.defaultAccess ?? null;
+  const [commands, setCommands] = useState<AgentCommand[]>([]);
+  useEffect(() => {
+    let live = true;
+    agentsApi.commands(llmId, props.path).then((c) => { if (live) setCommands(c); }).catch(() => { if (live) setCommands([]); });
+    return () => { live = false; };
+  }, [llmId, props.path]);
+  const slashQuery = /^\/(\S*)$/.exec(text)?.[1];
+  const matches = slashQuery === undefined ? [] : commands.filter((c) => c.name.toLowerCase().includes(slashQuery.toLowerCase())).slice(0, 8);
+  const [hi, setHi] = useState(0);
+  const [hidden, setHidden] = useState('');
+  useEffect(() => { setHi(0); }, [slashQuery]);
+  const menuOpen = matches.length > 0 && hidden !== text;
+  const choose = (c: AgentCommand) => { setText(`/${c.name} `); input.current?.focus(); };
 
   return (
     <div className="chat" data-drop="chat">
@@ -116,6 +133,18 @@ export default function ChatView(props: {
               ))}
             </div>
           )}
+          {menuOpen && (
+            <div className="slash-menu" role="listbox" aria-label={t.chat.commands}>
+              {matches.map((c, i) => (
+                <button key={c.name} type="button" role="option" aria-selected={i === hi} className={`slash-item ${i === hi ? 'on' : ''}`}
+                  onMouseEnter={() => setHi(i)} onMouseDown={(e) => { e.preventDefault(); choose(c); }}>
+                  <span className="slash-name">/{c.name}{c.hint && <span className="slash-hint"> {c.hint}</span>}</span>
+                  <span className="slash-desc ellipsis">{c.description}</span>
+                  {c.project && <span className="slash-tag">{t.chat.commandProject}</span>}
+                </button>
+              ))}
+            </div>
+          )}
           <textarea
             id="composer-input"
             ref={input}
@@ -126,7 +155,15 @@ export default function ChatView(props: {
             placeholder={props.readOnly || t.chat.placeholder(llmName(llmId, props.llms))}
             onChange={(e) => setText(e.target.value)}
             onPaste={onPaste}
-            onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }}
+            onKeyDown={(e) => {
+              if (menuOpen) {
+                if (e.key === 'ArrowDown') { e.preventDefault(); setHi((h) => (h + 1) % matches.length); return; }
+                if (e.key === 'ArrowUp') { e.preventDefault(); setHi((h) => (h - 1 + matches.length) % matches.length); return; }
+                if ((e.key === 'Enter' || e.key === 'Tab') && !e.nativeEvent.isComposing) { e.preventDefault(); choose(matches[hi] ?? matches[0]); return; }
+                if (e.key === 'Escape') { e.preventDefault(); setHidden(text); return; }
+              }
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); }
+            }}
           />
           <div className="composer-row">
             <button className="pick-btn icon" title={t.chat.attachTip} disabled={!!props.readOnly} onClick={pick}><IPlus size={16} /></button>

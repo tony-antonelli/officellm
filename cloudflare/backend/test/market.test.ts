@@ -58,6 +58,20 @@ describe('market', () => {
     expect(await env.BUCKET.head('market/skills/ptit-do-an/1.1.0.zip')).toBeNull();
   });
 
+  it('serves title, summary and description in the language of the app', async () => {
+    const locales = { en: { title: 'PTIT thesis format', summary: 'Thesis frame', description: 'Use when writing' } };
+    expect((await publish('ptit-locale', zip(), meta({ locales }))).status).toBe(200);
+    const pick = async (headers: Record<string, string>) => {
+      const { skills } = (await (await call('/v1/market/skills', { headers })).json()) as { skills: { id: string; title: string; summary: string; description: string }[] };
+      return skills.find((s) => s.id === 'ptit-locale');
+    };
+    expect(await pick({ 'x-officellm-lang': 'en' })).toMatchObject(locales.en);
+    expect(await pick({ 'x-officellm-lang': 'vi' })).toMatchObject({ title: 'Quy cách PTIT', summary: 'Khung đồ án' });
+    expect(await pick({ 'x-officellm-lang': 'fr' })).toMatchObject({ title: 'Quy cách PTIT' });
+    const one = (await (await call('/v1/market/skills/ptit-locale', { headers: { 'x-officellm-lang': 'en' } })).json()) as { skill: { title: string } };
+    expect(one.skill.title).toBe('PTIT thesis format');
+  });
+
   it('parses and bounds metadata', () => {
     expect(parseMeta(undefined)).toBeNull();
     expect(parseMeta('%7Bbroken')).toBeNull();

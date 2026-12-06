@@ -1,0 +1,2 @@
+ALTER TABLE market_skills ADD COLUMN locales TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE market_plugins ADD COLUMN locales TEXT NOT NULL DEFAULT '{}';

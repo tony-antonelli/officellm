@@ -4,6 +4,7 @@ export type Bindings = {
   BUCKET: R2Bucket;
   ROOMS: DurableObjectNamespace;
   PUBLIC_URL?: string;
+  SHARE_URL?: string;
   SESSION_DAYS?: string;
   MAX_UPLOAD_MB?: string;
   GOOGLE_CLIENT_ID?: string;

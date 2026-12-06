@@ -144,6 +144,7 @@ for (const [id, info] of Object.entries(config.plugins)) {
       version,
       tags: info.tags ?? [],
       languages: info.languages ?? ['vi', 'en'],
+      locales: info.locales ?? {},
       author: info.author ?? manifest.author ?? config.author ?? '',
       files: b.files,
     };

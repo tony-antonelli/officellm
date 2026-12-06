@@ -1,3 +1,4 @@
+import { useKept } from '../../shared/kept';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { syncApi } from '../../shared/api/client';
 import { timeAgo } from '../../shared/format';
@@ -35,8 +36,8 @@ export default function AuditLog({ path, refresh, focus }: { path: string; refre
     if ((FILTERS as readonly string[]).includes(focus.kind)) setFilterRaw(focus.kind as Filter);
     setOnly({ target: focus.target, title: focus.title });
   }, [focus?.nonce]);
-  const [events, setEvents] = useState<ProjectEvent[] | null>(null);
-  const [more, setMore] = useState(false);
+  const [events, setEvents] = useKept<ProjectEvent[] | null>(`collab:audit:${path}:${filter}`, null);
+  const [more, setMore] = useKept(`collab:audit-more:${path}:${filter}`, false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const gen = useRef(0);
@@ -55,9 +56,9 @@ export default function AuditLog({ path, refresh, focus }: { path: string; refre
     } finally {
       if (g === gen.current) setBusy(false);
     }
-  }, [path, filter]);
+  }, [path, filter, setEvents, setMore]);
 
-  useEffect(() => { setEvents(null); void load(); }, [load, refresh]);
+  useEffect(() => { void load(); }, [load, refresh]);
 
   const shown = (events ?? []).filter((e) => !only || e.target === only.target);
 

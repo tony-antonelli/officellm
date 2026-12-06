@@ -57,6 +57,7 @@ pub(super) fn relevant(root: &Path, p: &Path) -> bool {
     }
 }
 const ATTEMPTS: usize = 4;
+const BLOB_TRIES: usize = 3;
 const LANES: usize = 6;
 const ANNOUNCE_FILES: usize = 10;
 const LIMITS_TTL: Duration = Duration::from_secs(300);
@@ -138,6 +139,8 @@ pub fn shared_dir(dir: &Path) -> PathBuf {
     }
 }
 
+type Focus = (Option<String>, u64, u64);
+
 pub struct SyncService {
     store: Arc<dyn ProjectStore>,
     files: Arc<dyn HistoryStore>,
@@ -150,7 +153,7 @@ pub struct SyncService {
     locks: Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>,
     watcher: Arc<dyn FileWatcher>,
     watchers: Mutex<HashMap<PathBuf, Sender<bool>>>,
-    focus: Mutex<HashMap<PathBuf, (Option<String>, u64)>>,
+    focus: Mutex<HashMap<PathBuf, Focus>>,
     people: Mutex<HashMap<PathBuf, Vec<Peer>>>,
     last: Mutex<HashMap<PathBuf, SyncStatus>>,
     known: Mutex<HashMap<String, CloudVersion>>,
@@ -990,7 +993,7 @@ impl SyncService {
             };
             backoff = BACKOFF_MIN;
             self.pull(dir);
-            let mut sent: Option<(Option<String>, u64)> = None;
+            let mut sent: Option<Focus> = None;
             let mut pinged = std::time::Instant::now();
             let removed = loop {
                 if !self.watching(dir) {
@@ -1002,10 +1005,10 @@ impl SyncService {
                     .unwrap()
                     .get(dir)
                     .cloned()
-                    .unwrap_or((None, 0));
+                    .unwrap_or((None, 0, 0));
                 if sent.as_ref() != Some(&want) {
                     let msg =
-                        serde_json::json!({ "type": "focus", "file": want.0, "line": want.1 })
+                        serde_json::json!({ "type": "focus", "file": want.0, "line": want.1, "page": want.2 })
                             .to_string();
                     if conn.send(&msg).is_err() {
                         break false;
@@ -1058,11 +1061,11 @@ impl SyncService {
         }
     }
 
-    pub fn focus(&self, dir: &Path, file: Option<String>, line: u64) {
+    pub fn focus(&self, dir: &Path, file: Option<String>, line: u64, page: u64) {
         self.focus
             .lock()
             .unwrap()
-            .insert(dir.to_path_buf(), (file, line));
+            .insert(dir.to_path_buf(), (file, line, page));
     }
 
     pub fn people(&self, dir: &Path) -> Vec<Peer> {
@@ -1100,6 +1103,21 @@ impl SyncService {
         let _held = lock.lock().unwrap_or_else(|e| e.into_inner());
         self.publish(self.status_of(dir, st.as_ref(), SyncPhase::Syncing, String::new()));
         let result = self.run(dir, &token);
+        if result.is_ok() {
+            self.push_share(dir, &token, false);
+        }
+        match &result {
+            Err(Fail::Cloud(CloudFail::Offline(e))) => {
+                crate::diagnostics::record("sync.offline", e, &dir.to_string_lossy())
+            }
+            Err(Fail::Cloud(e)) if !matches!(e, CloudFail::Unauthorized | CloudFail::Conflict) => {
+                crate::diagnostics::record("sync", &format!("{e:?}"), &dir.to_string_lossy())
+            }
+            Err(Fail::App(e)) => {
+                crate::diagnostics::record("sync", &e.to_string(), &dir.to_string_lossy())
+            }
+            _ => {}
+        }
         let st = self.store.read_sync_state(dir);
         let status = match result {
             Ok(note) => {
@@ -1129,18 +1147,47 @@ impl SyncService {
     }
 
     fn ensure_blob(&self, token: &str, dir: &Path, id: &str, hash: &str) -> Result<Vec<u8>, Fail> {
+        self.fetch_blob(token, dir, id, hash, "")
+    }
+
+    fn fetch_blob(
+        &self,
+        token: &str,
+        dir: &Path,
+        id: &str,
+        hash: &str,
+        name: &str,
+    ) -> Result<Vec<u8>, Fail> {
         if let Ok(b) = self.files.read_blob(dir, hash) {
-            return Ok(b);
+            if sha(&b) == hash {
+                return Ok(b);
+            }
         }
-        let bytes = self.cloud.download(token, id, hash)?;
-        if sha(&bytes) != hash {
-            return Err(Fail::App(AppError::msg(tr!(
-                "Tệp tải về bị lỗi. Hãy thử lại.",
-                "A file downloaded from the cloud was corrupted. Please try again."
-            ))));
+        let mut seen = vec![];
+        for _ in 0..BLOB_TRIES {
+            let bytes = self.cloud.download(token, id, hash)?;
+            let got = sha(&bytes);
+            if got == hash {
+                self.files.put_blob(dir, &bytes)?;
+                return Ok(bytes);
+            }
+            seen.push(format!("{} B sha256 {}", bytes.len(), &got[..12]));
         }
-        self.files.put_blob(dir, &bytes)?;
-        Ok(bytes)
+        let detail = format!(
+            "project {id}, file \"{name}\", expected sha256 {hash}, received {}",
+            seen.join("; ")
+        );
+        crate::diagnostics::record("sync.download", "hash mismatch", &detail);
+        let shown = if name.is_empty() {
+            &hash[..12.min(hash.len())]
+        } else {
+            name
+        };
+        Err(Fail::App(AppError::msg(tr!(
+            "Tệp tải về bị lỗi ({}). Hãy thử lại.",
+            "A file downloaded from the cloud was corrupted ({}). Please try again.",
+            shown
+        ))))
     }
 
     fn fetch_blobs(
@@ -1164,7 +1211,7 @@ impl SyncService {
         tick("", 0, total, 0);
         let done = Mutex::new((0usize, 0u64));
         lanes(&todo, |(path, hash)| {
-            let n = self.ensure_blob(token, dir, id, hash)?.len() as u64;
+            let n = self.fetch_blob(token, dir, id, hash, path)?.len() as u64;
             let mut d = done.lock().unwrap();
             d.0 += 1;
             d.1 += n;
@@ -2028,6 +2075,88 @@ impl SyncService {
         let (token, id) = (self.token()?, self.cloud_id(dir)?);
         self.cloud.remove_member(&token, &id, user)?;
         Ok(self.cloud.members(&token, &id)?)
+    }
+
+    fn share_build(&self, dir: &Path) -> Option<(&'static str, PathBuf)> {
+        let m = self.store.load(dir).ok()?;
+        match m.kind() {
+            "slides" => Some(("html", dir.join("build").join("deck.html"))),
+            "docs" => {
+                let stem = Path::new(m.main_file())
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().to_string())
+                    .unwrap_or_else(|| "main".into());
+                Some(("pdf", dir.join("build").join(format!("{stem}.pdf"))))
+            }
+            _ => None,
+        }
+    }
+
+    fn push_share(&self, dir: &Path, token: &str, force: bool) -> bool {
+        let Some(mut st) = self.store.read_sync_state(dir) else {
+            return false;
+        };
+        if !st.role.can_write() || st.joining {
+            return false;
+        }
+        let Some((kind, file)) = self.share_build(dir) else {
+            return false;
+        };
+        let Ok(bytes) = std::fs::read(&file) else {
+            return false;
+        };
+        let hash = sha(&bytes);
+        if !force && st.share_hash.as_deref() == Some(hash.as_str()) {
+            return false;
+        }
+        match self
+            .cloud
+            .upload_share_build(token, &st.cloud_id, kind, &bytes)
+        {
+            Ok(()) | Err(CloudFail::NotFound) => {}
+            Err(e) => {
+                crate::diagnostics::record("share", &format!("{e:?}"), &dir.to_string_lossy());
+                return false;
+            }
+        }
+        st.share_hash = Some(hash);
+        self.store.write_sync_state(dir, Some(&st)).is_ok()
+    }
+
+    pub fn link_share(&self, dir: &Path) -> AppResult<serde_json::Value> {
+        let (token, id) = (self.token()?, self.cloud_id(dir)?);
+        Ok(self.cloud.share(&token, &id)?)
+    }
+
+    pub fn set_link_share(&self, dir: &Path, on: bool) -> AppResult<serde_json::Value> {
+        let (token, id) = (self.token()?, self.cloud_id(dir)?);
+        let reply = self.cloud.set_share(&token, &id, on)?;
+        if !on {
+            return Ok(reply);
+        }
+        let lock = self
+            .locks
+            .lock()
+            .unwrap()
+            .entry(dir.to_path_buf())
+            .or_default()
+            .clone();
+        let pushed = {
+            let _held = lock.lock().unwrap_or_else(|e| e.into_inner());
+            self.push_share(dir, &token, true)
+        };
+        if pushed {
+            return Ok(self.cloud.share(&token, &id)?);
+        }
+        Ok(reply)
+    }
+
+    pub fn share_access(&self, share: &str) -> AppResult<serde_json::Value> {
+        Ok(self.cloud.shared_access(&self.token()?, share.trim())?)
+    }
+
+    pub fn share_file(&self, share: &str) -> AppResult<Vec<u8>> {
+        Ok(self.cloud.shared_file(share.trim())?)
     }
 
     pub fn invites(&self, dir: &Path) -> AppResult<Vec<InviteInfo>> {

@@ -1,3 +1,4 @@
+import { useKept } from '../../shared/kept';
 import { useEffect, useRef, useState } from 'react';
 import { ask } from '@tauri-apps/plugin-dialog';
 import { syncApi } from '../../shared/api/client';
@@ -168,16 +169,16 @@ export function CommentList({ path, file, line, quote, refresh, onOpen, onPrevie
   const { account } = useAccount();
   const faces = useFaces(path, true);
   const { canAgents } = useMentionOptions(path);
-  const [items, setItems] = useState<Comment[] | null>(null);
-  const [role, setRole] = useState<SyncRole | null>(null);
+  const [items, setItems] = useKept<Comment[] | null>(`collab:comments:${path}:${file ?? ''}`, null);
+  const [role, setRole] = useKept<SyncRole | null>(`collab:role:${path}`, null);
   const [showResolved, setShowResolved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
 
   const load = () => syncApi.comments(path, file).then(setItems).catch((e) => setError(String(e)));
-  useEffect(() => { setItems(null); void load(); }, [path, file, refresh]);
-  useEffect(() => { syncApi.members(path).then((m) => setRole(m.role)).catch(() => setRole(null)); }, [path, refresh]);
+  useEffect(() => { void load(); }, [path, file, refresh]);
+  useEffect(() => { syncApi.members(path).then((m) => setRole(m.role)).catch(() => {}); }, [path, refresh]);
   useEffect(() => { if (!note) return; const id = setTimeout(() => setNote(''), 6000); return () => clearTimeout(id); }, [note]);
 
   const run = async (f: () => Promise<unknown>) => {

@@ -497,7 +497,11 @@ mod tests {
             };
             let m: PluginManifest = serde_json::from_str(&text).unwrap();
             let folder = e.file_name().to_string_lossy().to_string();
-            assert_eq!(problems(&m, &dir, &folder), Vec::<String>::new(), "{folder}");
+            assert_eq!(
+                problems(&m, &dir, &folder),
+                Vec::<String>::new(),
+                "{folder}"
+            );
             for s in skill_dirs(&m, &dir) {
                 assert!(s.join("SKILL.md").is_file(), "{}", s.display());
             }

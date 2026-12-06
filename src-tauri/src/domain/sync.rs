@@ -197,6 +197,7 @@ pub struct SyncState {
     pub incoming: Vec<Incoming>,
     pub outside_seen: Option<Vec<String>>,
     pub joining: bool,
+    pub share_hash: Option<String>,
 }
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -334,6 +335,8 @@ pub struct Peer {
     pub file: Option<String>,
     #[serde(default)]
     pub line: u64,
+    #[serde(default)]
+    pub page: u64,
     #[serde(default)]
     pub since: u64,
 }

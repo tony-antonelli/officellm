@@ -11,6 +11,7 @@ macro_rules! tr {
 mod application;
 pub mod cli;
 mod commands;
+mod diagnostics;
 mod domain;
 mod error;
 mod infrastructure;
@@ -214,6 +215,7 @@ fn queue_links(app: &tauri::AppHandle, urls: Vec<String>) {
         .filter(|u| {
             u.starts_with(&format!("{SCHEME}://comment"))
                 || u.starts_with(&format!("{SCHEME}://invite"))
+                || u.starts_with(&format!("{SCHEME}://share"))
         })
         .collect();
     if links.is_empty() {
@@ -257,6 +259,14 @@ pub(crate) fn open_packages(app: &tauri::AppHandle, paths: Vec<PathBuf>) {
 pub fn run() {
     fix_path_env();
     let mut context = tauri::generate_context!();
+    diagnostics::init(
+        dirs::data_dir()
+            .unwrap_or_else(std::env::temp_dir)
+            .join(&context.config().identifier)
+            .join("logs")
+            .join("errors.jsonl"),
+    );
+    diagnostics::install_panic_hook();
     let hot_enabled = infrastructure::ui_updater::enabled();
     let bundles = Arc::new(infrastructure::hot_ui::BundleStore::boot(
         dirs::data_dir()
@@ -264,6 +274,7 @@ pub fn run() {
             .join(&context.config().identifier)
             .join("ui-bundles"),
     ));
+    bundles.retire_older(&context.package_info().version.to_string());
     if hot_enabled {
         infrastructure::hot_ui::install(&mut context, bundles.root());
     }
@@ -337,6 +348,10 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            commands::settings::dev_errors,
+            commands::settings::dev_clear_errors,
+            commands::settings::dev_report_error,
+            commands::settings::dev_error_file,
             commands::projects::list_recent,
             commands::projects::import_word,
             commands::projects::remove_recent,
@@ -369,6 +384,8 @@ pub fn run() {
             commands::agents::agent_sessions,
             commands::agents::conversation_set_agent,
             commands::agents::conversation_session,
+            commands::agents::agent_commands,
+            commands::agents::agent_command_expand,
             commands::skills::skills_list,
             commands::skills::skills_market,
             commands::skills::skill_install,
@@ -435,6 +452,10 @@ pub fn run() {
             commands::sync::sync_invite_email,
             commands::sync::sync_invite_preview,
             commands::sync::sync_revoke_invite,
+            commands::sync::sync_link_share,
+            commands::sync::sync_set_link_share,
+            commands::sync::share_access,
+            commands::sync::share_file,
             commands::sync::sync_seen,
             commands::sync::sync_comments,
             commands::sync::sync_comment_add,
@@ -456,6 +477,7 @@ pub fn run() {
             commands::reels::reels_remix,
             commands::reels::reels_preview_audio,
             commands::reels::reels_thumbs,
+            commands::reels::reels_cover,
             commands::reels::reels_voice_sample,
             commands::reels::reels_styles,
             commands::reels::reels_apply_style,

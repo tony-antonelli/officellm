@@ -33,6 +33,8 @@ struct Server {
     seen: HashMap<String, u64>,
     seq: u64,
     limits: Option<Limits>,
+    shared: bool,
+    share_builds: Vec<(String, String)>,
 }
 
 #[derive(Default)]
@@ -243,6 +245,24 @@ impl ProjectCloud for FakeCloud {
             return Err(CloudFail::Forbidden);
         }
         self.s.lock().unwrap().invites.retain(|i| i.id != invite);
+        Ok(())
+    }
+
+    fn set_share(&self, _: &str, _: &str, on: bool) -> CloudResult<serde_json::Value> {
+        self.s.lock().unwrap().shared = on;
+        Ok(serde_json::json!({ "enabled": on }))
+    }
+
+    fn share(&self, _: &str, _: &str) -> CloudResult<serde_json::Value> {
+        Ok(serde_json::json!({ "enabled": self.s.lock().unwrap().shared }))
+    }
+
+    fn upload_share_build(&self, _: &str, _: &str, kind: &str, bytes: &[u8]) -> CloudResult<()> {
+        let mut s = self.s.lock().unwrap();
+        if !s.shared {
+            return Err(CloudFail::NotFound);
+        }
+        s.share_builds.push((kind.into(), String::from_utf8_lossy(bytes).into()));
         Ok(())
     }
 
@@ -1974,4 +1994,30 @@ fn twins_left_by_an_older_version_fold_on_the_next_sync() {
     assert!(!m.truth[0].inactive);
     assert_eq!(Path::new(&m.truth[0].path), mine.as_path());
     assert_eq!(m.truth[0].description, "cua toi");
+}
+
+#[test]
+fn link_sharing_uploads_the_latest_build_once_per_change() {
+    let cloud = Arc::new(FakeCloud::default());
+    let a = device(&cloud, "an");
+    let dir = project(DOC);
+    a.link(&dir).unwrap();
+    std::fs::create_dir_all(dir.join("build")).unwrap();
+    std::fs::write(dir.join("build/main.pdf"), "pdf v1").unwrap();
+    assert_eq!(a.sync(&dir).phase, SyncPhase::Idle);
+    assert!(cloud.s.lock().unwrap().share_builds.is_empty());
+
+    a.set_link_share(&dir, true).unwrap();
+    assert_eq!(
+        cloud.s.lock().unwrap().share_builds,
+        [("pdf".to_string(), "pdf v1".to_string())]
+    );
+    a.sync(&dir);
+    assert_eq!(cloud.s.lock().unwrap().share_builds.len(), 1);
+
+    std::fs::write(dir.join("build/main.pdf"), "pdf v2").unwrap();
+    a.sync(&dir);
+    let builds = cloud.s.lock().unwrap().share_builds.clone();
+    assert_eq!(builds.last().unwrap().1, "pdf v2");
+    assert_eq!(builds.len(), 2);
 }

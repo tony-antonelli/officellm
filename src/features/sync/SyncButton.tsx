@@ -10,6 +10,7 @@ import { ICloud, IDoc, IFolder, IMail, IRefresh, ITrash } from '../../shared/ui/
 import { useOpenSettings } from '../../shared/ui/SettingsContext';
 import Select from '../../shared/ui/Select';
 import InviteByEmail from './InviteByEmail';
+import LinkShare from './LinkShare';
 import { TransferLine, useTransfer } from './Transfer';
 
 const TONE: Record<SyncStatus['phase'], string> = {
@@ -17,7 +18,7 @@ const TONE: Record<SyncStatus['phase'], string> = {
 };
 
 
-function Faces({ people }: { people: Peer[] }) {
+function Faces({ people, onJump }: { people: Peer[]; onJump?: (p: Peer) => void }) {
   const t = useT();
   const seen = new Set<string>();
   const unique = people.filter((p) => !seen.has(p.id) && seen.add(p.id));
@@ -26,7 +27,8 @@ function Faces({ people }: { people: Peer[] }) {
   return (
     <div className="faces">
       {shown.map((p) => (
-        <span key={p.id} className="face" style={{ borderColor: tint(p.id) }} title={t.sync.viewing(p.name, p.file, p.line)}>
+        <span key={p.id} className={`face ${onJump && p.page ? 'jump' : ''}`} style={{ borderColor: tint(p.id) }} title={onJump && p.page ? t.sync.jumpTo(p.name) : t.sync.viewing(p.name, p.file, p.line)}
+          role={onJump && p.page ? 'button' : undefined} onClick={onJump && p.page ? () => onJump(p) : undefined}>
           {p.avatarUrl ? <img src={p.avatarUrl} alt="" /> : <span style={{ background: tint(p.id) }}>{(p.name[0] || '?').toUpperCase()}</span>}
         </span>
       ))}
@@ -35,9 +37,9 @@ function Faces({ people }: { people: Peer[] }) {
   );
 }
 
-export default function ShareMenu({ path, name, status, setStatus, onOpenFile, people, onFork }: {
+export default function ShareMenu({ path, name, status, setStatus, onOpenFile, people, onFork, onJump }: {
   path: string; name: string; status: SyncStatus | null; setStatus: (s: SyncStatus) => void;
-  onOpenFile: (file: string) => void; people: Peer[]; onFork?: () => void;
+  onOpenFile: (file: string) => void; people: Peer[]; onFork?: () => void; onJump?: (p: Peer) => void;
 }) {
   const t = useT();
   const { account } = useAccount();
@@ -49,7 +51,7 @@ export default function ShareMenu({ path, name, status, setStatus, onOpenFile, p
 
   useEffect(() => {
     if (!open) return;
-    const down = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
+    const down = (e: MouseEvent) => { const el = e.target as HTMLElement; if (!box.current?.contains(el) && !el.closest?.('.ui-select-pop')) setOpen(false); };
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
     window.addEventListener('mousedown', down);
     window.addEventListener('keydown', key);
@@ -58,7 +60,7 @@ export default function ShareMenu({ path, name, status, setStatus, onOpenFile, p
 
   return (
     <div className="share" ref={box}>
-      <Faces people={people.filter((p) => p.id !== account?.id)} />
+      <Faces people={people.filter((p) => p.id !== account?.id)} onJump={onJump} />
       <button
         className={`share-btn ${open ? 'on' : ''} ${phase === 'read_only' ? 'blocked' : ''}`}
         title={transfer ? `${t.sync.transferKind[transfer.kind as 'copy' | 'upload' | 'download']} · ${t.sync.transferCount(Math.min(transfer.done + 1, transfer.total), transfer.total)}` : t.sync.tip(t.sync.phase[phase])}
@@ -269,6 +271,8 @@ function SharePanel({ path, name, status, setStatus, onClose, onOpenFile, transf
               )}
             </div>
           )}
+
+          {members && <LinkShare path={path} owner={owner} />}
 
           {owner && <InviteByEmail path={path} onInvited={() => { void syncApi.invites(path).then(setCodes).catch(() => {}); }} />}
 

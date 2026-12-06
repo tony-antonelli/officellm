@@ -299,11 +299,19 @@ impl ChatService {
 
         let global = self.agents.skills.global_context();
         extra_dirs.extend(global.home);
+        let kind = self
+            .store
+            .load(&dir)
+            .map(|m| m.kind().to_string())
+            .unwrap_or_default();
+        let note = guide::system_note(&kind);
         let mut brief = agent.brief(if assistant {
             guide::ASSISTANT_NOTE
         } else {
-            guide::SYSTEM_NOTE
+            &note
         });
+        brief.push_str("\n\n");
+        brief.push_str(&guide::reply_language(crate::shared::language()));
         if !global.brief.is_empty() {
             brief.push_str("\n\n");
             brief.push_str(&global.brief);

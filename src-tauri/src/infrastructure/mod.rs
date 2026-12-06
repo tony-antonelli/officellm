@@ -1,3 +1,4 @@
+pub mod agent_commands;
 pub mod app_ui;
 pub mod app_updater;
 pub mod catalog;
@@ -8,6 +9,7 @@ pub mod doc_text;
 pub mod dock;
 pub mod docx_latex;
 pub mod download_feed;
+pub mod edge_tts;
 pub mod fs_plugins;
 pub mod fs_skills;
 pub mod fs_store;
@@ -23,7 +25,6 @@ pub mod oflm;
 pub mod opener;
 pub mod packages;
 pub mod reels;
-pub mod edge_tts;
 pub mod reels_audio;
 pub mod reels_runtime;
 pub mod run_host;
@@ -36,3 +37,5 @@ pub mod tauri_events;
 pub mod tectonic;
 pub mod ui_updater;
 pub mod watcher;
+#[cfg(test)]
+mod zz_render_tmp;

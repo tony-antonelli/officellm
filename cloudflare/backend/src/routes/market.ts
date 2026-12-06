@@ -24,6 +24,7 @@ type Row = {
   updated_at: number;
   doc_types: string;
   languages: string;
+  locales?: string;
 };
 
 type Meta = {
@@ -36,13 +37,49 @@ type Meta = {
   files: number;
   docTypes: string[];
   languages: string[];
+  locales: Locales;
 };
 
-const toSkill = (r: Row) => ({
+export type LocaleText = { title?: string; summary?: string; description?: string };
+export type Locales = Record<string, LocaleText>;
+
+export const BASE_LANGUAGE = 'vi';
+
+export const requestLanguage = (c: { req: { query: (k: string) => string | undefined; header: (k: string) => string | undefined } }) => {
+  const v = (c.req.query('lang') || c.req.header('x-officellm-lang') || '').trim().toLowerCase().slice(0, 2);
+  return /^[a-z]{2}$/.test(v) ? v : '';
+};
+
+export const localeList = (v: unknown): Locales => {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return {};
+  const out: Locales = {};
+  for (const [lang, entry] of Object.entries(v as Record<string, unknown>).slice(0, 8)) {
+    if (!/^[a-z]{2}$/.test(lang) || !entry || typeof entry !== 'object') continue;
+    const e = entry as Record<string, unknown>;
+    const item: LocaleText = {};
+    if (text(e.title, 120)) item.title = text(e.title, 120);
+    if (text(e.summary, 400)) item.summary = text(e.summary, 400);
+    if (text(e.description, 4000)) item.description = text(e.description, 4000);
+    if (Object.keys(item).length) out[lang] = item;
+  }
+  return out;
+};
+
+export const localeText = (raw: string | undefined, lang: string, base: Required<LocaleText>): Required<LocaleText> => {
+  if (!lang || lang === BASE_LANGUAGE) return base;
+  let all: Locales = {};
+  try {
+    all = JSON.parse(raw || '{}') as Locales;
+  } catch {
+    return base;
+  }
+  const l = all[lang] ?? {};
+  return { title: l.title || base.title, summary: l.summary || base.summary, description: l.description || base.description };
+};
+
+const toSkill = (r: Row, lang = '') => ({
   id: r.id,
-  title: r.title,
-  summary: r.summary,
-  description: r.description,
+  ...localeText(r.locales, lang, { title: r.title, summary: r.summary, description: r.description }),
   version: r.version,
   tags: JSON.parse(r.tags) as string[],
   docTypes: JSON.parse(r.doc_types || '[]') as string[],
@@ -81,6 +118,7 @@ export const parseMeta = (raw: string | undefined): Meta | null => {
     files: Number.isInteger(v.files) && (v.files as number) > 0 ? (v.files as number) : 0,
     docTypes: docTypeList(v.docTypes),
     languages: languageList(v.languages),
+    locales: localeList(v.locales),
   };
   return meta.title && meta.summary && VERSION.test(meta.version) ? meta : null;
 };
@@ -94,7 +132,7 @@ const forLanguage = (lang: string) => (s: { languages: string[] }) => !lang || !
 
 market.get('/skills', async (c) => {
   const docType = (c.req.query('docType') ?? '').trim();
-  const lang = (c.req.query('lang') ?? '').trim().toLowerCase();
+  const lang = requestLanguage(c);
   const q = (c.req.query('q') ?? '').trim().toLowerCase().slice(0, 80);
   const like = `%${q.replace(/[%_\\]/g, (m) => `\\${m}`)}%`;
   const { results } = q
@@ -106,13 +144,15 @@ market.get('/skills', async (c) => {
       ).bind(like, LIST_LIMIT).all<Row>()
     : await c.env.DB.prepare('SELECT * FROM market_skills ORDER BY updated_at DESC LIMIT ?1').bind(LIST_LIMIT).all<Row>();
   c.header('cache-control', 'public, max-age=60');
-  return c.json({ skills: results.map(toSkill).filter(forDocType(docType)).filter(forLanguage(lang)) });
+  c.header('vary', 'x-officellm-lang');
+  return c.json({ skills: results.map((r) => toSkill(r, lang)).filter(forDocType(docType)).filter(forLanguage((c.req.query('lang') ?? '').trim().toLowerCase())) });
 });
 
 market.get('/skills/:id', async (c) => {
   const row = await c.env.DB.prepare('SELECT * FROM market_skills WHERE id = ?1').bind(c.req.param('id')).first<Row>();
   if (!row) return c.json({ error: 'not_found' }, 404);
-  return c.json({ skill: toSkill(row) });
+  c.header('vary', 'x-officellm-lang');
+  return c.json({ skill: toSkill(row, requestLanguage(c)) });
 });
 
 market.get('/skills/:id/archive', async (c) => {
@@ -168,13 +208,13 @@ marketAdmin.put('/skills/:id', async (c) => {
   const previous = await c.env.DB.prepare('SELECT object_key FROM market_skills WHERE id = ?1').bind(id).first<{ object_key: string }>();
   const now = Date.now();
   await c.env.DB.prepare(
-    `INSERT INTO market_skills (id, title, summary, description, version, tags, author, size, files, sha256, object_key, created_at, updated_at, doc_types, languages)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12, ?13, ?14)
+    `INSERT INTO market_skills (id, title, summary, description, version, tags, author, size, files, sha256, object_key, created_at, updated_at, doc_types, languages, locales)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12, ?13, ?14, ?15)
      ON CONFLICT (id) DO UPDATE SET title = excluded.title, summary = excluded.summary, description = excluded.description,
        version = excluded.version, tags = excluded.tags, author = excluded.author, size = excluded.size, files = excluded.files,
-       sha256 = excluded.sha256, object_key = excluded.object_key, updated_at = excluded.updated_at, doc_types = excluded.doc_types, languages = excluded.languages`,
+       sha256 = excluded.sha256, object_key = excluded.object_key, updated_at = excluded.updated_at, doc_types = excluded.doc_types, languages = excluded.languages, locales = excluded.locales`,
   ).bind(id, meta.title, meta.summary, meta.description, meta.version, JSON.stringify(meta.tags), meta.author,
-    bytes.byteLength, meta.files, sha256, key, now, JSON.stringify(meta.docTypes), JSON.stringify(meta.languages)).run();
+    bytes.byteLength, meta.files, sha256, key, now, JSON.stringify(meta.docTypes), JSON.stringify(meta.languages), JSON.stringify(meta.locales)).run();
   if (previous && previous.object_key !== key) await c.env.BUCKET.delete(previous.object_key);
 
   const row = await c.env.DB.prepare('SELECT * FROM market_skills WHERE id = ?1').bind(id).first<Row>();

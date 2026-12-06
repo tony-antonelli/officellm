@@ -76,7 +76,6 @@ export default function WorkspaceRail(props: {
       <RailGroup kind="end">
         <HelpMenu />
         <SettingsButton />
-        <LlmStatus llms={props.llms} />
       </RailGroup>
     </>
   );

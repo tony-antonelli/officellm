@@ -65,7 +65,11 @@ fn on_path(name: &str) -> Option<PathBuf> {
             dirs.push(local.join("Microsoft").join("WinGet").join("Links"));
             let pkgs = local.join("Microsoft").join("WinGet").join("Packages");
             for e in std::fs::read_dir(&pkgs).into_iter().flatten().flatten() {
-                if e.file_name().to_string_lossy().to_lowercase().contains("ffmpeg") {
+                if e.file_name()
+                    .to_string_lossy()
+                    .to_lowercase()
+                    .contains("ffmpeg")
+                {
                     if let Some(parent) = find_named(&e.path(), &exe(name), 3)
                         .and_then(|f| f.parent().map(Path::to_path_buf))
                     {
@@ -88,7 +92,9 @@ fn system_chrome() -> Option<PathBuf> {
         list.push("/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge".into());
         list.push("/Applications/Brave Browser.app/Contents/MacOS/Brave Browser".into());
         list.push("/Applications/Google Chrome Beta.app/Contents/MacOS/Google Chrome Beta".into());
-        list.push("/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary".into());
+        list.push(
+            "/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary".into(),
+        );
     } else if cfg!(windows) {
         for v in ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"] {
             if let Some(b) = std::env::var_os(v) {

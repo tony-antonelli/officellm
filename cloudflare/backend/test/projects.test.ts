@@ -465,6 +465,9 @@ describe('projects', () => {
     b.ws.send(JSON.stringify({ type: 'focus', file: 'chuong-2.tex', line: -3 }));
     const clamped = (await a.next((m) => m.type === 'presence' && (m.people as { name: string; line: number }[]).some((x) => x.name === 'minh' && x.line === 0))) as unknown as { people: { name: string; line: number }[] };
     expect(clamped.people.find((x) => x.name === 'minh')?.line).toBe(0);
+    b.ws.send(JSON.stringify({ type: 'focus', file: null, line: 0, page: 7 }));
+    const paged = (await a.next((m) => m.type === 'presence' && (m.people as { name: string; page: number }[]).some((x) => x.name === 'minh' && x.page === 7))) as unknown as { people: { name: string; page: number }[] };
+    expect(paged.people.find((x) => x.name === 'minh')?.page).toBe(7);
 
     const h = await upload(owner, p.id, 'truc tiep');
     const v = (await (await owner.json(`/v1/projects/${p.id}/versions`, 'POST', { parent: null, files: { 'a.tex': h } })).json()) as { id: string };
@@ -484,5 +487,48 @@ describe('projects', () => {
     expect((await a.call(`/v1/projects/${p.id}`, { method: 'DELETE' })).status).toBe(204);
     expect(await env.BUCKET.get(`projects/${p.id}/blobs/${h}`)).toBeNull();
     expect((await a.call(`/v1/projects/${p.id}/head`)).status).toBe(404);
+  });
+});
+
+describe('share links', () => {
+  it('lets the owner share the latest build, serves it publicly and revokes it', async () => {
+    const a = await user('chu');
+    const b = await user('khach');
+    const p = (await (await a.json('/v1/projects', 'POST', { name: 'Báo cáo', kind: 'docs' })).json()) as { id: string };
+    const off = (await (await a.call(`/v1/projects/${p.id}/share`)).json()) as { enabled: boolean };
+    expect(off.enabled).toBe(false);
+    expect((await b.call(`/v1/projects/${p.id}/share`, { method: 'POST' })).status).toBe(404);
+    const on = (await (await a.call(`/v1/projects/${p.id}/share`, { method: 'POST' })).json()) as { enabled: boolean; token: string; url: string };
+    expect(on.enabled).toBe(true);
+    expect(on.url).toBe(`https://officellm.vn/s/${on.token}`);
+    const again = (await (await a.call(`/v1/projects/${p.id}/share`, { method: 'POST' })).json()) as { token: string };
+    expect(again.token).toBe(on.token);
+
+    const info = await app.request(`${BASE}/v1/shared/${on.token}`, {}, env);
+    expect(((await info.json()) as { build: unknown }).build).toBeNull();
+    expect((await app.request(`${BASE}/v1/shared/${on.token}/file`, {}, env)).status).toBe(404);
+
+    expect((await a.call(`/v1/projects/${p.id}/share/build?kind=exe`, { method: 'PUT', body: bytes('x') })).status).toBe(400);
+    const put = await a.call(`/v1/projects/${p.id}/share/build?kind=pdf`, { method: 'PUT', body: bytes('%PDF-1.7 demo') });
+    expect(put.status).toBe(200);
+    const shown = (await (await app.request(`${BASE}/v1/shared/${on.token}`, {}, env)).json()) as { name: string; kind: string; build: { kind: string } };
+    expect(shown.name).toBe('Báo cáo');
+    expect(shown.build.kind).toBe('pdf');
+    const file = await app.request(`${BASE}/v1/shared/${on.token}/file`, {}, env);
+    expect(file.headers.get('content-type')).toBe('application/pdf');
+    expect(await file.text()).toBe('%PDF-1.7 demo');
+
+    await a.call(`/v1/projects/${p.id}/share/build?kind=html`, { method: 'PUT', body: bytes('<script>alert(1)</script>') });
+    const html = await app.request(`${BASE}/v1/shared/${on.token}/file`, {}, env);
+    expect(html.headers.get('content-security-policy')).toContain('sandbox allow-scripts');
+
+    const stranger = (await (await b.call(`/v1/shared/${on.token}/access`)).json()) as { projectId: string | null; role: string | null };
+    expect(stranger).toMatchObject({ projectId: null, role: null });
+    const owner = (await (await a.call(`/v1/shared/${on.token}/access`)).json()) as { projectId: string; role: string };
+    expect(owner).toMatchObject({ projectId: p.id, role: 'owner' });
+
+    expect((await a.call(`/v1/projects/${p.id}/share`, { method: 'DELETE' })).status).toBe(200);
+    expect((await app.request(`${BASE}/v1/shared/${on.token}`, {}, env)).status).toBe(404);
+    expect((await app.request(`${BASE}/v1/shared/${on.token}/file`, {}, env)).status).toBe(404);
   });
 });

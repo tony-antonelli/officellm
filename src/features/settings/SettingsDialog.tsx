@@ -16,6 +16,7 @@ import { Avatar, SignInButtons } from '../account/AccountPanel';
 import AgentsSettings from '../agents/AgentsSettings';
 import SkillsManager from '../skills/SkillsManager';
 import PluginsManager from '../plugins/PluginsManager';
+import DeveloperPage from './DeveloperPage';
 
 const LANGS: { id: Lang; name: string; native: string }[] = [
   { id: 'vi', name: 'Tiếng Việt', native: 'Vietnamese' },
@@ -49,6 +50,7 @@ const nav = (t: Dict): NavGroup[] => [
       { id: 'language', label: t.settings.pageLanguage, icon: <IGlobe size={16} />, keywords: 'language ngôn ngữ tiếng việt english', scope: 'device' },
       { id: 'data', label: t.settings.pageData, icon: <IDatabase size={16} />, keywords: 'data storage dữ liệu lưu trữ', scope: 'device' },
       { id: 'about', label: t.settings.pageAbout, icon: <IInfo size={16} />, keywords: 'about version phiên bản giới thiệu', scope: 'device' },
+      { id: 'developer', label: t.settings.pageDeveloper, icon: <ITerminal size={16} />, keywords: 'developer debug error exception log lỗi nhật ký', scope: 'device' },
     ],
   },
 ];
@@ -299,6 +301,7 @@ const DESCRIPTIONS = (t: Dict): Partial<Record<SettingsPage, string>> => ({
   llms: t.settings.descLlms,
   data: t.settings.descData,
   about: t.settings.descAbout,
+  developer: t.settings.descDeveloper,
 });
 
 const PRODUCTION = /^https:\/\/api\.officellm\.vn\/?$/;
@@ -401,6 +404,7 @@ export default function SettingsDialog({ llms, detecting, onRedetect, page, onPa
               {current.id === 'language' && <LanguagePage />}
               {current.id === 'data' && <DataPage />}
               {current.id === 'about' && <AboutPage />}
+              {current.id === 'developer' && <DeveloperPage />}
             </div>
           </div>
         </main>

@@ -2,7 +2,8 @@ import { RHome } from '../../shared/ui/RailIcons';
 import { getVersion } from '@tauri-apps/api/app';
 import { useEffect, useMemo, useState } from 'react';
 import { open } from '@tauri-apps/plugin-dialog';
-import { projectsApi, syncApi } from '../../shared/api/client';
+import { convertFileSrc } from '@tauri-apps/api/core';
+import { projectsApi, reelsApi, syncApi } from '../../shared/api/client';
 import { useAccount } from '../../shared/account';
 import { timeAgo } from '../../shared/format';
 import { useT, type Dict } from '../../shared/i18n';
@@ -31,6 +32,7 @@ function greeting(t: Dict) {
 const artOf = (kind: string) => (kind === 'slides' ? 'slides' : 'docs');
 
 function Paper({ kind }: { kind: string }) {
+  if (kind === 'reels') return <div className="paper reels"><IPlay size={34} /></div>;
   return artOf(kind) === 'slides' ? (
     <div className="paper slides"><div className="deck"><i className="t" /><i /><i className="s" /></div><div className="deck back" /></div>
   ) : (
@@ -41,9 +43,10 @@ function Paper({ kind }: { kind: string }) {
 function Thumb({ project, has, kind }: { project: string; has: boolean; kind: string }) {
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
-    if (has) import('../pdf/thumbs').then((m) => m.thumbnail(project)).then(setUrl).catch(() => setUrl(null));
-  }, [project, has]);
-  return <div className={`thumb ${artOf(kind)}`}>{url ? <img src={url} alt="" /> : <Paper kind={kind} />}</div>;
+    if (kind === 'reels') reelsApi.cover(project).then((f) => setUrl(f ? convertFileSrc(f) : null)).catch(() => setUrl(null));
+    else if (has) import('../pdf/thumbs').then((m) => m.thumbnail(project)).then(setUrl).catch(() => setUrl(null));
+  }, [project, has, kind]);
+  return <div className={`thumb ${kind === 'reels' ? 'reels' : artOf(kind)}`}>{url ? <img src={url} alt="" /> : <Paper kind={kind} />}</div>;
 }
 
 const initials = (name: string) => name.trim()[0]?.toUpperCase() || '?';

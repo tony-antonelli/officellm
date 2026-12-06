@@ -10,8 +10,8 @@ use serde_json::{json, Value};
 use tungstenite::stream::MaybeTlsStream;
 use tungstenite::{Message, WebSocket};
 
-use super::{reels_audio, reels_runtime};
 use super::slides::{escape, inline_assets};
+use super::{reels_audio, reels_runtime};
 use crate::domain::build::CompileOutput;
 use crate::domain::project::Manifest;
 use crate::error::{AppError, AppResult};
@@ -23,7 +23,39 @@ const OUT_MP4: &str = "reel.mp4";
 const SOURCE_EXT: [&str; 13] = [
     "html", "css", "json", "js", "png", "jpg", "jpeg", "gif", "svg", "webp", "avif", "mp3", "wav",
 ];
-const SFX_NAMES: [&str; 31] = ["whoosh", "swoosh", "swipe", "pop", "bubble", "water-drop", "click", "tick", "typing", "ding", "chime", "coin", "notification", "success", "error", "riser", "impact", "boom", "thud", "punch", "stamp", "glitch", "sparkle", "paper", "page-flip", "heartbeat", "camera-shutter", "zap", "braam", "hiss", "beep"];
+const SFX_NAMES: [&str; 31] = [
+    "whoosh",
+    "swoosh",
+    "swipe",
+    "pop",
+    "bubble",
+    "water-drop",
+    "click",
+    "tick",
+    "typing",
+    "ding",
+    "chime",
+    "coin",
+    "notification",
+    "success",
+    "error",
+    "riser",
+    "impact",
+    "boom",
+    "thud",
+    "punch",
+    "stamp",
+    "glitch",
+    "sparkle",
+    "paper",
+    "page-flip",
+    "heartbeat",
+    "camera-shutter",
+    "zap",
+    "braam",
+    "hiss",
+    "beep",
+];
 const SKIP_FILES: [&str; 2] = ["officellm.json", "skills-lock.json"];
 const RUNTIME_JS: &str = include_str!("../../../resources/reels/runtime.js");
 const THREE_JS: &str = include_str!("../../../resources/reels/lib/three.js");
@@ -54,6 +86,7 @@ const CHECK_JS: &str = r#"(() => {
   return out;
 })()"#;
 const FONT_DIR: &str = "fonts";
+const CDP_MAX_MESSAGE: usize = 512 << 20;
 const GSAP_JS: &str = include_str!("../../../resources/reels/lib/gsap.min.js");
 const HEAD_JS: &str = "window.Reel={scene:function(f){var s=document.currentScript;(window.__reelQueue=window.__reelQueue||[]).push([s&&s.closest('.reel-scene'),f]);}};";
 
@@ -315,7 +348,10 @@ pub fn init_assets(root: PathBuf) {
 }
 
 fn styles_root() -> AppResult<PathBuf> {
-    ASSETS.get().map(|r| r.join("styles")).ok_or_else(|| err("styles"))
+    ASSETS
+        .get()
+        .map(|r| r.join("styles"))
+        .ok_or_else(|| err("styles"))
 }
 
 fn font_faces(project: &Path, text: &str) -> String {
@@ -337,10 +373,16 @@ fn font_faces(project: &Path, text: &str) -> String {
         if family.is_empty() || !lower.contains(&family.to_lowercase()) {
             continue;
         }
-        let Some(file) = block.split("url(./").nth(1).and_then(|s| s.split(')').next()) else {
+        let Some(file) = block
+            .split("url(./")
+            .nth(1)
+            .and_then(|s| s.split(')').next())
+        else {
             continue;
         };
-        let Ok(bytes) = std::fs::read(dir.join(file)) else { continue };
+        let Ok(bytes) = std::fs::read(dir.join(file)) else {
+            continue;
+        };
         let data = format!(
             "url(data:font/woff2;base64,{})",
             base64::engine::general_purpose::STANDARD.encode(bytes)
@@ -384,7 +426,11 @@ pub struct Style {
 }
 
 fn style_id_ok(id: &str) -> bool {
-    !id.is_empty() && id.len() <= 32 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    !id.is_empty()
+        && id.len() <= 32
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
 pub fn styles() -> AppResult<Vec<Style>> {
@@ -396,7 +442,11 @@ pub fn styles() -> AppResult<Vec<Style>> {
     list.retain(|s| style_id_ok(&s.id));
     for s in &mut list {
         let thumb = root.join("thumbs").join(format!("{}.webp", s.id));
-        s.thumb = if thumb.is_file() { thumb.to_string_lossy().to_string() } else { String::new() };
+        s.thumb = if thumb.is_file() {
+            thumb.to_string_lossy().to_string()
+        } else {
+            String::new()
+        };
     }
     Ok(list)
 }
@@ -410,9 +460,14 @@ pub fn apply_style(dir: &Path, m: &Manifest, id: &str) -> AppResult<()> {
     let src = styles_root()?.join("guidance").join(format!("{id}.md"));
     std::fs::copy(&src, dir.join(STYLE_FILE)).map_err(err)?;
     let main = dir.join(m.main_file());
-    let mut doc: Value = serde_json::from_str(&std::fs::read_to_string(&main).map_err(err)?).map_err(err)?;
+    let mut doc: Value =
+        serde_json::from_str(&std::fs::read_to_string(&main).map_err(err)?).map_err(err)?;
     doc["style"] = json!(id);
-    std::fs::write(&main, serde_json::to_string_pretty(&doc).map_err(err)? + "\n").map_err(err)?;
+    std::fs::write(
+        &main,
+        serde_json::to_string_pretty(&doc).map_err(err)? + "\n",
+    )
+    .map_err(err)?;
     Ok(())
 }
 
@@ -439,7 +494,14 @@ fn audio_key(dir: &Path, m: &Manifest) -> String {
         }
     }
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    format!("{}|{}|{:?}|{music_stamp}", v["audio"], v["music"], durations).hash(&mut h);
+    format!(
+        "{}|{}|{:?}|{music_stamp}|{}",
+        v["audio"],
+        v["music"],
+        durations,
+        reels_audio::engine_stamp()
+    )
+    .hash(&mut h);
     format!("{:016x}", h.finish())
 }
 
@@ -493,7 +555,16 @@ pub fn remix(dir: &Path, m: &Manifest, progress: &dyn Fn(ExportProgress)) -> App
         let mut browser = Browser::launch(&chrome, &work.join("profile"))?;
         browser.attach()?;
         let out = mp4_path(dir);
-        reels_audio::apply(&mut browser, dir, &reel, &ffmpeg, &work, &silent, &out, &track_path(dir))?;
+        reels_audio::apply(
+            &mut browser,
+            dir,
+            &reel,
+            &ffmpeg,
+            &work,
+            &silent,
+            &out,
+            &track_path(dir),
+        )?;
         let _ = std::fs::write(key_path(dir), audio_key(dir, m));
         Ok(out)
     })();
@@ -560,7 +631,11 @@ impl Browser {
                 return Err(err("Chrome did not start"));
             }
         };
-        let (ws, _) = tungstenite::connect(url.as_str()).map_err(err)?;
+        let config = tungstenite::protocol::WebSocketConfig::default()
+            .max_message_size(Some(CDP_MAX_MESSAGE))
+            .max_frame_size(Some(CDP_MAX_MESSAGE));
+        let (ws, _) =
+            tungstenite::client::connect_with_config(url.as_str(), Some(config), 3).map_err(err)?;
         Ok(Browser {
             child,
             ws,
@@ -690,8 +765,35 @@ pub struct Thumb {
 fn page_url(work: &Path, html: &str) -> AppResult<String> {
     let page = work.join("reel.html");
     std::fs::write(&page, html).map_err(err)?;
-    let raw = page.to_string_lossy().replace('\\', "/").replace(' ', "%20");
-    Ok(if raw.starts_with('/') { format!("file://{raw}") } else { format!("file:///{raw}") })
+    let raw = page
+        .to_string_lossy()
+        .replace('\\', "/")
+        .replace(' ', "%20");
+    Ok(if raw.starts_with('/') {
+        format!("file://{raw}")
+    } else {
+        format!("file:///{raw}")
+    })
+}
+
+pub fn cover(dir: &Path) -> Option<String> {
+    let root = dir.join(OUT_DIR).join("thumbs");
+    let latest = std::fs::read_dir(root)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.join("done").is_file())
+        .max_by_key(|p| p.metadata().and_then(|m| m.modified()).ok())?;
+    let mut frames: Vec<_> = std::fs::read_dir(&latest)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "jpg"))
+        .collect();
+    frames.sort();
+    frames
+        .get(frames.len() / 3)
+        .map(|p| p.to_string_lossy().to_string())
 }
 
 pub fn thumbs(dir: &Path, m: &Manifest) -> AppResult<Vec<Thumb>> {
@@ -712,7 +814,13 @@ pub fn thumbs(dir: &Path, m: &Manifest) -> AppResult<Vec<Thumb>> {
         times
             .iter()
             .enumerate()
-            .map(|(i, t)| Thumb { t: *t, file: out.join(format!("{i:03}.jpg")).to_string_lossy().to_string() })
+            .map(|(i, t)| Thumb {
+                t: *t,
+                file: out
+                    .join(format!("{i:03}.jpg"))
+                    .to_string_lossy()
+                    .to_string(),
+            })
             .collect::<Vec<_>>()
     };
     if out.join("done").is_file() {
@@ -759,7 +867,10 @@ pub fn thumbs(dir: &Path, m: &Manifest) -> AppResult<Vec<Thumb>> {
             let bytes = browser.thumb(t, reel.width, reel.height, 0.5)?;
             let name = format!("{:02}-{t:.1}s.jpg", k + 1);
             std::fs::write(frames.join(&name), bytes).map_err(err)?;
-            let scene = starts.iter().position(|(s, d)| t >= *s && t < s + d).unwrap_or(0);
+            let scene = starts
+                .iter()
+                .position(|(s, d)| t >= *s && t < s + d)
+                .unwrap_or(0);
             let issues = browser.eval(CHECK_JS).unwrap_or(Value::Null);
             if issues.as_array().is_some_and(|a| !a.is_empty()) {
                 report.push(json!({
@@ -772,7 +883,8 @@ pub fn thumbs(dir: &Path, m: &Manifest) -> AppResult<Vec<Thumb>> {
         }
         std::fs::write(
             dir.join(OUT_DIR).join("check.json"),
-            serde_json::to_string_pretty(&json!({ "frames": "build/frames", "problems": report })).map_err(err)?,
+            serde_json::to_string_pretty(&json!({ "frames": "build/frames", "problems": report }))
+                .map_err(err)?,
         )
         .map_err(err)?;
         std::fs::write(out.join("done"), "").map_err(err)?;
@@ -883,7 +995,16 @@ fn render(
     let silent = silent_path(dir);
     std::fs::rename(&part, &silent).map_err(err)?;
     step("audio", total, total);
-    reels_audio::apply(&mut browser, dir, reel, ffmpeg, work, &silent, &out, &track_path(dir))?;
+    reels_audio::apply(
+        &mut browser,
+        dir,
+        reel,
+        ffmpeg,
+        work,
+        &silent,
+        &out,
+        &track_path(dir),
+    )?;
     drop(browser);
     step("done", total, total);
     Ok(out)
@@ -963,7 +1084,8 @@ mod tests {
     #[test]
     #[ignore]
     fn renders_thumbs() {
-        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../content/resources/templates/reels-top-danh-sach/files");
+        let src = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../content/resources/templates/reels-top-danh-sach/files");
         let d = std::env::temp_dir().join(format!("reels-thumbs-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(d.join("scenes")).unwrap();
         std::fs::copy(src.join("reel.json"), d.join("reel.json")).unwrap();
@@ -991,7 +1113,9 @@ mod tests {
             .unwrap()
             .flatten()
             .map(|e| e.file_name().to_string_lossy().to_string())
-            .filter(|n| n.starts_with("reels-"))
+            .filter(|n| {
+                n.starts_with(&std::env::var("REELS_ONLY").unwrap_or_else(|_| "reels-".into()))
+            })
             .collect();
         ids.sort();
         assert!(!ids.is_empty());
@@ -1022,7 +1146,8 @@ mod tests {
     #[test]
     #[ignore]
     fn exports_voice_over() {
-        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../content/resources/templates/reels-co-ban/files");
+        let src = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../content/resources/templates/reels-co-ban/files");
         let d = std::env::temp_dir().join(format!("reels-voice-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(d.join("scenes")).unwrap();
         std::fs::copy(src.join("theme.css"), d.join("theme.css")).unwrap();

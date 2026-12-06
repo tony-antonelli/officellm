@@ -58,6 +58,33 @@ fn gunzip(bytes: &[u8]) -> CloudResult<Vec<u8>> {
     Ok(out)
 }
 
+fn sha_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+fn decode_blob(body: Vec<u8>, packed: bool, hash: &str) -> CloudResult<Vec<u8>> {
+    let gz = body.starts_with(&[0x1f, 0x8b]);
+    if packed {
+        let raw = gunzip(&body);
+        if raw.as_ref().is_ok_and(|r| sha_hex(r) == hash) || sha_hex(&body) != hash {
+            return raw;
+        }
+        return Ok(body);
+    }
+    if gz && sha_hex(&body) != hash {
+        if let Ok(raw) = gunzip(&body) {
+            if sha_hex(&raw) == hash {
+                return Ok(raw);
+            }
+        }
+    }
+    Ok(body)
+}
+
 pub struct HttpCloud {
     base: String,
     agent: ureq::Agent,
@@ -230,7 +257,10 @@ impl CloudAuth for HttpCloud {
 
 impl SkillMarket for HttpCloud {
     fn list(&self, query: &str) -> AppResult<Vec<MarketSkill>> {
-        let mut req = self.agent.get(self.url("/v1/market/skills"));
+        let mut req = self
+            .agent
+            .get(self.url("/v1/market/skills"))
+            .header(LANG_HEADER, crate::shared::language());
         if !query.trim().is_empty() {
             req = req.query("q", query.trim());
         }
@@ -282,6 +312,7 @@ impl PluginMarket for HttpCloud {
         let mut req = self
             .agent
             .get(self.url("/v1/market/plugins"))
+            .header(LANG_HEADER, crate::shared::language())
             .query("platform", platform);
         if !query.trim().is_empty() {
             req = req.query("q", query.trim());
@@ -552,11 +583,7 @@ impl ProjectCloud for HttpCloud {
             .limit(MAX_BLOB)
             .read_to_vec()
             .map_err(fail)?;
-        if packed {
-            gunzip(&body)
-        } else {
-            Ok(body)
-        }
+        decode_blob(body, packed, hash)
     }
 
     fn commit(
@@ -686,6 +713,61 @@ impl ProjectCloud for HttpCloud {
             .call()
             .map_err(fail)?;
         Ok(())
+    }
+
+    fn share(&self, token: &str, id: &str) -> CloudResult<serde_json::Value> {
+        self.get_json(token, &format!("/v1/projects/{id}/share"))
+    }
+
+    fn set_share(&self, token: &str, id: &str, on: bool) -> CloudResult<serde_json::Value> {
+        if on {
+            return self.send_json(
+                token,
+                "POST",
+                &format!("/v1/projects/{id}/share"),
+                json!({}),
+            );
+        }
+        self.agent
+            .delete(self.url(&format!("/v1/projects/{id}/share")))
+            .header("authorization", &bearer(token))
+            .call()
+            .map_err(fail)?
+            .body_mut()
+            .read_json()
+            .map_err(fail)
+    }
+
+    fn upload_share_build(
+        &self,
+        token: &str,
+        id: &str,
+        kind: &str,
+        bytes: &[u8],
+    ) -> CloudResult<()> {
+        self.bulk
+            .put(self.url(&format!("/v1/projects/{id}/share/build?kind={kind}")))
+            .header("authorization", &bearer(token))
+            .header("content-type", "application/octet-stream")
+            .send(bytes)
+            .map_err(fail)?;
+        Ok(())
+    }
+
+    fn shared_access(&self, token: &str, share: &str) -> CloudResult<serde_json::Value> {
+        self.get_json(token, &format!("/v1/shared/{}/access", urlencode(share)))
+    }
+
+    fn shared_file(&self, share: &str) -> CloudResult<Vec<u8>> {
+        self.bulk
+            .get(self.url(&format!("/v1/shared/{}/file", urlencode(share))))
+            .call()
+            .map_err(fail)?
+            .body_mut()
+            .with_config()
+            .limit(MAX_BLOB)
+            .read_to_vec()
+            .map_err(fail)
     }
 
     fn seen(&self, token: &str, id: &str) -> CloudResult<()> {
@@ -873,6 +955,33 @@ impl crate::ports::CatalogSource for HttpCloud {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn decodes_blobs_whatever_the_encoding_header_says() {
+        let text = "\\section{A}\n".repeat(400).into_bytes();
+        let h = sha_hex(&text);
+        let z = gzip(&text).unwrap();
+        let cases = [
+            ("gzip with header", z.clone(), true),
+            ("gzip without header", z.clone(), false),
+            ("raw with header", text.clone(), true),
+            ("raw without header", text.clone(), false),
+        ];
+        for (name, body, packed) in cases {
+            assert_eq!(decode_blob(body, packed, &h).unwrap(), text, "{name}");
+        }
+        let gz_file = z.clone();
+        let gz_hash = sha_hex(&gz_file);
+        assert_eq!(
+            decode_blob(gz_file.clone(), false, &gz_hash).unwrap(),
+            gz_file
+        );
+        assert!(decode_blob(b"not gzip".to_vec(), true, &h).is_err());
+        assert_ne!(
+            sha_hex(&decode_blob(b"other".to_vec(), false, &h).unwrap()),
+            h
+        );
+    }
 
     #[test]
     fn packs_only_when_it_pays_off() {

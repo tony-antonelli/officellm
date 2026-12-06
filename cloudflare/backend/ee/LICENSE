@@ -1,0 +1,20 @@
+OfficeLLM Enterprise License
+
+Copyright (c) OfficeLLM. All rights reserved.
+
+The files in this directory and in any other directory named "ee" in this
+repository ("Enterprise Code") are not licensed under the OfficeLLM License
+in the repository root, and Section B (Apache License 2.0) does not apply to
+them.
+
+You may read the Enterprise Code and change it to build, test and contribute
+to OfficeLLM. You may not use the Enterprise Code in production, run it as a
+service, or copy, distribute, sublicense or sell it, in source or compiled
+form, unless you hold a valid commercial agreement with OfficeLLM that
+covers it.
+
+THE ENTERPRISE CODE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND. IN NO
+EVENT SHALL THE LICENSOR BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY
+ARISING FROM THE ENTERPRISE CODE OR ITS USE.
+
+Commercial licenses: support@officellm.vn

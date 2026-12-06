@@ -66,7 +66,7 @@ export function RailSpace({ label, tip, icon, active, badge, onClick }: {
 }
 
 export function RailPopover({ align, trigger, children }: {
-  align: 'top' | 'bottom';
+  align: 'top' | 'bottom' | 'up';
   trigger: (open: boolean, toggle: () => void) => ReactNode;
   children: (close: () => void) => ReactNode;
 }) {

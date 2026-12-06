@@ -118,11 +118,18 @@ pub(crate) fn preview_dir(dir: &Path, tpl: &Template) -> Option<TemplatePreview>
         .and_then(|v| v.as_str())
         .and_then(read)
         .unwrap_or_default();
-    let list = deck.get(if tpl.kind == "reels" { "scenes" } else { "slides" })?;
+    let list = deck.get(if tpl.kind == "reels" {
+        "scenes"
+    } else {
+        "slides"
+    })?;
     let slides: Vec<String> = list
         .as_array()?
         .iter()
-        .filter_map(|v| v.as_str().or_else(|| v.get("file").and_then(|f| f.as_str())))
+        .filter_map(|v| {
+            v.as_str()
+                .or_else(|| v.get("file").and_then(|f| f.as_str()))
+        })
         .filter_map(read)
         .take(PREVIEW_SLIDES)
         .collect();

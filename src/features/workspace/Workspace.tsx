@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useAccount } from '../../shared/account';
 import { ask, save } from '@tauri-apps/plugin-dialog';
 import { revealItemInDir } from '@tauri-apps/plugin-opener';
 import { createPortal } from 'react-dom';
@@ -12,7 +13,7 @@ import { useRetained } from '../../shared/retained';
 import { usePeople, useSync } from '../../shared/sync';
 import ShareMenu from '../sync/SyncButton';
 import { usePackage } from '../packages/usePackage';
-import type { Comment, Conversation, FileRef, Llm, Resource, TurnOptions } from '../../shared/types';
+import type { Comment, Conversation, FileRef, Llm, Peer, Resource, TurnOptions } from '../../shared/types';
 import { AppFrame, type RailBadge } from '../../shared/ui/Frame';
 import { IChat, IChevron, ICode, IExpand, IFloat, IHistory, IImage, IPlus, ISidebar, IPlug, ISkill, ITruth } from '../../shared/ui/Icons';
 import { useOpenSettings } from '../../shared/ui/SettingsContext';
@@ -126,11 +127,20 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
   const people = usePeople(path);
   const focusFile = view.kind === 'source' ? view.file ?? null : null;
   const focusLine = view.kind === 'source' ? source.line : 0;
+  const [viewPage, setViewPage] = useState(0);
+  const [slideGo, setSlideGo] = useState<{ page: number; nonce: number } | null>(null);
   useEffect(() => {
     if (!sync?.cloudId) return;
-    const id = window.setTimeout(() => { syncApi.focus(path, focusFile, focusLine).catch(() => {}); }, 400);
+    const id = window.setTimeout(() => { syncApi.focus(path, focusFile, focusLine, viewPage).catch(() => {}); }, 400);
     return () => window.clearTimeout(id);
-  }, [path, focusFile, focusLine, sync?.cloudId]);
+  }, [path, focusFile, focusLine, viewPage, sync?.cloudId]);
+  const me = useAccount().account?.id;
+  const viewers = useMemo(() => people.filter((p) => p.id !== me && !!p.page && p.page === viewPage), [people, me, viewPage]);
+  const jumpTo = (p: Peer) => {
+    if (!p.page) return;
+    if (m?.kind === 'slides') setSlideGo({ page: p.page, nonce: Date.now() });
+    else pdf.current?.goToPage(p.page);
+  };
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   useEffect(() => { setSlot(document.getElementById('frame-actions')); }, []);
   useEffect(() => { if (build?.finishedAt) syncApi.poke(path).catch(() => {}); }, [build?.finishedAt]);
@@ -372,7 +382,7 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
 
   return (
     <AppFrame
-      status={<StatusBar path={path} kind={m.kind} build={build} sync={sync} slot={setStatusSlot} />}
+      status={<StatusBar path={path} kind={m.kind} build={build} sync={sync} slot={setStatusSlot} llms={llms} joining={joining} />}
       rail={(
         <WorkspaceRail
           path={path} m={m} llms={llms} chatBadge={chatBadge}
@@ -425,13 +435,14 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
         <div className="splitter" onMouseDown={startDrag} />
         </>}
         {m.kind === 'reels'
-          ? <ReelsPanel path={path} m={m} build={build} onAttach={attachFromPdf} onPlugins={() => setView({ kind: 'plugins' })} />
+          ? <ReelsPanel path={path} m={m} build={build} onAttach={attachFromPdf} onPlugins={() => setView({ kind: 'plugins' })} statusSlot={statusSlot} />
           : m.kind === 'slides'
           ? <SlidesPanel path={path} m={m} build={build} onAttach={attachFromPdf} onSource={openSource}
-            canComment={shared && !joining} notes={notes} onChanged={() => setCommentRev((n) => n + 1)} />
+            canComment={shared && !joining} notes={notes} onChanged={() => setCommentRev((n) => n + 1)}
+            onPageNumber={setViewPage} goTo={slideGo} viewers={viewers} />
           : <PdfPanel ref={pdf} path={path} name={m.name} build={build} onAttach={attachFromPdf}
             onSource={(s) => openSource(s.file, s.line)} canComment={shared && !joining} statusSlot={statusSlot} fallbackFile={focusFile ?? m?.main ?? null} notes={notes} onChanged={() => setCommentRev((n) => n + 1)}
-            focus={pdfFocus} onFocused={(found) => { if (!found) showInList(); }} />}
+            focus={pdfFocus} onFocused={(found) => { if (!found) showInList(); }} onPageNumber={setViewPage} viewers={viewers} joining={joining} />}
         {float.state === 'open' && (
           <div className="chat-float chat-vt" role="dialog" aria-label={chatTitle}>
             <header className="chat-float-bar">
@@ -457,7 +468,7 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
       {dropHint && <div className="drop-hint">{dropHint}</div>}
       <UnsharedNotice m={m} onOpen={() => setView({ kind: 'truth' })} />
       {tabOn && slot && createPortal(<>
-        {m.kind !== 'reels' && <ShareMenu path={path} name={m.name} status={sync} setStatus={setSync} people={people} onOpenFile={(f) => openSource(f)} onFork={onOpenProject && fork} />}
+        {m.kind !== 'reels' && <ShareMenu path={path} name={m.name} status={sync} setStatus={setSync} people={people} onOpenFile={(f) => openSource(f)} onFork={onOpenProject && fork} onJump={jumpTo} />}
       </>, slot)}
     </AppFrame>
   );

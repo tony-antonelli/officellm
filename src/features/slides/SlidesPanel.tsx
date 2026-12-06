@@ -3,8 +3,9 @@ import { save } from '@tauri-apps/plugin-dialog';
 import { buildApi, filesApi } from '../../shared/api/client';
 import { newLocalId } from '../../shared/format';
 import { useT } from '../../shared/i18n';
-import type { BuildState, Comment, Manifest } from '../../shared/types';
-import { ICode, ICopy, IExport, IPlay, IPlus, IPointer, IRefresh, IRegion, ITrash } from '../../shared/ui/Icons';
+import type { BuildState, Comment, Manifest, Peer } from '../../shared/types';
+import Viewers from '../sync/Viewers';
+import { ICode, ICopy, IExport, IMinus, IPlay, IPlus, IPointer, IRefresh, IRegion, ITrash } from '../../shared/ui/Icons';
 import { useTabActive, useTabActiveRef } from '../../shared/ui/TabContext';
 import type { SlideAttachment } from '../chat/attachments';
 import {
@@ -60,8 +61,9 @@ export type SlideComment = { file: string; line: number; quote: string };
 const norm = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const MARGIN = 300;
 
-export default function SlidesPanel({ path, m, build, onAttach, onSource, canComment, notes, onChanged }: {
+export default function SlidesPanel({ path, m, build, onAttach, onSource, canComment, notes, onChanged, onPageNumber, goTo, viewers = [] }: {
   path: string; m: Manifest; build: BuildState | null;
+  onPageNumber?: (n: number) => void; goTo?: { page: number; nonce: number } | null; viewers?: Peer[];
   onAttach: (a: SlideAttachment) => void; onSource: (file: string, line?: number) => void;
   canComment?: boolean; notes?: Comment[]; onChanged?: () => void;
 }) {
@@ -111,21 +113,39 @@ export default function SlidesPanel({ path, m, build, onAttach, onSource, canCom
   const slides = data.slides;
   const slide = slides[current];
   useEffect(() => { currentFile.current = slide?.file || null; }, [slide?.file]);
+  useEffect(() => { onPageNumber?.(current + 1); }, [current]);
+  useEffect(() => { if (goTo && goTo.page >= 1 && goTo.page <= slides.length) setCurrent(goTo.page - 1); }, [goTo?.nonce]);
   useEffect(() => { setPlayKey((k) => k + 1); setPicked(null); setDraft(null); }, [current]);
 
+  const [zoom, setZoom] = useState(1);
+  const [fitW, setFitW] = useState(640);
+  const reserve = !!canComment && (!!draft || (notes ?? []).some((c) => c.path === slide?.file));
   useLayoutEffect(() => {
     const el = stageRef.current;
     if (!el) return;
     const fit = () => {
-      const w = el.clientWidth - 48 - (canComment ? MARGIN : 0);
-      const h = el.clientHeight - 48;
-      setStageW(Math.max(160, Math.floor(Math.min(w, h * (SLIDE_W / SLIDE_H)))));
+      const w = el.clientWidth - 32 - (reserve ? MARGIN : 0);
+      const h = el.clientHeight - 32;
+      setFitW(Math.max(160, Math.floor(Math.min(w, h * (SLIDE_W / SLIDE_H)))));
     };
     fit();
     const ro = new ResizeObserver(fit);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [loaded, visible, canComment]);
+  }, [loaded, visible, reserve]);
+  useEffect(() => { setStageW(Math.round(fitW * zoom)); }, [fitW, zoom]);
+  const zoomBy = useCallback((f: number) => setZoom((z) => Math.min(4, Math.max(0.25, Math.round(z * f * 100) / 100))), []);
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const wheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      zoomBy(e.deltaY < 0 ? 1.1 : 1 / 1.1);
+    };
+    el.addEventListener('wheel', wheel, { passive: false });
+    return () => el.removeEventListener('wheel', wheel);
+  }, [zoomBy, loaded]);
 
   const scale = stageW / SLIDE_W;
 
@@ -272,7 +292,7 @@ export default function SlidesPanel({ path, m, build, onAttach, onSource, canCom
     return () => window.removeEventListener('mousedown', close);
   }, [menu]);
 
-  useWheelStep(stageRef, (d) => setCurrent((c) => Math.max(0, Math.min(slides.length - 1, c + d))), '.sl-margin');
+  useWheelStep(stageRef, (d) => setCurrent((c) => Math.max(0, Math.min(slides.length - 1, c + d))), zoom > 1 ? '.sl-stage' : '.sl-margin');
 
   const onStripKey = (e: React.KeyboardEvent) => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowRight') { e.preventDefault(); setCurrent((c) => Math.min(slides.length - 1, c + 1)); }
@@ -282,12 +302,12 @@ export default function SlidesPanel({ path, m, build, onAttach, onSource, canCom
 
   const st = build?.status || 'idle';
   const info = st === 'building' ? build?.reason : build?.finishedAt ? new Date(build.finishedAt).toLocaleTimeString(t.locale) : '';
-  const errs = (build?.errors || []).filter(Boolean);
   const overlayBox = drag?.box || (tool === 'select' ? hover : null);
   const thumbs = useMemo(() => slides, [slides]);
 
   return (
     <section className="pdf-side slides-side">
+      <Viewers people={viewers} />
       <header className="pdf-toolbar" data-tauri-drag-region>
         {(st === 'building' || st === 'error') && <span className={`pill ${st}`}><span className="pill-dot" />{s.status[st] || st}</span>}
         <span className="muted ellipsis">{note || (tool === 'select' ? s.selectHint : tool === 'region' ? s.regionHint : st === 'building' ? info : '')}</span>
@@ -296,12 +316,17 @@ export default function SlidesPanel({ path, m, build, onAttach, onSource, canCom
           <button className={tool === 'select' ? 'active' : ''} onClick={() => setTool((v) => (v === 'select' ? 'none' : 'select'))} title={s.selectTip}><IPointer /></button>
           <button className={tool === 'region' ? 'active' : ''} onClick={() => setTool((v) => (v === 'region' ? 'none' : 'region'))} title={s.regionTip}><IRegion /></button>
         </div>
+        <div className="seg sl-zoom">
+          <button onClick={() => zoomBy(1 / 1.25)} title={s.zoomOut}><IMinus /></button>
+          <button className="sl-zoom-val" onClick={() => setZoom(1)} title={s.zoomFit}>{zoom === 1 ? s.fit : `${Math.round(zoom * 100)}%`}</button>
+          <button onClick={() => zoomBy(1.25)} title={s.zoomIn}><IPlus /></button>
+        </div>
         <span className="page-info">{slides.length ? `${current + 1}/${slides.length}` : ''}</span>
         <button className="icon-btn" onClick={() => buildApi.now(path)} title={s.rebuild}><IRefresh /></button>
         <button className="icon-btn" onClick={exportHtml} title={s.exportTip}><IExport /></button>
         <button className="btn primary sm" disabled={!slides.some((x) => !x.missing)} onClick={() => setPresenting(true)} title={s.presentTip}><IPlay size={13} /> {s.present}</button>
       </header>
-      {(st === 'error' || data.error) && <div className="build-errors">{[data.error && s.deckError(data.error), ...errs].filter(Boolean).join('\n')}</div>}
+      {data.error && <div className="build-errors">{s.deckError(data.error)}</div>}
       <div className="sl-body">
         <ol className="sl-strip" tabIndex={0} onKeyDown={onStripKey} aria-label={s.title}>
           {thumbs.map((x, i) => (
@@ -324,12 +349,12 @@ export default function SlidesPanel({ path, m, build, onAttach, onSource, canCom
           {data.deck && <li className="sl-add"><button onClick={() => addAfter(slides.length - 1)} title={s.add}><IPlus size={14} /></button></li>}
         </ol>
         <div className="sl-main">
-          <div className="sl-stage" ref={stageRef}>
+          <div className={`sl-stage ${zoom > 1 ? 'zoomed' : ''}`} ref={stageRef}>
             {!loaded ? <div className="muted">{t.workspace.opening}</div>
               : !slide ? <div className="sl-empty muted">{data.deck ? s.empty : s.noDeck(main)}</div>
               : slide.missing ? <div className="sl-empty muted">{s.missingFile(slide.file)}</div>
               : (
-                <div className={`sl-stage-box tool-${tool}`} ref={boxRef} style={{ width: stageW, marginRight: canComment ? MARGIN : 0 }}>
+                <div className={`sl-stage-box tool-${tool}`} ref={boxRef} style={{ width: stageW, marginRight: reserve ? MARGIN : 0 }}>
                   <SlideFrame slide={slide} theme={data.theme} dir={path} width={stageW} mode="stage" playKey={playKey} onDoc={(d) => { docRef.current = d; setDocTick((n) => n + 1); }} />
                   <div className="sl-overlay" onMouseMove={onMove} onMouseDown={onDown} onMouseUp={onUp} onMouseLeave={() => { setHover(null); }}
                     onDoubleClick={() => tool === 'none' && setPlayKey((k) => k + 1)}>

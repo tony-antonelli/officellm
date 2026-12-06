@@ -37,3 +37,14 @@ export function parseInviteLink(url: string) {
     return null;
   }
 }
+
+export function parseShareLink(url: string) {
+  try {
+    const u = new URL(url);
+    if (u.host !== 'share' && !u.pathname.replace(/^\/+/, '').startsWith('share')) return null;
+    const token = u.searchParams.get('token');
+    return token && /^shr_[A-Za-z0-9_-]{16,64}$/.test(token) ? token : null;
+  } catch {
+    return null;
+  }
+}

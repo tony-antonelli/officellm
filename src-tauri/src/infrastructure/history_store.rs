@@ -176,13 +176,20 @@ impl HistoryStore for FsHistoryStore {
     fn put_blob(&self, dir: &Path, bytes: &[u8]) -> AppResult<String> {
         let h = hash(bytes);
         let p = blob_path(dir, &h);
-        if !p.is_file() {
+        let whole = fs::metadata(&p).is_ok_and(|m| m.is_file() && m.len() == bytes.len() as u64);
+        if !whole {
             if let Some(parent) = p.parent() {
                 fs::create_dir_all(parent)?;
             }
-            let tmp = p.with_extension("tmp");
+            let tmp = p.with_extension(format!("{}.tmp", crate::shared::new_id()));
             fs::write(&tmp, bytes)?;
-            fs::rename(&tmp, &p)?;
+            if let Err(e) = fs::rename(&tmp, &p) {
+                let _ = fs::remove_file(&tmp);
+                let landed = fs::read(&p).is_ok_and(|b| hash(&b) == h);
+                if !landed {
+                    return Err(e.into());
+                }
+            }
         }
         Ok(h)
     }
@@ -261,6 +268,25 @@ mod tests {
         let d = std::env::temp_dir().join(format!("officellm-hist-{}", crate::shared::new_id()));
         fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn put_blob_repairs_a_truncated_copy_and_leaves_no_temp_files() {
+        let dir = temp();
+        let s = FsHistoryStore;
+        let body = b"\\documentclass{article}\n".repeat(50);
+        let h = s.put_blob(&dir, &body).unwrap();
+        let p = blob_path(&dir, &h);
+        fs::write(&p, &body[..10]).unwrap();
+        assert_eq!(s.put_blob(&dir, &body).unwrap(), h);
+        assert_eq!(s.read_blob(&dir, &h).unwrap(), body);
+        let left: Vec<_> = fs::read_dir(p.parent().unwrap())
+            .unwrap()
+            .flatten()
+            .filter(|e| e.path() != p)
+            .collect();
+        assert!(left.is_empty());
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]

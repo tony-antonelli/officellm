@@ -10,13 +10,20 @@ function version(l: Llm, t: Dict) {
   return l.version.match(/\d+\.\d+(\.\d+)?/)?.[0] || t.llm.installed;
 }
 
-export default function LlmStatus({ llms, labeled }: { llms: Llm[]; labeled?: boolean }) {
+export default function LlmStatus({ llms, labeled, bar }: { llms: Llm[]; labeled?: boolean; bar?: boolean }) {
   const t = useT();
   const ready = llms.some((l) => l.available && l.supported);
+  const count = llms.filter((l) => l.available && l.supported).length;
   return (
     <RailPopover
-      align="bottom"
-      trigger={(open, toggle) => (
+      align={bar ? 'up' : 'bottom'}
+      trigger={(open, toggle) => bar ? (
+        <button type="button" className="sb-item sb-btn sb-llm" title={t.llm.title} aria-expanded={open} onClick={toggle}>
+          <span className={`sb-llm-dot ${ready ? 'ok' : ''}`} />
+          <RBot size={13} />
+          {t.llm.short(count)}
+        </button>
+      ) : (
         <RailButton tip={t.llm.title} label={labeled ? t.llm.title : undefined} expanded={open} onClick={toggle}>
           <RBot />
           <span className={`rail-status ${ready ? 'ok' : ''}`} />

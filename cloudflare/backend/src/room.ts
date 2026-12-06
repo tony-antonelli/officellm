@@ -1,10 +1,11 @@
 import { DurableObject } from 'cloudflare:workers';
 import type { Bindings } from './env';
 
-export type Peer = { id: string; name: string; avatarUrl: string | null; device: string; file: string | null; line: number; since: number };
+export type Peer = { id: string; name: string; avatarUrl: string | null; device: string; file: string | null; line: number; page: number; since: number };
 
 const MAX_FILE = 300;
 const MAX_LINE = 1_000_000;
+const MAX_PAGE = 100_000;
 
 export class ProjectRoom extends DurableObject<Bindings> {
   constructor(ctx: DurableObjectState, env: Bindings) {
@@ -31,14 +32,14 @@ export class ProjectRoom extends DurableObject<Bindings> {
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
     this.ctx.acceptWebSocket(server, [peer.id]);
-    server.serializeAttachment({ ...peer, file: null, line: 0, since: Date.now() } satisfies Peer);
+    server.serializeAttachment({ ...peer, file: null, line: 0, page: 0, since: Date.now() } satisfies Peer);
     this.presence();
     return new Response(null, { status: 101, webSocket: client });
   }
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer) {
     if (typeof message !== 'string') return;
-    let msg: { type?: unknown; file?: unknown; line?: unknown };
+    let msg: { type?: unknown; file?: unknown; line?: unknown; page?: unknown };
     try {
       msg = JSON.parse(message);
     } catch {
@@ -48,8 +49,9 @@ export class ProjectRoom extends DurableObject<Bindings> {
     const peer = ws.deserializeAttachment() as Peer;
     const file = typeof msg.file === 'string' && msg.file.length <= MAX_FILE ? msg.file : null;
     const line = Number.isInteger(msg.line) && (msg.line as number) > 0 && (msg.line as number) <= MAX_LINE ? (msg.line as number) : 0;
-    if (peer.file === file && peer.line === line) return;
-    ws.serializeAttachment({ ...peer, file, line });
+    const page = Number.isInteger(msg.page) && (msg.page as number) > 0 && (msg.page as number) <= MAX_PAGE ? (msg.page as number) : 0;
+    if (peer.file === file && peer.line === line && (peer.page ?? 0) === page) return;
+    ws.serializeAttachment({ ...peer, file, line, page });
     this.presence();
   }
 

@@ -14,6 +14,10 @@ OfficeLLM Market are not part of this repository and are not covered by
 this License. The `content/` directory is a reference to a separate private
 repository; nothing in it is licensed to you by this file.
 
+Files in any directory named `ee`, such as `cloudflare/backend/ee/`, are
+not covered by this License. They are under the OfficeLLM Enterprise
+License in that directory's LICENSE file.
+
 ========================================================================
 
                      Section A — Supplementary Terms

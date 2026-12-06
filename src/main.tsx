@@ -6,6 +6,7 @@ import App from './app/App';
 import { initAccount } from './shared/account';
 import { initSettings } from './shared/settings';
 import { lockChrome } from './shared/lockChrome';
+import { reportErrors } from './shared/errorReport';
 
 const amplitudeKey = import.meta.env.VITE_AMPLITUDE_API_KEY;
 if (!amplitudeKey) {
@@ -18,6 +19,7 @@ if (!amplitudeKey) {
   });
 }
 
+reportErrors();
 initSettings();
 initAccount();
 lockChrome();

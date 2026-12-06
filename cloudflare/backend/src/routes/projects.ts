@@ -4,6 +4,7 @@ import type { AppEnv, Bindings } from '../env';
 import { requireUser } from '../sessions';
 import { listEvents, recordEvents, versionEvents } from '../events';
 import { limitsFor, maxUpload } from '../limits';
+import { BUILD_TYPES, SHARE_PREFIX, describeShare, readShare, shareKey } from '../shares';
 import { deliver, parseMentions, plainBody, sendInviteMail, type Notice } from '../notify';
 
 export type Role = 'owner' | 'editor' | 'commenter' | 'viewer';
@@ -777,6 +778,52 @@ projects.delete('/:id/comments/:cid', async (c) => {
   await c.env.DB.prepare('DELETE FROM project_comments WHERE project_id = ? AND (id = ? OR parent_id = ?)').bind(a.project.id, row.id, row.id).run();
   await later(c, tellRoom(c.env, a.project.id, '/notify', { type: 'comment', id: row.id, deleted: true }));
   return c.body(null, 204);
+});
+
+projects.get('/:id/share', async (c) => {
+  const a = await access(c, 'viewer');
+  if (a instanceof Response) return a;
+  const s = await readShare(c.env, a.project.id);
+  return c.json(RANK[a.role] >= RANK.editor ? describeShare(c.env, s) : { ...describeShare(c.env, s), build: null });
+});
+
+projects.post('/:id/share', async (c) => {
+  const a = await access(c, 'owner');
+  if (a instanceof Response) return a;
+  const now = Date.now();
+  await c.env.DB.prepare('INSERT INTO project_shares (project_id, token, created_by, created_at) VALUES (?, ?, ?, ?) ON CONFLICT (project_id) DO NOTHING')
+    .bind(a.project.id, `${SHARE_PREFIX}${randomToken(18)}`, c.get('user').id, now).run();
+  const s = await readShare(c.env, a.project.id);
+  await recordEvents(c.env, a.project.id, c.get('user'), [{ kind: 'link.enable' }], null, now);
+  return c.json(describeShare(c.env, s), 201);
+});
+
+projects.delete('/:id/share', async (c) => {
+  const a = await access(c, 'owner');
+  if (a instanceof Response) return a;
+  await c.env.DB.prepare('DELETE FROM project_shares WHERE project_id = ?').bind(a.project.id).run();
+  await c.env.BUCKET.delete(shareKey(a.project.id));
+  await recordEvents(c.env, a.project.id, c.get('user'), [{ kind: 'link.disable' }]);
+  return c.json(describeShare(c.env, null));
+});
+
+projects.put('/:id/share/build', async (c) => {
+  const a = await access(c, 'editor');
+  if (a instanceof Response) return a;
+  const kind = c.req.query('kind') ?? '';
+  if (!BUILD_TYPES[kind]) return c.json({ error: 'invalid_kind' }, 400);
+  const s = await readShare(c.env, a.project.id);
+  if (!s) return c.json({ error: 'not_shared' }, 404);
+  const body = await c.req.arrayBuffer();
+  if (!body.byteLength) return c.json({ error: 'empty' }, 400);
+  if (body.byteLength > maxUpload(c.env)) return c.json({ error: 'too_large', limit: maxUpload(c.env) }, 413);
+  const hash = await sha256HexBytes(body);
+  if (hash !== s.build_hash) {
+    await c.env.BUCKET.put(shareKey(a.project.id), body, { httpMetadata: { contentType: BUILD_TYPES[kind] }, customMetadata: { kind, hash } });
+    await c.env.DB.prepare('UPDATE project_shares SET build_kind = ?, build_hash = ?, build_size = ?, built_at = ? WHERE project_id = ?')
+      .bind(kind, hash, body.byteLength, Date.now(), a.project.id).run();
+  }
+  return c.json(describeShare(c.env, await readShare(c.env, a.project.id)));
 });
 
 export const invites = new Hono<AppEnv>();
