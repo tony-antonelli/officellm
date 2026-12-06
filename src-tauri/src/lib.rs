@@ -167,6 +167,8 @@ fn compose(app: &tauri::AppHandle) -> AppState {
     let tools = Arc::new(AppTools {
         projects: projects.clone(),
         skills: skills.clone(),
+        plugins: Some(plugins.clone()),
+        chats: Some(chats.clone()),
         ui: Arc::new(TauriUi::new(app.clone())),
         llms: Arc::new(move || detect_src.detect()),
         projects_dir: default_projects_dir(),
@@ -286,11 +288,13 @@ pub fn run() {
         .menu(infrastructure::menu::build)
         .on_menu_event(infrastructure::menu::forward)
         .setup(move |app| {
+            infrastructure::menu::frameless(app.handle());
             let state = compose(app.handle());
             if let Err(e) = state.ensure_tools() {
                 eprintln!("officellm mcp: {e}");
             }
             app.manage(state);
+            infrastructure::dock::install(app.handle());
             let emitter = app.handle().clone();
             let hub = infrastructure::packages::PackageHub::new(
                 app.path()

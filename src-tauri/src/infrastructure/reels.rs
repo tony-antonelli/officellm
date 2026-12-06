@@ -53,7 +53,7 @@ const CHECK_JS: &str = r#"(() => {
   }
   return out;
 })()"#;
-const FONTS: &str = "Barlow Condensed (condensed bold headings, 500–800), Oswald (condensed, 400–700), Anton (heavy condensed poster, 400), Be Vietnam Pro (body text and captions, 400–800), Montserrat (geometric bold, 400–900), Manrope (modern UI, 400–800), Space Grotesk (technical grotesk, 400/500/700), Nunito (rounded, 400–900), Baloo 2 (chunky rounded, cartoon, 500–800), Playfair Display (high-contrast serif, 400–900), Lora (reading serif, 400–700), Cormorant Garamond (elegant classic serif, 400–700), Alfa Slab One (slab poster, 400), Bungee (blocky signage, retro, 400), Bangers (comic, 400), Patrick Hand (readable handwriting, 400), Mali (rounded handwriting, 400–700), Dancing Script (signature script, 400/700), Lobster (bold script, 400), Pacifico (round fun script, 400), JetBrains Mono (numbers, terminal, 400–700), IBM Plex Mono (technical mono, 400–600), Space Mono (typewriter mono, 400/700), VT323 (pixel CRT, 400), Grenze Gotisch (blackletter, 400–800)";
+const FONT_DIR: &str = "fonts";
 const GSAP_JS: &str = include_str!("../../../resources/reels/lib/gsap.min.js");
 const HEAD_JS: &str = "window.Reel={scene:function(f){var s=document.currentScript;(window.__reelQueue=window.__reelQueue||[]).push([s&&s.closest('.reel-scene'),f]);}};";
 
@@ -158,7 +158,7 @@ pub fn bundle(dir: &Path, m: &Manifest) -> Result<(String, Reel, Vec<String>), S
     };
     let (w, h, fps) = (reel.width, reel.height, reel.fps);
     let all = format!("{theme}\n{body}");
-    let fonts = font_faces(&all);
+    let fonts = font_faces(dir, &all);
     let libs = libraries(&all);
     let html = format!(
         "<!doctype html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<title>{}</title>\n<style>\nhtml,body{{margin:0;padding:0;overflow:hidden;background:#000}}\n.reel-stage{{position:absolute;left:0;top:0;width:{w}px;height:{h}px;overflow:hidden;transform-origin:0 0;background:#000}}\n.reel-scene{{position:absolute;inset:0;overflow:hidden}}\n</style>\n<style>\n{fonts}{}\n</style>\n{libs}<script>window.__reelConfig={{width:{w},height:{h},fps:{fps}}};{HEAD_JS}</script>\n</head>\n<body>\n<div class=\"reel-stage\">\n{body}</div>\n<script>\n{RUNTIME_JS}\n</script>\n</body>\n</html>\n",
@@ -249,7 +249,7 @@ Animation rules (the export seeks to every frame in any order, so each frame mus
 
 Style: if the project has `style.md`, it is the style guide the user picked (palette, fonts, layout, content slots, motion beats, audio). Follow it closely for every scene and for `theme.css` and `audio`; fit the user's content into its slots and never copy its example text. Its technique names map to this runtime: a "render(t)" or VideoScene scene is `Reel.scene(function (t, el, info) {{ ... }})`.
 
-Fonts (bundled with Vietnamese diacritics; write the family in CSS and OfficeLLM embeds it, nothing to import): {fonts}. Do not rely on other fonts: they may be missing on the export machine.
+Fonts: the project's `fonts/` folder holds the web fonts it ships with (Vietnamese diacritics included); `fonts/fonts.css` lists their families. Write a listed family in CSS and OfficeLLM embeds it, nothing to import. Any other font may be missing on the export machine, so stick to the listed families plus a sans-serif fallback; never delete `fonts/`.
 
 Libraries (write the name and OfficeLLM includes it, nothing to import): `THREE` (three.js, for 3D and WebGL shaders; create the renderer once in the scene script with `preserveDrawingBuffer: true` and render a frame inside `Reel.scene` for each `t`) and `gsap` (build a paused timeline once, then call `tl.seek(t)` inside `Reel.scene`). Canvas 2D, SVG and WebGL also work directly.
 
@@ -270,7 +270,6 @@ Audio (the `audio` object in `{main}`; times are seconds from the start of the w
 - `musicOff`, `voiceOff`, `sfxOff` (booleans) are set by the user from the Audio menu to mute a part without deleting it; leave them as they are.
 - The audio rebuilds by itself after every change; the picture is not re-rendered."#,
             main = m.main_file(),
-            fonts = FONTS,
             sfx = SFX_NAMES.join(", ")
         )
     }
@@ -319,10 +318,8 @@ fn styles_root() -> AppResult<PathBuf> {
     ASSETS.get().map(|r| r.join("styles")).ok_or_else(|| err("styles"))
 }
 
-fn font_faces(text: &str) -> String {
-    let Some(dir) = ASSETS.get().map(|r| r.join("fonts")) else {
-        return String::new();
-    };
+fn font_faces(project: &Path, text: &str) -> String {
+    let dir = project.join(FONT_DIR);
     let Ok(css) = std::fs::read_to_string(dir.join("fonts.css")) else {
         return String::new();
     };
@@ -392,7 +389,9 @@ fn style_id_ok(id: &str) -> bool {
 
 pub fn styles() -> AppResult<Vec<Style>> {
     let root = styles_root()?;
-    let text = std::fs::read_to_string(root.join("catalog.json")).map_err(err)?;
+    let Ok(text) = std::fs::read_to_string(root.join("catalog.json")) else {
+        return Ok(Vec::new());
+    };
     let mut list: Vec<Style> = serde_json::from_str(&text).map_err(err)?;
     list.retain(|s| style_id_ok(&s.id));
     for s in &mut list {
@@ -976,6 +975,12 @@ mod tests {
             std::fs::copy(src.join("theme.css"), d.join("theme.css")).unwrap();
             for e in std::fs::read_dir(src.join("scenes")).unwrap().flatten() {
                 std::fs::copy(e.path(), d.join("scenes").join(e.file_name())).unwrap();
+            }
+            if let Ok(fonts) = std::fs::read_dir(src.join(FONT_DIR)) {
+                std::fs::create_dir_all(d.join(FONT_DIR)).unwrap();
+                for e in fonts.flatten() {
+                    std::fs::copy(e.path(), d.join(FONT_DIR).join(e.file_name())).unwrap();
+                }
             }
             let out = export(&d, &manifest(), &|_| {}).unwrap();
             let size = std::fs::metadata(&out).unwrap().len();

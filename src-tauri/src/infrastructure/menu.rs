@@ -274,3 +274,16 @@ pub fn forward<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
         let _ = app.emit(MENU_EVENT, id);
     }
 }
+
+#[cfg(target_os = "windows")]
+pub fn frameless<R: Runtime>(app: &AppHandle<R>) {
+    use tauri::Manager;
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.set_decorations(false);
+        let _ = w.set_shadow(true);
+        let _ = w.hide_menu();
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn frameless<R: Runtime>(_app: &AppHandle<R>) {}

@@ -4,6 +4,7 @@ import { useT } from '../shared/i18n';
 import AccountMenu from '../features/account/AccountMenu';
 import NotificationBell from '../features/notify/NotificationBell';
 import PluginMenus from '../features/plugins/PluginMenus';
+import { IS_WINDOWS, WinCaption, WinMenu } from './TitleBar';
 import type { Tab } from './useTabs';
 
 export type TabInfo = { title: string; busy: 'run' | 'wait' | '' };
@@ -112,12 +113,17 @@ export default function TabBar(props: {
     window.addEventListener('pointercancel', up);
   };
 
-  return (
-    <header className="frame-top" data-tauri-drag-region>
-      <div className="frame-nav">
-        <button className="frame-nav-btn" title={t.tabs.back} aria-label={t.tabs.back} disabled={!props.nav.canBack} onClick={props.nav.back}><IBack size={15} /></button>
-        <button className="frame-nav-btn" title={t.tabs.forward} aria-label={t.tabs.forward} disabled={!props.nav.canForward} onClick={props.nav.forward}><IForward size={15} /></button>
-      </div>
+  const nav = (
+    <div className="frame-nav">
+      <button className="frame-nav-btn" title={t.tabs.back} aria-label={t.tabs.back} disabled={!props.nav.canBack} onClick={props.nav.back}><IBack size={15} /></button>
+      <button className="frame-nav-btn" title={t.tabs.forward} aria-label={t.tabs.forward} disabled={!props.nav.canForward} onClick={props.nav.forward}><IForward size={15} /></button>
+    </div>
+  );
+  const current = props.tabs.find((x) => x.id === props.active);
+
+  const row = (
+    <header className={`frame-top ${IS_WINDOWS ? 'win' : ''}`} data-tauri-drag-region>
+      {!IS_WINDOWS && nav}
       <div className="tabs" role="tablist" ref={strip}>
         {props.tabs.map((tab, i) => {
           const { title, busy } = props.info(tab);
@@ -150,10 +156,30 @@ export default function TabBar(props: {
         <button className="tab-add" title={t.tabs.add} onClick={props.onAdd}><IPlus size={14} /></button>
       </div>
       <div className="frame-drag" data-tauri-drag-region />
-      <PluginMenus project={props.tabs.find((x) => x.id === props.active)?.project || undefined} />
+      <PluginMenus project={current?.project || undefined} />
       <div className="frame-actions" id="frame-actions" />
-      <NotificationBell />
-      <AccountMenu />
+      {!IS_WINDOWS && <NotificationBell />}
+      {!IS_WINDOWS && <AccountMenu />}
     </header>
+  );
+
+  if (!IS_WINDOWS) return row;
+  return (
+    <>
+      <div className="win-title" data-tauri-drag-region>
+        <WinMenu />
+        {nav}
+        <div className="win-title-name">
+          <span className="win-title-ic">{current?.project ? <IDoc size={14} /> : <IHome size={14} />}</span>
+          <span className="win-title-text">{current?.project ? props.info(current).title : 'OfficeLLM'}</span>
+        </div>
+        <div className="win-title-tools">
+          <NotificationBell />
+          <AccountMenu />
+        </div>
+        <WinCaption />
+      </div>
+      {row}
+    </>
   );
 }

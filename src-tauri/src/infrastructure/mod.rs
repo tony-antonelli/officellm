@@ -5,6 +5,7 @@ pub mod cloud_api;
 pub mod code_map;
 pub mod db;
 pub mod doc_text;
+pub mod dock;
 pub mod docx_latex;
 pub mod download_feed;
 pub mod fs_plugins;

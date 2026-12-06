@@ -16,6 +16,15 @@ The skills, plugins and templates of the OfficeLLM Market live in a private repo
 You do not need it: without it the app builds and runs, and the tests that need that content are skipped. `npm run app:dev` and `npm run app:build` bundle the content and
 therefore need it; use `npm run tauri dev` instead.
 
+## Where resources go
+
+OfficeLLM is an open project, so some resources are kept out of this repository on purpose. Market content and
+curated assets (templates, skills, plugins, Reels styles, fonts, guidance and thumbnails) belong in the private
+`content/` submodule, and large binaries such as plugin runtimes belong in R2 and are downloaded by the app. Do not
+add them under `resources/` or bundle them from there: put them in `content/resources/` and list them in
+`src-tauri/tauri.bundle.conf.json` and `src-tauri/tauri.dev.conf.json`. Code must keep working when they are
+missing, for example by showing an empty list.
+
 ## Before you open a pull request
 
 ```bash

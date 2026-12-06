@@ -36,7 +36,16 @@
       "../content/resources/templates/reels-top-danh-sach": "templates/reels-top-danh-sach",
       "../content/resources/templates/reels-meo-nhanh": "templates/reels-meo-nhanh",
       "../content/resources/templates/reels-trich-dan": "templates/reels-trich-dan",
-      "../content/resources/templates/reels-ban-tin": "templates/reels-ban-tin"
+      "../content/resources/templates/reels-ban-tin": "templates/reels-ban-tin",
+      "../content/resources/templates/reels-gioi-thieu-san-pham": "templates/reels-gioi-thieu-san-pham",
+      "../content/resources/templates/reels-truoc-sau": "templates/reels-truoc-sau",
+      "../content/resources/templates/reels-so-lieu": "templates/reels-so-lieu",
+      "../content/resources/templates/reels-su-kien": "templates/reels-su-kien",
+      "../content/resources/templates/reels-review": "templates/reels-review",
+      "../content/resources/templates/reels-tuyen-dung": "templates/reels-tuyen-dung",
+      "../content/resources/templates/reels-khuyen-mai": "templates/reels-khuyen-mai",
+      "../content/resources/templates/reels-cau-chuyen": "templates/reels-cau-chuyen",
+      "../content/resources/reels/styles": "reels/styles"
     }
   }
 }
