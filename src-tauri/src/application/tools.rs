@@ -2,6 +2,8 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use super::chat::ChatService;
+use super::plugins::PluginService;
 use super::projects::{NewProject, ProjectCommand, ProjectService};
 use super::skills::SkillService;
 use crate::domain::catalog::LlmInfo;
@@ -16,6 +18,8 @@ pub type LlmList = Arc<dyn Fn() -> Vec<LlmInfo> + Send + Sync>;
 pub struct AppTools {
     pub projects: Arc<ProjectService>,
     pub skills: Arc<SkillService>,
+    pub plugins: Option<Arc<PluginService>>,
+    pub chats: Option<Arc<ChatService>>,
     pub ui: Arc<dyn AppUi>,
     pub llms: LlmList,
     pub projects_dir: PathBuf,
@@ -69,6 +73,9 @@ fn summary(dir: &Path, m: &Manifest) -> Value {
         "kind": m.kind(),
         "llm": m.llm,
         "template": m.template,
+        "docTypes": m.doc_types,
+        "description": m.description,
+        "suggestions": m.suggestions.iter().map(|s| json!({ "kind": s.kind, "id": s.id, "title": s.title, "reason": s.reason })).collect::<Vec<_>>(),
         "truth": m.truth.iter().map(|t| json!({ "id": t.id, "path": t.path, "description": t.description })).collect::<Vec<_>>(),
         "resources": m.resources.iter().map(|r| json!({ "id": r.id, "title": r.title, "path": r.path, "url": r.url })).collect::<Vec<_>>(),
         "conversations": m.conversations.iter().filter(|c| !c.archived).map(|c| json!({ "id": c.id, "title": c.title, "llm": c.llm })).collect::<Vec<_>>(),
@@ -104,6 +111,30 @@ impl AppTools {
             SkillScope::Global => Ok(None),
             SkillScope::Project => Ok(Some(self.project(args)?.0)),
         }
+    }
+
+    fn plugin_service(&self) -> AppResult<&Arc<PluginService>> {
+        self.plugins
+            .as_ref()
+            .ok_or_else(|| AppError::msg("Plugins are not available here."))
+    }
+
+    fn confirm(&self, vi: String, en: String) -> AppResult<()> {
+        let ask = if crate::shared::english() { en } else { vi };
+        if self.ui.confirm(&ask) {
+            Ok(())
+        } else {
+            Err(AppError::msg("The user declined. Do not retry."))
+        }
+    }
+
+    fn plugins_changed(&self, dir: Option<&Path>) {
+        if let Some(d) = dir {
+            let _ = self.projects.refresh(d);
+            self.ui
+                .action(json!({ "type": "refresh", "path": d.to_string_lossy() }));
+        }
+        self.ui.action(json!({ "type": "plugins" }));
     }
 
     fn usable_llm(&self, wanted: Option<&str>) -> AppResult<String> {
@@ -157,6 +188,7 @@ impl AppTools {
             template: template.id.clone(),
             kind: template.kind.clone(),
             doc_type,
+            description: str_arg(args, "description").unwrap_or_default().to_string(),
         })?;
         let path = dir.to_string_lossy().to_string();
         if args.get("open").and_then(Value::as_bool).unwrap_or(true) {
@@ -206,17 +238,18 @@ impl ToolHost for AppTools {
         let scope = json!({ "type": "string", "enum": ["global", "project"], "description": "global: every project on this computer. project: only the project at path." });
         vec![
             tool("list_projects", "List the user's recent OfficeLLM projects with their paths.", json!({}), &[], true),
-            tool("list_templates", "List project templates (id, name, kind, docTypes) and the document types (docTypes) they are meant for.", json!({}), &[], true),
+            tool("list_templates", "List project templates (id, name, kind, docTypes, skills installed with it) and the document types (docTypes) they are meant for, such as thesis, report, admin (Vietnamese official documents per Decree 30/2020) or defense.", json!({}), &[], true),
             tool("list_llms", "List the coding agents (LLMs) detected on this computer.", json!({}), &[], true),
             tool("project_info", "Show a project's settings, trusted sources, resources and conversations.", json!({ "path": path }), &["path"], true),
             tool(
                 "create_project",
-                "Create a new project and, by default, open it in a new tab. kind is docs (LaTeX report to PDF) or slides. If prompt is given it is sent as the first chat message in the new project.",
+                "Create a new project and, by default, open it in a new tab. kind is docs (LaTeX document to PDF), slides or reels (short vertical video). Pick the template from list_templates by doc type; its skills are installed with it. Always pass a description when the user said what the project is for. If prompt is given it is sent as the first chat message in the new project.",
                 json!({
                     "name": { "type": "string" },
                     "kind": { "type": "string", "enum": ["docs", "slides", "reels"] },
                     "template": { "type": "string", "description": "Template id from list_templates." },
                     "doc_type": { "type": "string", "description": "Document type id from list_templates, such as thesis, report or defense." },
+                    "description": { "type": "string", "description": "What the project is for, in one or two sentences. Stored in the project and shown to every agent." },
                     "llm": { "type": "string", "description": "LLM id from list_llms." },
                     "parent": { "type": "string", "description": "Folder to create it in. Defaults to the user's projects folder." },
                     "open": { "type": "boolean" },
@@ -247,6 +280,18 @@ impl ToolHost for AppTools {
             tool("search_skills", "Search the OfficeLLM skill marketplace.", json!({ "query": { "type": "string" } }), &[], true),
             tool("install_skill", "Install a skill from the marketplace by id.", json!({ "id": { "type": "string" }, "scope": scope, "path": path }), &["id"], false),
             tool("remove_skill", "Uninstall a skill. The app asks the user to confirm.", json!({ "name": { "type": "string" }, "scope": scope, "path": path }), &["name"], false),
+            tool("set_project_description", "Set what a project is for, in one or two sentences. Every agent in the project reads it, and add-on suggestions are based on it.", json!({ "path": path, "description": { "type": "string" } }), &["path", "description"], false),
+            tool("suggest_extensions", "Suggest marketplace skills and plugins that fit a project, based on its description. Returns the stored list unless refresh is true; a refresh asks an LLM and can take a minute.", json!({ "path": path, "refresh": { "type": "boolean" } }), &["path"], false),
+            tool("dismiss_suggestion", "Hide one suggested skill or plugin in a project.", json!({ "path": path, "kind": { "type": "string", "enum": ["skill", "plugin"] }, "id": { "type": "string" } }), &["path", "kind", "id"], false),
+            tool("update_truth", "Change the description of a trusted source of a project (id from project_info).", json!({ "path": path, "id": { "type": "string" }, "description": { "type": "string" } }), &["path", "id", "description"], false),
+            tool("remove_truth", "Detach a trusted source from a project. Files on disk are kept.", json!({ "path": path, "id": { "type": "string" } }), &["path", "id"], false),
+            tool("update_resource", "Change the title or description of a project resource (id from project_info).", json!({ "path": path, "id": { "type": "string" }, "title": { "type": "string" }, "description": { "type": "string" } }), &["path", "id"], false),
+            tool("remove_resource", "Remove a resource from a project, including files copied into it. The app asks the user to confirm.", json!({ "path": path, "id": { "type": "string" } }), &["path", "id"], false),
+            tool("list_plugins", "List installed plugins with whether they are enabled and trusted.", json!({ "scope": scope, "path": path }), &[], true),
+            tool("search_plugins", "Search the OfficeLLM plugin marketplace (diagrams, voices, exporters and other add-ons).", json!({ "query": { "type": "string" } }), &[], true),
+            tool("install_plugin", "Install a plugin from the marketplace by id. The user may still need to trust it in the app before it runs.", json!({ "id": { "type": "string" }, "scope": scope, "path": path }), &["id"], false),
+            tool("remove_plugin", "Uninstall a plugin. The app asks the user to confirm.", json!({ "name": { "type": "string" }, "scope": scope, "path": path }), &["name"], false),
+            tool("set_plugin_enabled", "Turn an installed plugin on or off.", json!({ "name": { "type": "string" }, "enabled": { "type": "boolean" }, "scope": scope, "path": path }), &["name", "enabled"], false),
             tool("set_language", "Change the app language.", json!({ "lang": { "type": "string", "enum": ["vi", "en"] } }), &["lang"], false),
         ]
     }
@@ -266,7 +311,7 @@ impl ToolHost for AppTools {
                     .projects
                     .list_templates()
                     .into_iter()
-                    .map(|t| json!({ "id": t.id, "name": t.name, "kind": t.kind, "docTypes": t.doc_types, "description": t.description }))
+                    .map(|t| json!({ "id": t.id, "name": t.name, "kind": t.kind, "docTypes": t.doc_types, "skills": t.skills, "description": t.description }))
                     .collect::<Vec<_>>(),
                 "docTypes": self
                     .projects
@@ -363,6 +408,129 @@ impl ToolHost for AppTools {
                 self.skills.remove(name, scope, dir.as_deref())?;
                 self.ui.action(json!({ "type": "skills" }));
                 Ok(json!(format!("Removed {name}.")))
+            }
+            "set_project_description" => {
+                let description = args
+                    .get("description")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+                self.change(&args, ProjectCommand::SetDescription { description })
+            }
+            "suggest_extensions" => {
+                let (dir, _) = self.project(&args)?;
+                let chats = self
+                    .chats
+                    .as_ref()
+                    .ok_or_else(|| AppError::msg("Suggestions are not available here."))?;
+                let refresh = args.get("refresh").and_then(Value::as_bool).unwrap_or(false);
+                let list = chats.suggest_extensions(&dir, refresh)?;
+                self.ui
+                    .action(json!({ "type": "refresh", "path": dir.to_string_lossy() }));
+                Ok(json!(list
+                    .iter()
+                    .map(|s| json!({ "kind": s.kind, "id": s.id, "title": s.title, "reason": s.reason }))
+                    .collect::<Vec<_>>()))
+            }
+            "dismiss_suggestion" => {
+                let kind = need(&args, "kind")?.to_string();
+                let id = need(&args, "id")?.to_string();
+                self.change(&args, ProjectCommand::DismissSuggestion { kind, id })
+            }
+            "update_truth" => {
+                let id = need(&args, "id")?.to_string();
+                let description = str_arg(&args, "description").unwrap_or("").to_string();
+                self.change(&args, ProjectCommand::UpdateTruth { id, description })
+            }
+            "remove_truth" => {
+                let id = need(&args, "id")?.to_string();
+                self.change(&args, ProjectCommand::RemoveTruth { id })
+            }
+            "update_resource" => {
+                let (_, m) = self.project(&args)?;
+                let id = need(&args, "id")?.to_string();
+                let current = m
+                    .resources
+                    .iter()
+                    .find(|r| r.id == id)
+                    .ok_or_else(|| AppError::msg(format!("No resource with id {id}.")))?;
+                let title = str_arg(&args, "title").unwrap_or(&current.title).to_string();
+                let description = str_arg(&args, "description")
+                    .unwrap_or(&current.description)
+                    .to_string();
+                self.change(&args, ProjectCommand::UpdateResource { id, title, description })
+            }
+            "remove_resource" => {
+                let (_, m) = self.project(&args)?;
+                let id = need(&args, "id")?.to_string();
+                let r = m
+                    .resources
+                    .iter()
+                    .find(|r| r.id == id)
+                    .ok_or_else(|| AppError::msg(format!("No resource with id {id}.")))?;
+                let label = if r.title.is_empty() { r.path.clone() } else { r.title.clone() };
+                self.confirm(
+                    format!("Xoá tài liệu \"{label}\" khỏi dự án?"),
+                    format!("Remove the resource \"{label}\" from the project?"),
+                )?;
+                self.change(&args, ProjectCommand::RemoveResource { id })
+            }
+            "list_plugins" => {
+                let scope = scope_arg(&args)?;
+                let dir = self.skill_project(&args, scope)?;
+                Ok(json!(self
+                    .plugin_service()?
+                    .list(scope, dir.as_deref())?
+                    .into_iter()
+                    .map(|p| json!({ "name": p.name, "title": p.title, "description": p.description, "version": p.version, "enabled": p.enabled, "trusted": p.trusted, "problems": p.problems }))
+                    .collect::<Vec<_>>()))
+            }
+            "search_plugins" => Ok(json!(self
+                .plugin_service()?
+                .market(str_arg(&args, "query").unwrap_or(""))?
+                .into_iter()
+                .map(|p| json!({ "id": p.id, "title": p.title, "summary": p.summary, "tags": p.tags, "size": p.size }))
+                .collect::<Vec<_>>())),
+            "install_plugin" => {
+                let scope = scope_arg(&args)?;
+                let dir = self.skill_project(&args, scope)?;
+                let p = self.plugin_service()?.install_with(
+                    need(&args, "id")?,
+                    scope,
+                    dir.as_deref(),
+                    &|_, _| {},
+                )?;
+                self.plugins_changed(dir.as_deref());
+                Ok(json!({ "installed": p.name, "title": p.title, "trusted": p.trusted, "problems": p.problems, "missing": p.missing }))
+            }
+            "remove_plugin" => {
+                let scope = scope_arg(&args)?;
+                let dir = self.skill_project(&args, scope)?;
+                let name = need(&args, "name")?;
+                self.confirm(
+                    format!("Gỡ plugin \"{name}\"?"),
+                    format!("Remove the plugin \"{name}\"?"),
+                )?;
+                self.plugin_service()?.remove(name, scope, dir.as_deref())?;
+                self.plugins_changed(dir.as_deref());
+                Ok(json!(format!("Removed {name}.")))
+            }
+            "set_plugin_enabled" => {
+                let scope = scope_arg(&args)?;
+                let dir = self.skill_project(&args, scope)?;
+                let enabled = args
+                    .get("enabled")
+                    .and_then(Value::as_bool)
+                    .ok_or_else(|| AppError::msg("Missing argument: enabled"))?;
+                let p = self.plugin_service()?.set_enabled(
+                    need(&args, "name")?,
+                    scope,
+                    dir.as_deref(),
+                    enabled,
+                )?;
+                self.plugins_changed(dir.as_deref());
+                Ok(json!({ "name": p.name, "enabled": p.enabled }))
             }
             "set_language" => {
                 let lang = need(&args, "lang")?;

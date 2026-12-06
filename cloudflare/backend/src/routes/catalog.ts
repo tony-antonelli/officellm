@@ -22,6 +22,7 @@ type TemplateRow = {
   object_key: string;
   position: number;
   languages?: string;
+  skills?: string;
   created_at: number;
   updated_at: number;
 };
@@ -50,6 +51,7 @@ type TemplateMeta = {
   files: number;
   position: number;
   languages: string[];
+  skills: string[] | null;
 };
 
 const LANG = /^[a-z]{2}$/;
@@ -90,6 +92,17 @@ const toDocType = (r: DocTypeRow) => ({
   hint: { vi: r.hint_vi, en: r.hint_en },
 });
 
+export const skillList = (v: unknown) =>
+  Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === 'string' && ID.test(x)))].slice(0, 20) : [];
+
+const skillsOf = (r: TemplateRow): string[] => {
+  try {
+    return skillList(JSON.parse(r.skills ?? '[]'));
+  } catch {
+    return [];
+  }
+};
+
 const toTemplate = (r: TemplateRow) => ({
   id: r.id,
   title: r.title,
@@ -102,6 +115,7 @@ const toTemplate = (r: TemplateRow) => ({
   size: r.size,
   files: r.files,
   sha256: r.sha256,
+  skills: skillsOf(r),
   updatedAt: r.updated_at,
 });
 
@@ -126,6 +140,7 @@ export const parseTemplateMeta = (raw: string | undefined): TemplateMeta | null 
     files: Number.isInteger(v.files) && (v.files as number) > 0 ? (v.files as number) : 0,
     position: Number.isInteger(v.position) ? (v.position as number) : 0,
     languages: Array.isArray(v.languages) ? v.languages.filter((x): x is string => typeof x === 'string' && LANG.test(x)).slice(0, 10) : [],
+    skills: Array.isArray(v.skills) ? skillList(v.skills) : null,
   };
   const ok = meta.title && meta.summary && KINDS.has(meta.kind) && MAIN.test(meta.main) && !meta.main.includes('..') && VERSION.test(meta.version);
   return ok ? meta : null;
@@ -274,15 +289,28 @@ catalogAdmin.put('/templates/:id', async (c) => {
   const previous = await c.env.DB.prepare('SELECT object_key FROM market_templates WHERE id = ?1').bind(id).first<{ object_key: string }>();
   const now = Date.now();
   await c.env.DB.prepare(
-    `INSERT INTO market_templates (id, title, summary, kind, doc_types, main, version, author, size, files, sha256, object_key, position, languages, created_at, updated_at)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?15, ?14, ?14)
+    `INSERT INTO market_templates (id, title, summary, kind, doc_types, main, version, author, size, files, sha256, object_key, position, languages, skills, created_at, updated_at)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?15, COALESCE(?16, '[]'), ?14, ?14)
      ON CONFLICT (id) DO UPDATE SET title = excluded.title, summary = excluded.summary, kind = excluded.kind, doc_types = excluded.doc_types,
        main = excluded.main, version = excluded.version, author = excluded.author, size = excluded.size, files = excluded.files,
-       sha256 = excluded.sha256, object_key = excluded.object_key, position = excluded.position, languages = excluded.languages, updated_at = excluded.updated_at`,
+       sha256 = excluded.sha256, object_key = excluded.object_key, position = excluded.position, languages = excluded.languages,
+       skills = COALESCE(?16, market_templates.skills), updated_at = excluded.updated_at`,
   ).bind(id, meta.title, meta.summary, meta.kind, JSON.stringify(meta.docTypes), meta.main, meta.version, meta.author,
-    bytes.byteLength, meta.files, sha256, key, meta.position, now, JSON.stringify(meta.languages)).run();
+    bytes.byteLength, meta.files, sha256, key, meta.position, now, JSON.stringify(meta.languages),
+    meta.skills ? JSON.stringify(meta.skills) : null).run();
   if (previous && previous.object_key !== key) await c.env.BUCKET.delete([previous.object_key, previewKey(previous.object_key)]);
   const row = await c.env.DB.prepare('SELECT * FROM market_templates WHERE id = ?1').bind(id).first<TemplateRow>();
+  return c.json({ template: toTemplate(row!) });
+});
+
+catalogAdmin.put('/templates/:id/skills', async (c) => {
+  const body = await c.req.json<{ skills?: unknown }>().catch(() => null);
+  if (!body || !Array.isArray(body.skills)) return c.json({ error: 'invalid_skills' }, 400);
+  const skills = skillList(body.skills);
+  const res = await c.env.DB.prepare('UPDATE market_templates SET skills = ?2, updated_at = ?3 WHERE id = ?1')
+    .bind(c.req.param('id'), JSON.stringify(skills), Date.now()).run();
+  if (!res.meta.changes) return c.json({ error: 'not_found' }, 404);
+  const row = await c.env.DB.prepare('SELECT * FROM market_templates WHERE id = ?1').bind(c.req.param('id')).first<TemplateRow>();
   return c.json({ template: toTemplate(row!) });
 });
 

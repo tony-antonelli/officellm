@@ -10,13 +10,15 @@ use super::plugins::PluginService;
 use super::registry::{Compilers, Hosts, Llms};
 use super::scope::ProjectScope;
 use super::skills::SkillService;
+use super::suggest;
 use crate::domain::catalog::{Access, LlmInfo, RuntimeChoices, TurnOptions};
 use crate::domain::chat::{
     is_plain_call, permission_key, ChatEvent, FileRef, LogEntry, UsageRecord,
 };
 use crate::domain::history::Origin;
-use crate::domain::project::{Change, EntryKind, ASSISTANT_KIND};
-use crate::error::AppResult;
+use crate::domain::project::{Change, EntryKind, Suggestion, ASSISTANT_KIND};
+use crate::domain::skill::SkillScope;
+use crate::error::{AppError, AppResult};
 use crate::ports::{
     EventSink, ProjectStore, RunSpec, RunWorkspace, ToolServer, TurnHandle, TurnRequest, TurnSink,
 };
@@ -100,6 +102,72 @@ impl ChatService {
 
     pub fn choices(&self, llm: &str) -> AppResult<RuntimeChoices> {
         Ok(self.llms.get(llm)?.choices())
+    }
+
+    pub fn suggest_extensions(&self, dir: &Path, refresh: bool) -> AppResult<Vec<Suggestion>> {
+        let m = self.store.load(dir)?;
+        if m.description.trim().is_empty() || (m.suggested > 0 && !refresh) {
+            return Ok(m.suggestions);
+        }
+        let runtime = match self.llms.get(&m.llm) {
+            Ok(r) if r.info().available => r,
+            _ => self
+                .llms
+                .all()
+                .iter()
+                .find(|r| r.info().available)
+                .cloned()
+                .ok_or_else(|| {
+                    AppError::msg(tr!(
+                        "Chưa có AI nào trên máy để gợi ý.",
+                        "No AI is installed on this computer to make suggestions."
+                    ))
+                })?,
+        };
+        let skills = &self.agents.skills;
+        let mut installed: HashSet<(String, String)> = skills
+            .list(SkillScope::Project, Some(dir))
+            .unwrap_or_default()
+            .into_iter()
+            .chain(skills.list(SkillScope::Global, None).unwrap_or_default())
+            .map(|s| ("skill".to_string(), s.name))
+            .collect();
+        let mut plugin_market = Vec::new();
+        if let Some(plugins) = &self.agents.plugins {
+            for scope in [SkillScope::Project, SkillScope::Global] {
+                let project = (scope == SkillScope::Project).then_some(dir);
+                for p in plugins.list(scope, project).unwrap_or_default() {
+                    installed.insert(("plugin".to_string(), p.name));
+                }
+            }
+            plugin_market = plugins.market("").unwrap_or_default();
+        }
+        let list = suggest::candidates(skills.market("")?, plugin_market, &m.doc_types, &installed);
+        if list.is_empty() {
+            record(
+                self.store.as_ref(),
+                dir,
+                Change::SetSuggestions {
+                    list: m.suggestions.clone(),
+                    at: now_ms(),
+                },
+            )?;
+            return Ok(m.suggestions);
+        }
+        let answer = suggest::ask(
+            &runtime,
+            suggest::prompt(&m.description, m.kind(), &m.doc_types, &list),
+        )?;
+        let merged = suggest::merge(&m.suggestions, suggest::parse(&answer, &list));
+        record(
+            self.store.as_ref(),
+            dir,
+            Change::SetSuggestions {
+                list: merged.clone(),
+                at: now_ms(),
+            },
+        )?;
+        Ok(merged)
     }
 
     pub fn detect(&self) -> Vec<LlmInfo> {

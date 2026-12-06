@@ -74,6 +74,8 @@ fn setup() -> (PathBuf, AppTools, Arc<Ui>) {
             Arc::new(NoMarket),
             root.join("skills-home"),
         )),
+        plugins: None,
+        chats: None,
         ui: ui.clone(),
         llms: Arc::new(|| {
             vec![LlmInfo {
@@ -188,6 +190,77 @@ fn assistant_tools_manage_projects() {
         json!({ "type": "settings", "patch": { "lang": "en" } })
     );
     std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn assistant_tools_edit_project_details() {
+    if crate::infrastructure::catalog::test_resources().is_none() {
+        return;
+    }
+    let (root, tools, ui) = setup();
+    let names: Vec<String> = tools
+        .tools()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap().to_string())
+        .collect();
+    for n in [
+        "set_project_description",
+        "suggest_extensions",
+        "install_plugin",
+        "remove_resource",
+    ] {
+        assert!(names.contains(&n.to_string()), "{n}");
+    }
+    let made = tools
+        .call(
+            "create_project",
+            json!({ "name": "Công văn", "open": false, "description": "Công văn xin tài trợ" }),
+        )
+        .unwrap();
+    let path = made["path"].as_str().unwrap().to_string();
+    assert_eq!(made["description"], "Công văn xin tài trợ");
+
+    let set = tools
+        .call(
+            "set_project_description",
+            json!({ "path": path, "description": "Công văn gửi Sở" }),
+        )
+        .unwrap();
+    assert_eq!(set["description"], "Công văn gửi Sở");
+    assert!(tools
+        .call("suggest_extensions", json!({ "path": path }))
+        .unwrap_err()
+        .to_string()
+        .contains("not available"));
+    assert!(tools
+        .call("search_plugins", json!({}))
+        .unwrap_err()
+        .to_string()
+        .contains("not available"));
+
+    let link = tools
+        .call(
+            "add_resource",
+            json!({ "path": path, "url": "https://example.com", "title": "Mẫu" }),
+        )
+        .unwrap();
+    let id = link["resources"][0]["id"].as_str().unwrap().to_string();
+    let renamed = tools
+        .call(
+            "update_resource",
+            json!({ "path": path, "id": id, "title": "Mẫu công văn" }),
+        )
+        .unwrap();
+    assert_eq!(renamed["resources"][0]["title"], "Mẫu công văn");
+    assert!(tools
+        .call("remove_resource", json!({ "path": path, "id": id }))
+        .is_err());
+    *ui.yes.lock().unwrap() = true;
+    let gone = tools
+        .call("remove_resource", json!({ "path": path, "id": id }))
+        .unwrap();
+    assert!(gone["resources"].as_array().unwrap().is_empty());
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 fn walk(p: &Path) -> Vec<PathBuf> {

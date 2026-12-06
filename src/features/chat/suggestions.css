@@ -1,0 +1,24 @@
+.sg-bar {
+  max-width: 760px; margin: 0 auto 6px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+}
+.sg-chip {
+  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 4px 0 9px; max-width: 100%;
+  border: 1px solid var(--line-2); border-radius: 999px; background: var(--card); color: var(--text-2); font-size: 12.5px;
+}
+.sg-chip > svg { color: var(--accent); flex-shrink: 0; }
+.sg-kind { color: var(--muted); font-size: 11.5px; }
+.sg-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.sg-install {
+  border: 0; border-radius: 999px; height: 22px; padding: 0 10px; font: inherit; font-size: 12px; cursor: pointer;
+  background: var(--accent-soft); color: var(--accent);
+}
+.sg-install:hover:not(:disabled) { background: var(--accent); color: var(--on-ink); }
+.sg-dismiss {
+  border: 0; background: transparent; color: var(--muted); width: 22px; height: 22px; border-radius: 999px;
+  display: grid; place-items: center; cursor: pointer;
+}
+.sg-dismiss:hover:not(:disabled) { background: var(--row-hover); color: var(--text); }
+.sg-install:disabled, .sg-dismiss:disabled { opacity: .55; cursor: default; }
+.sg-note { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.sg-note.err { color: var(--err); }
+.sg-retry { border: 0; background: none; padding: 0; font: inherit; color: var(--accent); cursor: pointer; }

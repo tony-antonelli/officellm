@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import type {
-  Account, AccountState, AppDownload, AppRelease, AppUpdateInfo, Agent, AgentDraft, DocType, AgentSession, AuthProvider, BuildState, BlameRange, ChangedFile, CloudProject, CloudVersionInfo, Comment, Page, TimelineEntry, Conversation, FileDiff, FileRef, FileStat, InstalledPlugin, InstalledSkill, EmailInvite, Invite, InviteInfo, Invitee, InvitePreview, MarketPlugin, PluginContributions, PluginOutcome, PluginScope, Llm, LogEntry, Manifest, MarketSkill, Members, Peer, ProjectCommand, Recent, RuntimeChoices, SetupItem, SharePreview, SkillScope, SourceFile, SyncRole, SyncStatus, Template, TemplatePreview, TurnOptions, PackageOpened, UiInfo, UiOutcome, VersionSummary, EventPage, Notices, NotifyPrefs, RuntimeStatus,
+  Account, AccountState, Suggestion, AppDownload, AppRelease, AppUpdateInfo, Agent, AgentDraft, DocType, AgentSession, AuthProvider, BuildState, BlameRange, ChangedFile, CloudProject, CloudVersionInfo, Comment, Page, TimelineEntry, Conversation, FileDiff, FileRef, FileStat, InstalledPlugin, InstalledSkill, EmailInvite, Invite, InviteInfo, Invitee, InvitePreview, MarketPlugin, PluginContributions, PluginOutcome, PluginScope, Llm, LogEntry, Manifest, MarketSkill, Members, Peer, ProjectCommand, Recent, RuntimeChoices, SetupItem, SharePreview, SkillScope, SourceFile, SyncRole, SyncStatus, Template, TemplatePreview, TurnOptions, PackageOpened, UiInfo, UiOutcome, VersionSummary, EventPage, Notices, NotifyPrefs, RuntimeStatus,
 } from '../types';
 
 export const projectsApi = {
@@ -11,8 +11,9 @@ export const projectsApi = {
   templatePreview: (id: string) => invoke<TemplatePreview | null>('template_preview', { id }),
   docTypes: () => invoke<DocType[]>('list_doc_types'),
   defaultParentDir: () => invoke<string>('default_parent_dir'),
-  create: (a: { name: string; parent: string; llm: string; template: string; kind: string; docType?: string }) =>
+  create: (a: { name: string; parent: string; llm: string; template: string; kind: string; docType?: string; description?: string }) =>
     invoke<{ path: string; manifest: Manifest }>('create_project', a),
+  suggest: (path: string, refresh = false) => invoke<Suggestion[]>('suggest_extensions', { path, refresh }),
   open: (path: string) => invoke<Manifest>('open_project', { path }),
   apply: (path: string, op: ProjectCommand) => invoke<Manifest>('project_op', { path, op }),
   createConversation: (path: string, llm: string, purpose: string) => invoke<Conversation>('create_conversation', { path, llm, purpose }),

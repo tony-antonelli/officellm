@@ -6,7 +6,7 @@ use tauri::State;
 use super::AppState;
 use crate::application::projects::{NewProject, ProjectCommand};
 use crate::domain::catalog::{DocType, FileStat, Recent, SourceFile, Template, TemplatePreview};
-use crate::domain::project::{Conversation, Manifest};
+use crate::domain::project::{Conversation, Manifest, Suggestion};
 use crate::error::AppResult;
 use crate::infrastructure::docx_latex::{self, Converted};
 use crate::infrastructure::system::default_projects_dir;
@@ -60,6 +60,7 @@ pub fn default_parent_dir() -> String {
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn create_project(
     s: State<'_, AppState>,
     name: String,
@@ -68,6 +69,7 @@ pub async fn create_project(
     template: String,
     kind: String,
     doc_type: Option<String>,
+    description: Option<String>,
 ) -> AppResult<Created> {
     let s = s.inner().clone();
     super::off_ui(move || {
@@ -78,11 +80,26 @@ pub async fn create_project(
             template,
             kind,
             doc_type: doc_type.unwrap_or_default(),
+            description: description.unwrap_or_default(),
         })?;
         Ok(Created {
             path: dir.to_string_lossy().to_string(),
             manifest,
         })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn suggest_extensions(
+    s: State<'_, AppState>,
+    path: String,
+    refresh: Option<bool>,
+) -> AppResult<Vec<Suggestion>> {
+    let s = s.inner().clone();
+    super::off_ui(move || {
+        s.chats
+            .suggest_extensions(Path::new(&path), refresh.unwrap_or(false))
     })
     .await
 }

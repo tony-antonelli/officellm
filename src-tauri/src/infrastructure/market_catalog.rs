@@ -50,6 +50,7 @@ fn to_template(r: &RemoteTemplate) -> Template {
         doc_types: r.doc_types.clone(),
         version: r.version.clone(),
         source: "market".into(),
+        skills: r.skills.clone(),
         ..Template::default()
     }
 }
@@ -173,10 +174,6 @@ impl TemplateCatalog for MarketCatalog {
         }
     }
 
-    fn install_skills(&self, dest: &Path) -> AppResult<()> {
-        self.bundled.install_skills(dest)
-    }
-
     fn preview(&self, id: &str) -> AppResult<Option<TemplatePreview>> {
         let found = self
             .remote()
@@ -248,6 +245,7 @@ mod tests {
                         main: "main.tex".into(),
                         version: "1.0.0-abc".into(),
                         sha256: hex(&Sha256::digest(&self.zip)),
+                        skills: vec![],
                     },
                     RemoteTemplate {
                         id: "slides-mau".into(),
@@ -258,6 +256,7 @@ mod tests {
                         main: "deck.json".into(),
                         version: "1.0.0-def".into(),
                         sha256: String::new(),
+                        skills: vec![],
                     },
                 ],
             }

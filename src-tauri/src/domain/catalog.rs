@@ -14,6 +14,8 @@ pub struct Template {
     pub source: String,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub languages: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub skills: Vec<String>,
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub i18n: std::collections::BTreeMap<String, TemplateText>,
 }
@@ -80,6 +82,7 @@ pub struct RemoteTemplate {
     pub main: String,
     pub version: String,
     pub sha256: String,
+    pub skills: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Default, Debug)]

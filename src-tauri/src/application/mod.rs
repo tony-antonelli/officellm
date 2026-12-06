@@ -10,6 +10,7 @@ pub mod registry;
 pub mod scope;
 pub mod setup;
 pub mod skills;
+pub mod suggest;
 pub mod sync;
 pub mod tools;
 

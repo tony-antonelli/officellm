@@ -10,6 +10,7 @@ import { useRetained } from '../../shared/retained';
 import { useTurnOptions } from '../../shared/turnOptions';
 import type { Access, Conversation, FileRef, Llm, TurnOptions } from '../../shared/types';
 import Pick from './Pick';
+import SuggestionBar from './SuggestionBar';
 import { IBolt, IClose, IEdit, IFile, IList, IPlus, IShield, ISpark, IUser } from '../../shared/ui/Icons';
 import { filesToAttachments, packMessage, slideWhere, whereText, type Attachment, type Display } from './attachments';
 
@@ -91,6 +92,7 @@ export default function ChatView(props: {
     <div className="chat" data-drop="chat">
       <div className="messages" ref={scroller} />
       <div className="composer-wrap">
+        {!props.readOnly && !props.bare && <SuggestionBar path={props.path} />}
         <div className="composer">
           {attachments.length > 0 && (
             <div className="attachments">

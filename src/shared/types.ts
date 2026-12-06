@@ -7,8 +7,10 @@ export type Conversation = {
   id: string; title: string; purpose: string; llm: string; sessionId: string;
   created: number; updated: number; pinned: boolean; archived: boolean; last: string;
 };
+export type Suggestion = { kind: 'skill' | 'plugin'; id: string; title: string; reason?: string };
 export type Manifest = {
   version: number; id: string; name: string; kind: string; llm: string; template: string; docTypes?: string[]; main: string; created: number;
+  description?: string; suggestions?: Suggestion[];
   truth: Truth[]; resources: Resource[]; conversations: Conversation[];
 };
 
@@ -18,7 +20,7 @@ export type ModelChoice = { id: string; name: string; efforts: string[] };
 export type RuntimeChoices = { models: ModelChoice[]; efforts: string[]; access: Access[]; defaultAccess: Access | null };
 export type SetupItem = { id: string; status: 'ok' | 'fixed' | 'missing'; detail: string };
 export type Recent = { path: string; name: string; kind: string; llm: string; opened: number; exists: boolean; hasPdf: boolean; package?: string };
-export type Template = { id: string; name: string; description: string; kind: string; main: string; docTypes: string[]; version: string; source: 'market' | 'bundled' | string };
+export type Template = { id: string; name: string; description: string; kind: string; main: string; docTypes: string[]; version: string; source: 'market' | 'bundled' | string; skills?: string[] };
 export type TemplatePreview = { theme: string; slides: string[] };
 export type DocType = { id: string; kind: string; label: { vi: string; en: string }; hint: { vi: string; en: string } };
 export type Llm = { id: string; name: string; available: boolean; supported: boolean; path: string; version: string; hint: string };
@@ -36,6 +38,8 @@ export type FileRef = { path: string; name: string; mime?: string };
 export type ProjectCommand =
   | { op: 'rename'; name: string }
   | { op: 'setLlm'; llm: string }
+  | { op: 'setDescription'; description: string }
+  | { op: 'dismissSuggestion'; kind: string; id: string }
   | { op: 'addTruth'; paths: string[]; description: string }
   | { op: 'updateTruth'; id: string; description: string }
   | { op: 'removeTruth'; id: string }

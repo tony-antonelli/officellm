@@ -110,6 +110,20 @@ pub struct Conversation {
     pub last: String,
 }
 
+fn is_zero(n: &u64) -> bool {
+    *n == 0
+}
+
+#[derive(Serialize, Deserialize, Clone, Default, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Suggestion {
+    pub kind: String,
+    pub id: String,
+    pub title: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub reason: String,
+}
+
 #[derive(Serialize, Deserialize, Clone, Default, Debug)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Manifest {
@@ -123,6 +137,12 @@ pub struct Manifest {
     pub doc_types: Vec<String>,
     pub main: String,
     pub created: u64,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub description: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub suggestions: Vec<Suggestion>,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub suggested: u64,
     pub truth: Vec<Truth>,
     pub resources: Vec<Resource>,
     pub conversations: Vec<Conversation>,
@@ -131,6 +151,15 @@ pub struct Manifest {
 #[derive(Debug, Clone)]
 pub enum Change {
     Rename(String),
+    SetDescription(String),
+    SetSuggestions {
+        list: Vec<Suggestion>,
+        at: u64,
+    },
+    DropSuggestion {
+        kind: String,
+        id: String,
+    },
     SetLlm(String),
     AddTruth(Vec<Truth>),
     UpdateTruth {
@@ -223,6 +252,19 @@ impl Manifest {
     pub fn apply(&mut self, change: Change) {
         match change {
             Change::Rename(name) => self.name = name,
+            Change::SetDescription(text) => {
+                if text != self.description {
+                    self.suggested = 0;
+                }
+                self.description = text;
+            }
+            Change::SetSuggestions { list, at } => {
+                self.suggestions = list;
+                self.suggested = at;
+            }
+            Change::DropSuggestion { kind, id } => {
+                self.suggestions.retain(|s| !(s.kind == kind && s.id == id))
+            }
             Change::SetLlm(llm) => self.llm = llm,
             Change::AddTruth(items) => {
                 for t in items {

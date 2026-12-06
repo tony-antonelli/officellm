@@ -66,6 +66,7 @@ export default function NewProjectDialog({ kind, llms, onClose, onCreated }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [brief, setBrief] = useState('');
+  const [about, setAbout] = useState('');
   const [docs, setDocs] = useState<Recent[]>([]);
   const [from, setFrom] = useState('');
   const [origin, setOrigin] = useState<'new' | 'word'>('new');
@@ -125,7 +126,7 @@ export default function NewProjectDialog({ kind, llms, onClose, onCreated }: {
     if (!ready) return;
     setBusy(true); setError('');
     try {
-      const r = await projectsApi.create({ name, parent, llm, template, kind, docType });
+      const r = await projectsApi.create({ name, parent, llm, template, kind, docType, description: (slides ? brief : about).trim() });
       if (from) await projectsApi.apply(r.path, { op: 'addTruth', paths: [from], description: '' }).catch(() => {});
       if (!slides && origin === 'word' && word) {
         const done = await projectsApi.importWord(r.path, word);
@@ -260,6 +261,13 @@ export default function NewProjectDialog({ kind, llms, onClose, onCreated }: {
                           <span>{kind === 'reels' ? t.newProject.briefReels : t.newProject.brief}</span>
                           <textarea className="ob-input np-brief" rows={3} value={brief} onChange={(e) => setBrief(e.target.value)} placeholder={kind === 'reels' ? t.newProject.briefPlaceholderReels : t.newProject.briefPlaceholder} />
                           <em>{kind === 'reels' ? t.newProject.briefHintReels : t.newProject.briefHint}</em>
+                        </label>
+                      )}
+                      {!slides && (
+                        <label className="np-field">
+                          <span>{t.newProject.about}</span>
+                          <textarea className="ob-input np-brief" rows={3} value={about} onChange={(e) => setAbout(e.target.value)} placeholder={t.newProject.aboutPlaceholder} />
+                          <em>{t.newProject.aboutHint}</em>
                         </label>
                       )}
                       {slides && docs.length > 0 && (

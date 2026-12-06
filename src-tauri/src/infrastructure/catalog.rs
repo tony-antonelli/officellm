@@ -4,7 +4,6 @@ use std::sync::Mutex;
 
 use super::system::{copy_dir, walk_files};
 use crate::domain::catalog::{DocType, Recent, Template, TemplatePreview, LOCALES_DIR};
-use crate::domain::skill::{fits_language, frontmatter, SKILL_FILE};
 use crate::error::{AppError, AppResult};
 use crate::ports::{RecentStore, TemplateCatalog};
 
@@ -184,29 +183,6 @@ impl TemplateCatalog for BundledCatalog {
         let tpl = self.read_template(id).ok_or_else(|| not_found(id))?;
         Ok(preview_dir(&self.templates_dir().join(id), &tpl))
     }
-
-    fn install_skills(&self, dest: &Path) -> AppResult<()> {
-        install_skills_for(&self.root.join("skills"), dest, crate::shared::language())
-    }
-}
-
-fn install_skills_for(src: &Path, dest: &Path, lang: &str) -> AppResult<()> {
-    let Ok(entries) = fs::read_dir(src) else {
-        return Ok(());
-    };
-    let out = dest.join(".claude").join("skills");
-    for dir in entries.flatten().map(|e| e.path()).filter(|p| p.is_dir()) {
-        let Ok(text) = fs::read_to_string(dir.join(SKILL_FILE)) else {
-            continue;
-        };
-        if !fits_language(&frontmatter(&text).languages, lang) {
-            continue;
-        }
-        if let Some(name) = dir.file_name() {
-            copy_dir(&dir, &out.join(name))?;
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -226,43 +202,4 @@ pub fn test_resources() -> Option<PathBuf> {
     )
     .ok()?;
     Some(root)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn installs_only_skills_for_the_language() {
-        let root =
-            std::env::temp_dir().join(format!("officellm-skills-{}", crate::shared::new_id()));
-        let src = root.join("src");
-        for (name, langs) in [
-            ("both", "languages: [vi, en]\n"),
-            ("vi-only", "languages: [vi]\n"),
-            ("any", ""),
-        ] {
-            fs::create_dir_all(src.join(name)).unwrap();
-            fs::write(
-                src.join(name).join(SKILL_FILE),
-                format!("---\nname: {name}\n{langs}---\n"),
-            )
-            .unwrap();
-        }
-        for (lang, want) in [
-            ("en", vec!["any", "both"]),
-            ("vi", vec!["any", "both", "vi-only"]),
-        ] {
-            let dest = root.join(lang);
-            install_skills_for(&src, &dest, lang).unwrap();
-            let mut got: Vec<String> = fs::read_dir(dest.join(".claude").join("skills"))
-                .unwrap()
-                .flatten()
-                .map(|e| e.file_name().to_string_lossy().to_string())
-                .collect();
-            got.sort();
-            assert_eq!(got, want);
-        }
-        fs::remove_dir_all(&root).unwrap();
-    }
 }

@@ -4,12 +4,14 @@ use std::sync::Arc;
 
 use super::guide;
 use super::registry::Compilers;
+use super::skills::SkillService;
 use crate::domain::catalog::{
     resolve_path_input, DocType, FileStat, Recent, SourceFile, Template, TemplatePreview,
 };
 use crate::domain::project::{
-    Change, Conversation, Manifest, Resource, ResourceKind, Truth, ASSISTANT_KIND,
+    Change, Conversation, Manifest, Resource, ResourceKind, Suggestion, Truth, ASSISTANT_KIND,
 };
+use crate::domain::skill::SkillScope;
 use crate::domain::sync::{LEGACY_SHARED_DIR, SHARED_DIR};
 use crate::error::{AppError, AppResult};
 use crate::ports::{DocumentPacker, ProjectStore, RecentStore, TemplateCatalog};
@@ -20,6 +22,13 @@ use crate::shared::{new_id, now_ms, safe_name};
 pub enum ProjectCommand {
     Rename {
         name: String,
+    },
+    SetDescription {
+        description: String,
+    },
+    DismissSuggestion {
+        kind: String,
+        id: String,
     },
     SetLlm {
         llm: String,
@@ -75,10 +84,14 @@ pub struct NewProject {
     pub template: String,
     pub kind: String,
     pub doc_type: String,
+    pub description: String,
 }
+
+pub const DESCRIPTION_MAX: usize = 2000;
 
 pub struct ProjectService {
     packer: std::sync::OnceLock<Arc<dyn DocumentPacker>>,
+    skills: std::sync::OnceLock<Arc<SkillService>>,
     store: Arc<dyn ProjectStore>,
     recent: Arc<dyn RecentStore>,
     templates: Arc<dyn TemplateCatalog>,
@@ -94,6 +107,7 @@ impl ProjectService {
     ) -> Self {
         Self {
             packer: std::sync::OnceLock::new(),
+            skills: std::sync::OnceLock::new(),
             store,
             recent,
             templates,
@@ -166,6 +180,33 @@ impl ProjectService {
         let _ = self.packer.set(packer);
     }
 
+    pub fn use_skills(&self, skills: Arc<SkillService>) {
+        let _ = self.skills.set(skills);
+    }
+
+    fn install_template_skills(&self, dir: &Path, ids: &[String]) -> Vec<Suggestion> {
+        let Some(skills) = self.skills.get() else {
+            return Vec::new();
+        };
+        ids.iter()
+            .filter(|id| !id.trim().is_empty())
+            .filter_map(
+                |id| match skills.install(id, SkillScope::Project, Some(dir)) {
+                    Ok(_) => None,
+                    Err(e) => {
+                        eprintln!("officellm template skill {id}: {e}");
+                        Some(Suggestion {
+                            kind: "skill".into(),
+                            id: id.clone(),
+                            title: id.clone(),
+                            reason: super::suggest::REASON_TEMPLATE.into(),
+                        })
+                    }
+                },
+            )
+            .collect()
+    }
+
     pub fn packer(&self) -> Option<Arc<dyn DocumentPacker>> {
         self.packer.get().cloned()
     }
@@ -201,7 +242,7 @@ impl ProjectService {
         let dir = req.parent.join(safe_name(&name));
         self.store.create_dir(&dir)?;
         let tpl = self.templates.instantiate(&req.template, &dir, &name)?;
-        self.templates.install_skills(&dir)?;
+        let missing = self.install_template_skills(&dir, &tpl.skills);
         self.store.ensure_layout(&dir)?;
         let kind = if req.kind.is_empty() {
             tpl.kind.clone()
@@ -222,6 +263,13 @@ impl ProjectService {
         } else {
             vec![req.doc_type.trim().to_string()]
         };
+        m.description = req
+            .description
+            .trim()
+            .chars()
+            .take(DESCRIPTION_MAX)
+            .collect();
+        m.suggestions = missing;
         self.compilers.for_kind(m.kind())?;
         self.store.save(&dir, &m)?;
         self.refresh_guide(&dir, &m)?;
@@ -289,6 +337,10 @@ impl ProjectService {
         let now = now_ms();
         Ok(match cmd {
             ProjectCommand::Rename { name } => Change::Rename(name),
+            ProjectCommand::SetDescription { description } => {
+                Change::SetDescription(description.trim().chars().take(DESCRIPTION_MAX).collect())
+            }
+            ProjectCommand::DismissSuggestion { kind, id } => Change::DropSuggestion { kind, id },
             ProjectCommand::SetLlm { llm } => Change::SetLlm(llm),
             ProjectCommand::AddTruth { paths, description } => {
                 let found: Vec<FileStat> = self

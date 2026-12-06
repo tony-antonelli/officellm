@@ -133,6 +133,7 @@ const publish = async (id, dir, info, spec, lang) => {
     files: files.length,
     position: info.position ?? 0,
     languages: spec.languages ?? [],
+    ...(lang ? {} : Array.isArray(info.skills ?? spec.skills) ? { skills: info.skills ?? spec.skills } : {}),
   };
   const tag = lang ? `${id} [${lang}]` : id;
   console.log(`${tag} ${version} ${meta.kind} [${meta.docTypes.join(', ')}] ${files.length} files ${(bytes.length / 1024).toFixed(0)} KiB`);

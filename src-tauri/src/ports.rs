@@ -117,7 +117,6 @@ pub trait TemplateCatalog: Send + Sync {
     fn list(&self) -> Vec<Template>;
     fn doc_types(&self) -> Vec<DocType>;
     fn instantiate(&self, id: &str, dest: &Path, project_name: &str) -> AppResult<Template>;
-    fn install_skills(&self, dest: &Path) -> AppResult<()>;
     fn preview(&self, _id: &str) -> AppResult<Option<TemplatePreview>> {
         Ok(None)
     }

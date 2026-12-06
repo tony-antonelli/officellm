@@ -49,6 +49,25 @@ describe('catalog', () => {
     expect((await call('/v1/market/templates/do-an-ptit/archive')).status).toBe(404);
   });
 
+  it('keeps the skills a template installs, set at publish time or by an admin', async () => {
+    const put = (m: string) =>
+      call('/admin/market/templates/sk', { method: 'PUT', headers: { ...auth, 'x-template-meta': m, 'content-type': 'application/zip' }, body: zip() });
+    const skillsOf = async () => ((await (await call('/v1/market/catalog')).json()) as { templates: { id: string; skills: string[] }[] }).templates.find((t) => t.id === 'sk')!.skills;
+    expect((await put(tmeta({ skills: ['academic-prose', 'Bad Id', 'academic-prose'] }))).status).toBe(200);
+    expect(await skillsOf()).toEqual(['academic-prose']);
+    expect((await put(tmeta({ version: '1.1.0' }))).status).toBe(200);
+    expect(await skillsOf()).toEqual(['academic-prose']);
+    const set = (body: unknown, headers: Record<string, string> = auth) =>
+      call('/admin/market/templates/sk/skills', { method: 'PUT', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    expect((await set({ skills: [] }, {})).status).toBe(401);
+    expect((await set({ skills: 'x' })).status).toBe(400);
+    expect((await set({ skills: ['ptit-do-an', 'academic-prose'] })).status).toBe(200);
+    expect(await skillsOf()).toEqual(['ptit-do-an', 'academic-prose']);
+    expect((await call('/admin/market/templates/none/skills', { method: 'PUT', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ skills: [] }) })).status).toBe(404);
+    expect((await put(tmeta({ version: '1.2.0', skills: [] }))).status).toBe(200);
+    expect(await skillsOf()).toEqual([]);
+  });
+
   it('stores a preview in R2 next to the archive and drops it with the version', async () => {
     const meta = (version: string) => encodeURIComponent(JSON.stringify({ title: 'Trình chiếu', summary: 'S', kind: 'slides', main: 'deck.json', version }));
     const put = (version: string) => call('/admin/market/templates/tc', { method: 'PUT', headers: { ...auth, 'x-template-meta': meta(version) }, body: zip(version) });

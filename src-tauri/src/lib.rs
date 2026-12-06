@@ -113,6 +113,7 @@ fn compose(app: &tauri::AppHandle) -> AppState {
         )),
         compilers.clone(),
     ));
+    projects.use_skills(skills.clone());
     let history = Arc::new(HistoryService::new(
         store.clone(),
         Arc::new(FsHistoryStore),
@@ -165,6 +166,8 @@ fn compose(app: &tauri::AppHandle) -> AppState {
     let tools = Arc::new(AppTools {
         projects: projects.clone(),
         skills: skills.clone(),
+        plugins: Some(plugins.clone()),
+        chats: Some(chats.clone()),
         ui: Arc::new(TauriUi::new(app.clone())),
         llms: Arc::new(move || detect_src.detect()),
         projects_dir: default_projects_dir(),
@@ -339,6 +342,7 @@ pub fn run() {
             commands::projects::list_doc_types,
             commands::projects::default_parent_dir,
             commands::projects::create_project,
+            commands::projects::suggest_extensions,
             commands::projects::open_project,
             commands::projects::project_op,
             commands::projects::create_conversation,

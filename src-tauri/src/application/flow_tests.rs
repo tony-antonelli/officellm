@@ -195,13 +195,14 @@ fn create_build_and_chat() {
             template: "bao-cao-chung".into(),
             kind: String::new(),
             doc_type: String::new(),
+            description: String::new(),
         })
         .unwrap();
     assert_eq!((m.kind(), m.main_file()), ("docs", "main.tex"));
     assert!(std::fs::read_to_string(dir.join("main.tex"))
         .unwrap()
         .contains("Bài thử"));
-    assert!(dir.join(".claude/skills").is_dir());
+    assert!(!dir.join(".claude/skills").exists());
     assert_eq!(projects.list_recent()[0].name, "Bài thử");
 
     let src = root.join("ma-nguon");
