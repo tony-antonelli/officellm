@@ -55,6 +55,7 @@ pub fn fix_path_env() {
         }
         if let Some(d) = dirs::data_local_dir() {
             add(d.join("Volta").join("bin"), false);
+            add(d.join("Microsoft").join("WinGet").join("Links"), false);
             add(d.join("pnpm"), false);
         }
         if let Some(d) = std::env::var_os("ProgramFiles") {

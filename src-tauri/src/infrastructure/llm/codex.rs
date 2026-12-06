@@ -104,7 +104,7 @@ impl AgentRuntime for Codex {
     }
 
     fn info(&self) -> LlmInfo {
-        detect(
+        let mut info = detect(
             ID,
             "Codex",
             &tr!(
@@ -112,7 +112,14 @@ impl AgentRuntime for Codex {
                 "Install the ChatGPT app (it ships Codex) and sign in, or run npm install -g @openai/codex, then run codex once to sign in"
             ),
             true,
-        )
+        );
+        if !info.available && super::codex_app_installed() {
+            info.notice = tr!(
+                "Máy có app Codex, nhưng Windows không cho app khác chạy lệnh codex nằm trong đó. Mở app Codex một lần rồi bấm Kiểm tra lại; nếu vẫn chưa thấy, bấm Kết nối ChatGPT để app tự cài Codex CLI (không cần Terminal), hoặc chạy npm install -g @openai/codex.",
+                "The Codex app is installed, but Windows does not let other apps run the codex command inside it. Open the Codex app once, then press Check again. If it is still missing, click Connect ChatGPT to install the Codex CLI (no Terminal needed), or run npm install -g @openai/codex."
+            );
+        }
+        info
     }
 
     fn choices(&self) -> RuntimeChoices {
@@ -129,8 +136,8 @@ impl AgentRuntime for Codex {
 
     fn start(&self, turn: TurnRequest, sink: Arc<dyn TurnSink>) -> AppResult<Box<dyn TurnHandle>> {
         let bin = super::locate(ID).ok_or(tr!(
-            "Chưa tìm thấy Codex trên máy. Cài Codex rồi mở lại OfficeLLM.",
-            "The codex command was not found. Install Codex CLI, then reopen OfficeLLM."
+            "Chưa tìm thấy lệnh codex trên máy (app Codex trên Windows không cho app khác dùng lệnh này). Vào Cài đặt > AI trên máy và bấm Kết nối ChatGPT, hoặc chạy npm install -g @openai/codex.",
+            "The codex command was not found (the Codex app on Windows does not share it with other apps). Open Settings > AI providers and click Connect ChatGPT, or run npm install -g @openai/codex."
         ))?;
         let mut args: Vec<String> = vec!["exec".into()];
         if !turn.session.is_empty() {

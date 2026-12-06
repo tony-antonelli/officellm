@@ -116,6 +116,8 @@ pub struct LlmInfo {
     pub path: String,
     pub version: String,
     pub hint: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub notice: String,
 }
 
 #[derive(Serialize, Clone, Debug)]

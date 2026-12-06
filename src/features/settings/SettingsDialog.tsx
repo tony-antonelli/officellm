@@ -173,7 +173,7 @@ function LlmsPage({ llms, detecting, onRedetect }: { llms: Llm[]; detecting: boo
           const version = l.version.match(/\d+\.\d+(\.\d+)?/)?.[0];
           const status = !l.supported ? s.soon : !l.available ? s.notInstalled : version ? `v${version}` : s.installed;
           return (
-            <Row key={l.id} icon={<LlmIcon id={l.id} size={16} />} label={l.name} hint={l.available ? <code>{l.path}</code> : l.hint}>
+            <Row key={l.id} icon={<LlmIcon id={l.id} size={16} />} label={l.name} hint={l.available ? <code>{l.path}</code> : l.notice || l.hint}>
               {CONNECTABLE.has(l.id) && onRedetect && <ConnectRuntime id={l.id} installed={l.available} onDone={onRedetect} />}
               <span className={`st-pill ${ok ? 'ok' : ''}`}>{ok ? <ICheck size={11} /> : <IInfo size={11} />} {status}</span>
             </Row>

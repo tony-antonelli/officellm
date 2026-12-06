@@ -2,6 +2,7 @@ mod claude;
 mod codex;
 mod copilot;
 mod gemini;
+mod locations;
 mod process;
 
 use serde_json::Value;
@@ -66,6 +67,13 @@ fn bundled(id: &str) -> Vec<PathBuf> {
             );
             apps("ChatGPT.app/Contents/Resources/codex", &mut out);
             apps("Codex.app/Contents/Resources/codex", &mut out);
+            if cfg!(windows) {
+                let roots = locations::Roots::current();
+                out.extend(locations::codex_windows(
+                    &roots,
+                    &locations::codex_packages(&roots),
+                ));
+            }
         }
         "claude" => {
             if let Some(h) = &home {
@@ -86,6 +94,11 @@ fn bundled(id: &str) -> Vec<PathBuf> {
                     "copilot"
                 }));
             }
+            let roots = locations::Roots::current();
+            if cfg!(windows) {
+                out.extend(locations::copilot_windows(&roots));
+            }
+            out.extend(locations::vscode_shims(&roots));
         }
         _ => {}
     }
@@ -104,6 +117,20 @@ pub(crate) fn tool_configs(t: &crate::ports::ToolServer) -> [(std::path::PathBuf
             serde_json::json!({ "mcpServers": { crate::ports::TOOL_SERVER_NAME: { "type": "http", "url": t.url, "headers": { "Authorization": auth }, "tools": ["*"] } } }),
         ),
     ]
+}
+
+fn runnable(found: &Install) -> bool {
+    !locations::needs_proof(&found.0) || !version_key(&found.1).is_empty()
+}
+
+pub(crate) fn vscode_copilot_installed() -> bool {
+    let roots = locations::Roots::current();
+    locations::vscode_copilot_installed(&roots)
+        || locations::vscode_shims(&roots).iter().any(|p| p.is_file())
+}
+
+pub(crate) fn codex_app_installed() -> bool {
+    locations::codex_app_installed(&locations::Roots::current())
 }
 
 pub(crate) fn forget(id: &str) {
@@ -131,6 +158,7 @@ pub(crate) fn locate(id: &str) -> Option<PathBuf> {
             let v = version_of(&p);
             (p, v)
         })
+        .filter(runnable)
         .collect();
     let best = newest(found);
     picked()
@@ -171,6 +199,7 @@ pub(crate) fn detect(id: &str, name: &str, hint: &str, supported: bool) -> LlmIn
             .map(|p| p.to_string_lossy().to_string())
             .unwrap_or_default(),
         hint: hint.into(),
+        notice: String::new(),
     }
 }
 
@@ -213,5 +242,22 @@ mod tests {
             PathBuf::from("/opt/homebrew/bin/claude")
         );
         assert!(newest(vec![]).is_none());
+    }
+
+    #[test]
+    fn unproven_store_and_shim_binaries_are_skipped() {
+        let shim = PathBuf::from("/x/Microsoft VS Code/bin/copilot-shim/copilot.exe");
+        let store = PathBuf::from(
+            "/x/WindowsApps/OpenAI.Codex_1_x64__2p2nqsd0c76g0/app/resources/codex.exe",
+        );
+        let plain = PathBuf::from("/x/npm/copilot.cmd");
+        assert!(!runnable(&(
+            shim.clone(),
+            "GitHub Copilot CLI was not found. Run copilot in a terminal to install it".into()
+        )));
+        assert!(runnable(&(shim, "GitHub Copilot CLI 1.0.105.".into())));
+        assert!(!runnable(&(store.clone(), "".into())));
+        assert!(runnable(&(store, "codex-cli 0.98.0".into())));
+        assert!(runnable(&(plain, "".into())));
     }
 }

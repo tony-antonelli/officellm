@@ -90,15 +90,22 @@ impl AgentRuntime for Copilot {
     }
 
     fn info(&self) -> LlmInfo {
-        detect(
+        let mut info = detect(
             ID,
             "GitHub Copilot",
             &tr!(
-                "Bấm Kết nối để app tự cài và đăng nhập GitHub, hoặc chạy npm install -g @github/copilot rồi copilot login",
-                "Click Connect to let the app install it and sign in to GitHub, or run npm install -g @github/copilot, then copilot login"
+                "Bấm Kết nối để app tự cài và đăng nhập GitHub, hoặc chạy winget install GitHub.Copilot (Windows) hay npm install -g @github/copilot rồi copilot login",
+                "Click Connect to let the app install it and sign in to GitHub, or run winget install GitHub.Copilot (Windows) or npm install -g @github/copilot, then copilot login"
             ),
             true,
-        )
+        );
+        if !info.available && super::vscode_copilot_installed() {
+            info.notice = tr!(
+                "Máy có Copilot trong VS Code, nhưng extension đó không kèm Copilot CLI mà OfficeLLM cần. Bấm Kết nối GitHub Copilot để app tự cài CLI, hoặc chạy winget install GitHub.Copilot (Windows) hay npm install -g @github/copilot, rồi bấm Kiểm tra lại.",
+                "Copilot in VS Code was found, but the extension does not include the Copilot CLI that OfficeLLM needs. Click Connect GitHub Copilot to install the CLI, or run winget install GitHub.Copilot (Windows) or npm install -g @github/copilot, then press Check again."
+            );
+        }
+        info
     }
 
     fn choices(&self) -> RuntimeChoices {
@@ -114,8 +121,8 @@ impl AgentRuntime for Copilot {
 
     fn start(&self, turn: TurnRequest, sink: Arc<dyn TurnSink>) -> AppResult<Box<dyn TurnHandle>> {
         let bin = super::locate(ID).ok_or(tr!(
-            "Chưa tìm thấy GitHub Copilot CLI trên máy. Cài Copilot rồi mở lại OfficeLLM.",
-            "The copilot command was not found. Install GitHub Copilot CLI, then reopen OfficeLLM."
+            "Chưa tìm thấy GitHub Copilot CLI trên máy (extension Copilot của VS Code không đủ). Vào Cài đặt > AI trên máy và bấm Kết nối GitHub Copilot, hoặc chạy winget install GitHub.Copilot hay npm install -g @github/copilot.",
+            "The GitHub Copilot CLI was not found (the VS Code Copilot extension is not enough). Open Settings > AI providers and click Connect GitHub Copilot, or run winget install GitHub.Copilot or npm install -g @github/copilot."
         ))?;
         let refs: Vec<String> = turn
             .files

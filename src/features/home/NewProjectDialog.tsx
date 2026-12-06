@@ -287,7 +287,7 @@ export default function NewProjectDialog({ kind, llms, onClose, onCreated }: {
                             </button>
                           ))}
                         </div>
-                        <em>{chosen && !chosen.available ? chosen.hint : t.newProject.llmHint}</em>
+                        <em>{chosen && !chosen.available ? chosen.notice || chosen.hint : t.newProject.llmHint}</em>
                       </div>
                       <div className="np-field">
                         <span>{t.newProject.saveAt}</span>

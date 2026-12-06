@@ -25,7 +25,7 @@ export type Recent = { path: string; name: string; kind: string; llm: string; op
 export type Template = { id: string; name: string; description: string; kind: string; main: string; docTypes: string[]; version: string; source: 'market' | 'bundled' | string; skills?: string[] };
 export type TemplatePreview = { theme: string; slides: string[] };
 export type DocType = { id: string; kind: string; label: { vi: string; en: string }; hint: { vi: string; en: string } };
-export type Llm = { id: string; name: string; available: boolean; supported: boolean; path: string; version: string; hint: string };
+export type Llm = { id: string; name: string; available: boolean; supported: boolean; path: string; version: string; hint: string; notice?: string };
 export type FileStat = { path: string; exists: boolean; isDir: boolean; size: number };
 export type SourceFile = { file: string; text: string };
 

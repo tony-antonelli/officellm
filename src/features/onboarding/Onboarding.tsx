@@ -38,11 +38,13 @@ type Step = 'welcome' | SetupStep;
 const stepLabel = (o: Dict['onboarding'], s: SetupStep) =>
   s === 'llm' ? o.stepLlm : s === 'use' ? o.stepUse : s === 'account' ? o.stepAccount : o.stepPrepare;
 
+const IS_WINDOWS = /windows/i.test(navigator.userAgent);
+
 const INSTALL: Record<string, { cmd: string; url: string }> = {
   claude: { cmd: 'npm install -g @anthropic-ai/claude-code', url: 'https://docs.anthropic.com/en/docs/claude-code/setup' },
   codex: { cmd: 'npm install -g @openai/codex', url: 'https://github.com/openai/codex' },
   gemini: { cmd: 'npm install -g @google/gemini-cli', url: 'https://github.com/google-gemini/gemini-cli' },
-  copilot: { cmd: 'npm install -g @github/copilot', url: 'https://github.com/github/copilot-cli' },
+  copilot: { cmd: IS_WINDOWS ? 'winget install GitHub.Copilot' : 'npm install -g @github/copilot', url: 'https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli' },
 };
 
 const USES = ['thesis', 'report', 'paper', 'slides', 'study', 'other'] as const;
@@ -221,7 +223,7 @@ function ProviderStep({ llms, detecting, picked, setPicked, onRedetect, onNext }
                 <span className="ob-option-ic"><LlmIcon id={l.id} size={18} /></span>
                 <span className="ob-option-main">
                   <span className="ob-option-title">{l.name}</span>
-                  <span className="ob-option-sub">{l.supported ? o.notInstalled : t.llm.soon}</span>
+                  <span className="ob-option-sub">{l.supported ? l.notice || o.notInstalled : t.llm.soon}</span>
                 </span>
                 {CONNECTABLE.has(l.id) && <ConnectRuntime id={l.id} installed={false} primary onDone={onRedetect} />}
                 {l.supported && guide && (
