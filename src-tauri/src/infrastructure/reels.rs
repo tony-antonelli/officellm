@@ -732,6 +732,35 @@ impl Browser {
         Ok(())
     }
 
+    pub(crate) fn print_pdf(&mut self, url: &str, w: u32, h: u32) -> AppResult<Vec<u8>> {
+        self.attach()?;
+        self.call(
+            "Emulation.setDeviceMetricsOverride",
+            json!({ "width": w, "height": h, "deviceScaleFactor": 1, "mobile": false }),
+        )?;
+        self.call("Page.enable", json!({}))?;
+        self.call("Page.navigate", json!({ "url": url }))?;
+        let until = Instant::now() + Duration::from_secs(30);
+        while self
+            .eval("document.readyState === 'complete'")
+            .unwrap_or(Value::Bool(false))
+            != Value::Bool(true)
+        {
+            if Instant::now() > until {
+                return Err(err("the page did not load"));
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        self.eval("document.fonts.ready.then(() => Promise.all([...document.images].map((i) => i.decode().catch(() => {})))).then(() => true)")?;
+        let r = self.call(
+            "Page.printToPDF",
+            json!({ "printBackground": true, "preferCSSPageSize": true, "marginTop": 0, "marginBottom": 0, "marginLeft": 0, "marginRight": 0 }),
+        )?;
+        base64::engine::general_purpose::STANDARD
+            .decode(r["data"].as_str().unwrap_or_default())
+            .map_err(err)
+    }
+
     fn thumb(&mut self, t: f64, w: u32, h: u32, scale: f64) -> AppResult<Vec<u8>> {
         self.eval(&format!("window.__reel.seek({t}).then(() => true)"))?;
         let r = self.call(
@@ -762,7 +791,7 @@ pub struct Thumb {
     pub file: String,
 }
 
-fn page_url(work: &Path, html: &str) -> AppResult<String> {
+pub(crate) fn page_url(work: &Path, html: &str) -> AppResult<String> {
     let page = work.join("reel.html");
     std::fs::write(&page, html).map_err(err)?;
     let raw = page

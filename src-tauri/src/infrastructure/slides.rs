@@ -111,7 +111,14 @@ fn read_deck(dir: &Path, m: &Manifest) -> Result<Deck, String> {
     serde_json::from_str(&text).map_err(|e| format!("{}: {e}", m.main_file()))
 }
 
-pub fn bundle(dir: &Path, m: &Manifest) -> Result<(String, Vec<String>), String> {
+struct Pages {
+    title: String,
+    theme: String,
+    frames: String,
+    errors: Vec<String>,
+}
+
+fn assemble(dir: &Path, m: &Manifest) -> Result<Pages, String> {
     let deck = read_deck(dir, m)?;
     let mut errors = vec![];
     if deck.slides.is_empty() {
@@ -150,14 +157,64 @@ pub fn bundle(dir: &Path, m: &Manifest) -> Result<(String, Vec<String>), String>
         }
     }
     let title = if deck.title.is_empty() {
-        &m.name
+        m.name.clone()
     } else {
-        &deck.title
+        deck.title
     };
+    Ok(Pages {
+        title,
+        theme: inline_assets(dir, &theme),
+        frames,
+        errors,
+    })
+}
+
+const PRINT_CSS: &str = "html,body{margin:0;background:#fff}.ol-frame{position:relative;width:1920px;height:1080px;overflow:hidden;break-after:page}.ol-frame:last-child{break-after:auto}@page{size:1920px 1080px;margin:0}";
+
+pub fn print_html(dir: &Path, m: &Manifest) -> Result<String, String> {
+    let p = assemble(dir, m)?;
+    if let Some(e) = p.errors.first() {
+        return Err(e.clone());
+    }
+    Ok(format!(
+        "<!doctype html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<title>{}</title>\n<style>\n{RUNTIME_CSS}\n</style>\n<style>\n{}\n</style>\n<style>{PRINT_CSS}</style>\n</head>\n<body class=\"ol-static\">\n{}</body>\n</html>\n",
+        escape(&p.title),
+        p.theme,
+        p.frames
+    ))
+}
+
+pub fn export_pdf(dir: &Path, m: &Manifest, dest: &Path) -> crate::error::AppResult<()> {
+    use crate::error::AppError;
+    let html = print_html(dir, m).map_err(AppError::msg)?;
+    let chrome = super::reels_runtime::locate().chrome.ok_or_else(|| {
+        AppError::msg(tr!(
+            "Cần Google Chrome để xuất PDF. Hãy cài Chrome rồi thử lại.",
+            "Google Chrome is needed to export a PDF. Install Chrome and try again."
+        ))
+    })?;
+    let work = std::env::temp_dir().join(format!("officellm-slides-pdf-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&work).map_err(|e| AppError::msg(e.to_string()))?;
+    let result = (|| {
+        let url = super::reels::page_url(&work, &html)?;
+        let mut browser = super::reels::Browser::launch(&chrome, &work.join("profile"))?;
+        browser.print_pdf(&url, 1920, 1080)
+    })();
+    let _ = std::fs::remove_dir_all(&work);
+    std::fs::write(dest, result?).map_err(|e| AppError::msg(e.to_string()))
+}
+
+pub fn bundle(dir: &Path, m: &Manifest) -> Result<(String, Vec<String>), String> {
+    let Pages {
+        title,
+        theme,
+        frames,
+        errors,
+    } = assemble(dir, m)?;
     let html = format!(
         "<!doctype html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>{}</title>\n<style>\n{SHELL_CSS}\n{RUNTIME_CSS}\n</style>\n<style>\n{}\n</style>\n</head>\n<body>\n{frames}<script>\n{PLAYER_JS}\n</script>\n</body>\n</html>\n",
-        escape(title),
-        inline_assets(dir, &theme)
+        escape(&title),
+        theme
     );
     Ok((html, errors))
 }
@@ -242,7 +299,11 @@ The slide frame is fixed at 1920×1080 px and anything that overflows is clipped
 Animation (OfficeLLM runs it, no keyframes needed):
 - `data-anim="fade|rise|zoom|pop|slide-left|slide-right|draw|none"`: entrance effect when the slide opens; `data-delay="300"` (ms) to stagger elements, `data-duration="900"` (ms) to change the speed.
 - `data-step` or `data-step="2"`: the element appears only when the presenter advances (by number, then by order in the file); combines with `data-anim`.
-- You can also write your own `@keyframes` and `animation` in CSS for custom effects.
+- You can also write your own `@keyframes` and `animation` in CSS for custom effects, but only `data-anim`, `data-step`, `data-delay`, `data-duration` and `data-transition="fade|slide|zoom|none"` on the `.slide` carry over to PowerPoint.
+
+The user can edit a slide directly on the canvas: moving an element writes an inline `translate: Xpx Ypx`, resizing writes inline `width`/`height`, and text edits and deletions change the file itself. Keep these inline values when you change other things on the slide, and remove them only if the user asks you to re-lay out that part.
+
+The user can export the deck to an editable PowerPoint file. Each element becomes a native text box or shape at its rendered position, so prefer real text, CSS boxes and inline SVG; effects such as `clip-path`, `filter`, `mask` or `backdrop-filter` turn the element into a picture there.
 
 The user may select an element or mark a region on a slide and send it with a message; the message then states the slide number, the file and the element's HTML, so change exactly that spot. On every save OfficeLLM packs the whole deck into `{OUT_DIR}/{OUT_FILE}` (a single self-contained HTML file); do not edit that file."#,
             main = m.main_file()

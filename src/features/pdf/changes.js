@@ -86,8 +86,9 @@ export function buildRuns(tokens, indices) {
       cur.w = Math.max(cur.w, x + w - cur.x);
       cur.h = Math.max(cur.h, h);
       cur.n++;
+      cur.words.push(t.w);
     } else {
-      cur = { p: t.p, x, y, w, h, n: 1 };
+      cur = { p: t.p, x, y, w, h, n: 1, words: [t.w] };
       runs.push(cur);
     }
     prev = i;
@@ -104,6 +105,48 @@ export function buildRuns(tokens, indices) {
     for (const r of runs) { r.delay *= s; r.dur = Math.max(140, r.dur * s); }
   }
   return runs;
+}
+
+const squash = (w) => w.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+const NUMERIC = /^[\p{N}ivxlcdm]+$/iu;
+
+export function hintWords(text) {
+  const words = new Set();
+  const plain = text.replace(/\\[a-zA-Z@]+\*?/g, ' ').replace(/[{}$~\\%&_^#\[\]]/g, ' ');
+  for (const w of plain.split(/\s+/)) {
+    const k = squash(w);
+    if (k.length >= 3 && !NUMERIC.test(k)) words.add(k);
+  }
+  return words;
+}
+
+export function focusRun(runs, hints) {
+  const score = (r) => {
+    let hit = 0, weight = 0;
+    for (const w of r.words) {
+      const k = squash(w);
+      if (!k || NUMERIC.test(k)) continue;
+      weight++;
+      if (hints?.has(k)) hit++;
+    }
+    return { hit, weight };
+  };
+  const pages = new Map();
+  const scored = runs.map((r) => {
+    const s = score(r);
+    const pg = pages.get(r.p) || { hit: 0, weight: 0 };
+    pg.hit += s.hit;
+    pg.weight += s.weight;
+    pages.set(r.p, pg);
+    return { r, ...s };
+  });
+  const better = (a, b) => a.hit > b.hit || (a.hit === b.hit && a.weight > b.weight);
+  let page = null;
+  for (const [p, s] of pages) if (!page || better(s, page)) page = { p, ...s };
+  if (!page) return null;
+  let best = null;
+  for (const s of scored) if (s.r.p === page.p && (!best || better(s, best))) best = s;
+  return best?.r ?? null;
 }
 
 export class ChangeFx {

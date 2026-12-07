@@ -4,12 +4,12 @@ import { useSettings } from '../../shared/settings';
 import { onChatEvent } from '../../shared/api/events';
 import type { ChatEvent, FileRef, LogEntry, TurnOptions } from '../../shared/types';
 import { displayAssets, type Display } from './attachments';
-import { drawEvent, editsProjectSource } from './threadEvents';
+import { drawEvent, editedText, editsProjectSource } from './threadEvents';
 import { Thread, setProjectRoot } from './thread.js';
 
 const DRAFT = '__draft__';
 
-type Store = { el: HTMLDivElement; thread: any; loaded: boolean };
+type Store = { el: HTMLDivElement; thread: any; loaded: boolean; top?: number | null };
 
 const toggle = (s: Set<string>, id: string, on: boolean) => {
   const n = new Set(s);
@@ -22,7 +22,7 @@ const replayable = (evs: LogEntry[]) => evs.map((e) => (e.kind === 'user' ? { ..
 export function useChatSessions(opts: {
   path: string;
   active: () => string | null;
-  onSourceEdit: () => void;
+  onSourceEdit: (text: string) => void;
   onTurnEnd: () => void;
 }) {
   const { path } = opts;
@@ -30,6 +30,7 @@ export function useChatSessions(opts: {
   optsRef.current = opts;
   const stores = useRef(new Map<string, Store>());
   const scroller = useRef<HTMLDivElement | null>(null);
+  const shown = useRef<string | null>(null);
   const [running, setRunning] = useState<Set<string>>(new Set());
   const [waiting, setWaiting] = useState<Set<string>>(new Set());
   const [unread, setUnread] = useState<Set<string>>(new Set());
@@ -54,17 +55,27 @@ export function useChatSessions(opts: {
   }, []);
 
   const mount = useCallback((el: HTMLDivElement) => {
+    if (scroller.current !== el) {
+      el.addEventListener('scroll', () => {
+        const s = shown.current ? stores.current.get(shown.current) : null;
+        if (!s || s.el.parentElement !== el || !s.el.childElementCount) return;
+        s.top = el.scrollHeight - el.scrollTop - el.clientHeight < 40 ? null : el.scrollTop;
+      }, { passive: true });
+    }
     scroller.current = el;
     const conv = optsRef.current.active();
     if (!conv) {
       const draft = storeFor(DRAFT);
       draft.loaded = true;
+      shown.current = DRAFT;
       el.replaceChildren(draft.el);
       return;
     }
     const s = storeFor(conv);
+    shown.current = conv;
     el.replaceChildren(s.el);
-    if (!s.loaded) {
+    if (s.loaded && s.top != null) el.scrollTop = s.top;
+    else if (!s.loaded) {
       s.loaded = true;
       projectsApi.history(path, conv).then((evs) => {
         setProjectRoot(path);
@@ -82,7 +93,7 @@ export function useChatSessions(opts: {
     if (t) { setProjectRoot(path); drawEvent(t, ev, answer); }
     switch (ev.k) {
       case 'start': setRunning((s) => toggle(s, conv, true)); break;
-      case 'tool': if (editsProjectSource(path, ev.name, ev.input)) optsRef.current.onSourceEdit(); break;
+      case 'tool': if (editsProjectSource(path, ev.name, ev.input)) optsRef.current.onSourceEdit(editedText(ev.input)); break;
       case 'permission': setWaiting((s) => toggle(s, conv, true)); break;
       case 'permission_resolved': setWaiting((s) => toggle(s, conv, false)); break;
       case 'end':

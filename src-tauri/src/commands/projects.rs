@@ -296,6 +296,49 @@ pub async fn export_pdf(s: State<'_, AppState>, path: String, dest: String) -> A
 }
 
 #[tauri::command]
+pub async fn export_slides_pdf(
+    s: State<'_, AppState>,
+    path: String,
+    dest: String,
+) -> AppResult<()> {
+    let s = s.inner().clone();
+    super::off_ui(move || {
+        let dir = Path::new(&path);
+        let m = s.projects.manifest(dir)?;
+        crate::infrastructure::slides::export_pdf(dir, &m, Path::new(&dest))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn save_export(dest: String, data: String) -> AppResult<()> {
+    let dest = PathBuf::from(dest);
+    let ok = dest.is_absolute()
+        && dest
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("pptx"));
+    if !ok {
+        return Err(crate::error::AppError::msg(tr!(
+            "Đường dẫn xuất không hợp lệ.",
+            "The export path is not valid."
+        )));
+    }
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data.as_bytes())
+        .map_err(|e| crate::error::AppError::msg(e.to_string()))?;
+    super::off_ui(move || {
+        std::fs::write(&dest, bytes).map_err(|e| {
+            crate::error::AppError::msg(tr!(
+                "Không ghi được tệp: {}",
+                "Could not write the file: {}",
+                e
+            ))
+        })
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn file_info(
     app: tauri::AppHandle,
     s: State<'_, AppState>,

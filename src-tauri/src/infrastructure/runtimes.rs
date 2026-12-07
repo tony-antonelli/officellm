@@ -330,10 +330,24 @@ pub fn install(id: &str, progress: &dyn Fn(Progress)) -> AppResult<PathBuf> {
         std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755)).map_err(fail)?;
     }
     let dest = root.join(exe(id));
-    std::fs::rename(&staged, &dest).map_err(fail)?;
+    replace(&staged, &dest)?;
     let _ = std::fs::write(root.join("version"), &src.version);
     step("done", 1, 1);
     Ok(dest)
+}
+
+fn replace(from: &Path, to: &Path) -> AppResult<()> {
+    let mut tries = 0;
+    loop {
+        match std::fs::rename(from, to) {
+            Ok(()) => return Ok(()),
+            Err(e) if tries < 40 && e.kind() == std::io::ErrorKind::PermissionDenied => {
+                tries += 1;
+                std::thread::sleep(Duration::from_millis(250));
+            }
+            Err(e) => return Err(fail(e)),
+        }
+    }
 }
 
 fn hex(b: &[u8]) -> String {

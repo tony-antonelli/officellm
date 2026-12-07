@@ -378,6 +378,8 @@ pub fn run() {
             commands::projects::write_source,
             commands::projects::save_attachment,
             commands::projects::export_pdf,
+            commands::projects::save_export,
+            commands::projects::export_slides_pdf,
             commands::projects::file_info,
             commands::projects::inspect_paths,
             commands::build::watch_project,

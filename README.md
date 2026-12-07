@@ -13,6 +13,8 @@ installed on your machine. You talk; the agent edits the LaTeX or HTML sources; 
 [![License](https://img.shields.io/badge/license-OfficeLLM%20License-blue)](LICENSE)
 [![Stars](https://img.shields.io/github/stars/tony-antonelli/officellm?style=flat)](https://github.com/tony-antonelli/officellm/stargazers)
 
+<a href="https://apps.microsoft.com/detail/9NJPMB0S0MTD?referrer=appbadge&mode=direct"><img src="https://get.microsoft.com/images/en-us%20dark.svg" width="200" alt="Get it from Microsoft"></a>
+
 [Website](https://officellm.vn/en) · [Download](https://officellm.vn/download) · [Architecture](docs/architecture.md) · [Writing plugins](docs/plugins.md) · [Contributing](CONTRIBUTING.md)
 
 </div>
@@ -120,7 +122,8 @@ separately and is not part of this repository.
 
 ## Get started
 
-**Download** the installer for macOS or Windows from **[officellm.vn/download](https://officellm.vn/download)**.
+On Windows, install OfficeLLM from the **[Microsoft Store](https://apps.microsoft.com/detail/9NJPMB0S0MTD?referrer=appbadge&mode=direct)**.
+On macOS, or for the Windows installer, download it from **[officellm.vn/download](https://officellm.vn/download)**.
 The app updates itself.
 
 Then install and sign in to at least one agent CLI:

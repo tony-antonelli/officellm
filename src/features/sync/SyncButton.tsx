@@ -27,7 +27,7 @@ function Faces({ people, onJump }: { people: Peer[]; onJump?: (p: Peer) => void 
   return (
     <div className="faces">
       {shown.map((p) => (
-        <span key={p.id} className={`face ${onJump && p.page ? 'jump' : ''}`} style={{ borderColor: tint(p.id) }} title={onJump && p.page ? t.sync.jumpTo(p.name) : t.sync.viewing(p.name, p.file, p.line)}
+        <span key={p.id} className={`face ${onJump && p.page ? 'jump' : ''}`} style={{ borderColor: tint(p.id) }} title={onJump && p.page ? t.sync.jumpToPage(p.name, p.page) : t.sync.viewing(p.name, p.file, p.line)}
           role={onJump && p.page ? 'button' : undefined} onClick={onJump && p.page ? () => onJump(p) : undefined}>
           {p.avatarUrl ? <img src={p.avatarUrl} alt="" /> : <span style={{ background: tint(p.id) }}>{(p.name[0] || '?').toUpperCase()}</span>}
         </span>

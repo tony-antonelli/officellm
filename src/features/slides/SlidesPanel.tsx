@@ -5,19 +5,21 @@ import { newLocalId } from '../../shared/format';
 import { useT } from '../../shared/i18n';
 import type { BuildState, Comment, Manifest, Peer } from '../../shared/types';
 import Viewers from '../sync/Viewers';
-import { ICode, ICopy, IExport, IMinus, IPlay, IPlus, IPointer, IRefresh, IRegion, ITrash } from '../../shared/ui/Icons';
+import { IChevron, ICode, ICopy, IEdit, IExport, IMinus, IPlay, IPlus, IPointer, IRefresh, IRegion, ITrash } from '../../shared/ui/Icons';
 import { useTabActive, useTabActiveRef } from '../../shared/ui/TabContext';
 import type { SlideAttachment } from '../chat/attachments';
 import {
   BLANK_SLIDE, cleanHtml, EMPTY_DECK, lineOf, parseDeck, saveDeck, selectorOf, SLIDE_H, SLIDE_W, textOf, uniqueSlideFile,
-  type DeckData,
+  type DeckData, type Slide,
 } from './deck';
+import { applyEdit, type Edit } from './canvas';
+import EditLayer from './EditLayer';
 import Presenter from './Presenter';
 import MarginComments, { type MarginDraft, type MarginLayout } from '../collab/MarginComments';
 import SlideFrame from './SlideFrame';
 import { useWheelStep } from './useWheelStep';
 
-type Tool = 'none' | 'select' | 'region';
+type Tool = 'none' | 'select' | 'region' | 'edit';
 type Box = { x: number; y: number; w: number; h: number };
 type Menu = { x: number; y: number; index: number };
 
@@ -58,12 +60,21 @@ function regionElements(doc: Document, box: Box): Element[] {
 
 export type SlideComment = { file: string; line: number; quote: string };
 
+const HISTORY = 50;
+
+const base64 = (b: Blob) => new Promise<string>((resolve, reject) => {
+  const r = new FileReader();
+  r.onload = () => resolve(String(r.result).split(',')[1] || '');
+  r.onerror = () => reject(r.error);
+  r.readAsDataURL(b);
+});
+
 const norm = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const MARGIN = 300;
 
-export default function SlidesPanel({ path, m, build, onAttach, onSource, canComment, notes, onChanged, onPageNumber, goTo, viewers = [] }: {
+export default function SlidesPanel({ path, m, build, onAttach, onSource, canComment, notes, onChanged, onPageNumber, goTo, viewers = [], viewPage = 0, onJump }: {
   path: string; m: Manifest; build: BuildState | null;
-  onPageNumber?: (n: number) => void; goTo?: { page: number; nonce: number } | null; viewers?: Peer[];
+  onPageNumber?: (n: number) => void; goTo?: { page: number; nonce: number } | null; viewers?: Peer[]; viewPage?: number; onJump?: (p: Peer) => void;
   onAttach: (a: SlideAttachment) => void; onSource: (file: string, line?: number) => void;
   canComment?: boolean; notes?: Comment[]; onChanged?: () => void;
 }) {
@@ -93,6 +104,12 @@ export default function SlidesPanel({ path, m, build, onAttach, onSource, canCom
   const docRef = useRef<Document | null>(null);
   const currentFile = useRef<string | null>(null);
   const live = useTabActiveRef();
+  const latest = useRef<Record<string, string>>({});
+  const written = useRef<Record<string, string>>({});
+  const history = useRef<{ file: string; text: string }[]>([]);
+  const shown = useRef<Slide | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [exportAt, setExportAt] = useState<{ x: number; y: number } | null>(null);
   const visible = useTabActive();
 
   const flash = (text: string) => { setNote(text); window.setTimeout(() => setNote(''), 3500); };
@@ -100,6 +117,7 @@ export default function SlidesPanel({ path, m, build, onAttach, onSource, canCom
   const load = useCallback(() => filesApi.sources(path)
     .then((files) => {
       const next = parseDeck(files, main);
+      latest.current = {};
       setData(next);
       setLoaded(true);
       const keep = currentFile.current ? next.slides.findIndex((x) => x.file === currentFile.current) : -1;
@@ -148,6 +166,39 @@ export default function SlidesPanel({ path, m, build, onAttach, onSource, canCom
   }, [zoomBy, loaded]);
 
   const scale = stageW / SLIDE_W;
+  const editing = tool === 'edit';
+  const stageSlide = (() => {
+    const prev = shown.current;
+    if (editing && prev && slide && prev.file === slide.file && written.current[slide.file] === slide.html) return prev;
+    shown.current = slide ?? null;
+    return slide;
+  })();
+
+  const applyCanvas = useCallback(async (e: Edit) => {
+    if (!slide || slide.missing) return false;
+    const file = slide.file;
+    const before = latest.current[file] ?? data.texts[file] ?? slide.html;
+    const next = applyEdit(before, e);
+    if (next === null) { flash(s.editStale); written.current[file] = ''; void load(); return false; }
+    if (next === before) return true;
+    history.current = [...history.current, { file, text: before }].slice(-HISTORY);
+    latest.current[file] = next;
+    written.current[file] = next;
+    try { await filesApi.writeSource(path, file, next); } catch (err) { flash(String(err)); return false; }
+    void load();
+    return true;
+  }, [slide, data.texts, path, load]);
+
+  const undoCanvas = useCallback(async () => {
+    const last = history.current.pop();
+    if (!last) return;
+    written.current[last.file] = '';
+    latest.current[last.file] = last.text;
+    const i = slides.findIndex((x) => x.file === last.file);
+    if (i >= 0 && i !== current) setCurrent(i);
+    try { await filesApi.writeSource(path, last.file, last.text); } catch (err) { flash(String(err)); }
+    void load();
+  }, [slides, current, path, load]);
 
   const slideNotes = useMemo(() => (notes ?? []).filter((c) => c.path === slide?.file), [notes, slide?.file]);
   const relayout = () => {
@@ -268,6 +319,39 @@ export default function SlidesPanel({ path, m, build, onAttach, onSource, canCom
     catch (e) { flash(String(e)); }
   };
 
+  const exportPdf = async () => {
+    if (busy) return;
+    const dest = await save({ title: s.pdfTitle, defaultPath: `${m.name}.pdf`, filters: [{ name: 'PDF', extensions: ['pdf'] }] });
+    if (!dest) return;
+    setBusy(true);
+    setNote(s.pdfWorking);
+    try { await filesApi.exportSlidesPdf(path, dest); flash(s.exported(dest.split('/').pop() || dest)); }
+    catch (e) { flash(String(e)); }
+    finally { setBusy(false); }
+  };
+
+  useEffect(() => {
+    if (!exportAt) return;
+    const close = () => setExportAt(null);
+    window.addEventListener('mousedown', close);
+    return () => window.removeEventListener('mousedown', close);
+  }, [exportAt]);
+
+  const exportPptx = async () => {
+    if (busy) return;
+    const dest = await save({ title: s.pptxTitle, defaultPath: `${m.name}.pptx`, filters: [{ name: 'PowerPoint', extensions: ['pptx'] }] });
+    if (!dest) return;
+    setBusy(true);
+    setNote(s.pptxWorking(0, slides.length));
+    try {
+      const { deckToPptx } = await import('./pptx');
+      const blob = await deckToPptx(data, path, (done, total) => setNote(s.pptxWorking(done, total)));
+      await filesApi.saveExport(dest, await base64(blob));
+      flash(s.exported(dest.split('/').pop() || dest));
+    } catch (e) { flash(String(e)); }
+    finally { setBusy(false); }
+  };
+
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       if (!live.current || presenting) return;
@@ -278,11 +362,12 @@ export default function SlidesPanel({ path, m, build, onAttach, onSource, canCom
       const key = e.key.toLowerCase();
       if (key === 'r') setTool((v) => (v === 'region' ? 'none' : 'region'));
       else if (key === 'v') setTool((v) => (v === 'select' ? 'none' : 'select'));
-      else if (e.key === 'Escape') { setTool('none'); setMenu(null); }
+      else if (key === 'e') setTool((v) => (v === 'edit' ? 'none' : 'edit'));
+      else if (e.key === 'Escape' && tool !== 'edit') { setTool('none'); setMenu(null); }
     };
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
-  }, [presenting]);
+  }, [presenting, tool]);
 
   useEffect(() => { setHover(null); setDrag(null); }, [tool, current]);
   useEffect(() => {
@@ -307,14 +392,15 @@ export default function SlidesPanel({ path, m, build, onAttach, onSource, canCom
 
   return (
     <section className="pdf-side slides-side">
-      <Viewers people={viewers} />
+      <Viewers people={viewers} page={viewPage} onJump={onJump} />
       <header className="pdf-toolbar" data-tauri-drag-region>
         {(st === 'building' || st === 'error') && <span className={`pill ${st}`}><span className="pill-dot" />{s.status[st] || st}</span>}
-        <span className="muted ellipsis">{note || (tool === 'select' ? s.selectHint : tool === 'region' ? s.regionHint : st === 'building' ? info : '')}</span>
+        <span className="muted ellipsis">{note || (tool === 'select' ? s.selectHint : tool === 'region' ? s.regionHint : editing ? s.editHint : st === 'building' ? info : '')}</span>
         <span className="spacer" data-tauri-drag-region />
         <div className="seg">
           <button className={tool === 'select' ? 'active' : ''} onClick={() => setTool((v) => (v === 'select' ? 'none' : 'select'))} title={s.selectTip}><IPointer /></button>
           <button className={tool === 'region' ? 'active' : ''} onClick={() => setTool((v) => (v === 'region' ? 'none' : 'region'))} title={s.regionTip}><IRegion /></button>
+          <button className={editing ? 'active' : ''} onClick={() => setTool((v) => (v === 'edit' ? 'none' : 'edit'))} title={s.editTip}><IEdit /></button>
         </div>
         <div className="seg sl-zoom">
           <button onClick={() => zoomBy(1 / 1.25)} title={s.zoomOut}><IMinus /></button>
@@ -323,7 +409,11 @@ export default function SlidesPanel({ path, m, build, onAttach, onSource, canCom
         </div>
         <span className="page-info">{slides.length ? `${current + 1}/${slides.length}` : ''}</span>
         <button className="icon-btn" onClick={() => buildApi.now(path)} title={s.rebuild}><IRefresh /></button>
-        <button className="icon-btn" onClick={exportHtml} title={s.exportTip}><IExport /></button>
+        <button className="btn sm" disabled={busy || !slides.some((x) => !x.missing)} title={s.exportTip}
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setExportAt((v) => (v ? null : { x: Math.max(8, r.right - 240), y: r.bottom + 4 })); }}>
+          <IExport size={13} /> {s.export} <IChevron size={12} />
+        </button>
         <button className="btn primary sm" disabled={!slides.some((x) => !x.missing)} onClick={() => setPresenting(true)} title={s.presentTip}><IPlay size={13} /> {s.present}</button>
       </header>
       {data.error && <div className="build-errors">{s.deckError(data.error)}</div>}
@@ -355,8 +445,10 @@ export default function SlidesPanel({ path, m, build, onAttach, onSource, canCom
               : slide.missing ? <div className="sl-empty muted">{s.missingFile(slide.file)}</div>
               : (
                 <div className={`sl-stage-box tool-${tool}`} ref={boxRef} style={{ width: stageW, marginRight: reserve ? MARGIN : 0 }}>
-                  <SlideFrame slide={slide} theme={data.theme} dir={path} width={stageW} mode="stage" playKey={playKey} onDoc={(d) => { docRef.current = d; setDocTick((n) => n + 1); }} />
-                  <div className="sl-overlay" onMouseMove={onMove} onMouseDown={onDown} onMouseUp={onUp} onMouseLeave={() => { setHover(null); }}
+                  <SlideFrame slide={stageSlide ?? slide} theme={data.theme} dir={path} width={stageW} mode={editing ? 'thumb' : 'stage'} playKey={playKey} onDoc={(d) => { docRef.current = d; setDocTick((n) => n + 1); }} />
+                  {editing ? (
+                    <EditLayer doc={docRef.current} tick={docTick} scale={scale} dir={path} live={live} onEdit={applyCanvas} onUndo={() => void undoCanvas()} />
+                  ) : <div className="sl-overlay" onMouseMove={onMove} onMouseDown={onDown} onMouseUp={onUp} onMouseLeave={() => { setHover(null); }}
                     onDoubleClick={() => tool === 'none' && setPlayKey((k) => k + 1)}>
                     {picked && canComment && !drag && (
                       <button key={`${picked.box.x}:${picked.box.y}:${picked.box.w}:${picked.box.h}`} className="sl-note-add auto" onAnimationEnd={(e) => { if (e.animationName === 'note-auto') setPicked(null); }} style={{ left: Math.max(0, (picked.box.x + picked.box.w) * scale - 110), top: Math.min((picked.box.y + picked.box.h) * scale + 6, stageW * (SLIDE_H / SLIDE_W) - 30) }}
@@ -367,7 +459,7 @@ export default function SlidesPanel({ path, m, build, onAttach, onSource, canCom
                       <div className={`sl-mark ${drag ? 'region' : ''}`}
                         style={{ left: overlayBox.x * scale, top: overlayBox.y * scale, width: overlayBox.w * scale, height: overlayBox.h * scale }} />
                     )}
-                  </div>
+                  </div>}
                   {canComment && <div className="sl-margin" ref={setMargin} style={{ left: stageW + 16 }} />}
                   {canComment && margin && (
                     <MarginComments host={margin} path={path} notes={slideNotes} draft={draft} layout={layout}
@@ -386,6 +478,13 @@ export default function SlidesPanel({ path, m, build, onAttach, onSource, canCom
           )}
         </div>
       </div>
+      {exportAt && (
+        <div className="menu sl-menu sl-export" style={{ left: exportAt.x, top: exportAt.y }} onMouseDown={(e) => e.stopPropagation()}>
+          <button onClick={() => { setExportAt(null); void exportPdf(); }}><span>{s.asPdf}</span><small>{s.asPdfNote}</small></button>
+          <button onClick={() => { setExportAt(null); void exportPptx(); }}><span>{s.asPptx}</span><small>{s.asPptxNote}</small></button>
+          <button onClick={() => { setExportAt(null); void exportHtml(); }}><span>{s.asHtml}</span><small>{s.asHtmlNote}</small></button>
+        </div>
+      )}
       {menu && (
         <div className="menu sl-menu" style={{ left: menu.x, top: menu.y }} onMouseDown={(e) => e.stopPropagation()}>
           <button onClick={() => { setMenu(null); void addAfter(menu.index); }}><IPlus size={13} /> {s.add}</button>

@@ -161,8 +161,9 @@ npm run db:migrate:local
 npm run dev
 ```
 
-The desktop app calls `http://127.0.0.1:8787` by default. Set `OFFICELLM_API` (at build time or at run time) to point it
-at another server.
+The desktop app calls the staging API by default, so dev builds work without a local server. Set `OFFICELLM_API` (at
+build time or at run time) to point it at another server, for example `OFFICELLM_API=http://127.0.0.1:8787` for
+`wrangler dev`.
 
 ## Environments
 

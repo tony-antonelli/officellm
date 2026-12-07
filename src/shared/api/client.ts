@@ -30,6 +30,8 @@ export const filesApi = {
   writeSource: (path: string, file: string, text: string) => invoke<void>('write_source', { path, file, text }),
   saveAttachment: (path: string, name: string, base64: string) => invoke<string>('save_attachment', { path, name, base64 }),
   exportPdf: (path: string, dest: string) => invoke<void>('export_pdf', { path, dest }),
+  exportSlidesPdf: (path: string, dest: string) => invoke<void>('export_slides_pdf', { path, dest }),
+  saveExport: (dest: string, data: string) => invoke<void>('save_export', { dest, data }),
   stat: (paths: string[]) => invoke<FileStat[]>('file_info', { paths }),
   inspectPaths: (path: string, inputs: string[]) => invoke<FileStat[]>('inspect_paths', { path, inputs }),
 };

@@ -18,7 +18,7 @@ use crate::ports::{
 
 const DEFAULT_API: &str = match option_env!("OFFICELLM_API") {
     Some(url) => url,
-    None => "http://127.0.0.1:8787",
+    None => "https://officellm-api-staging.ltanh-2604-47f.workers.dev",
 };
 
 pub fn api_base() -> String {

@@ -1,7 +1,7 @@
 import * as pdfjsLib from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.mjs?url';
 import 'pdfjs-dist/web/pdf_viewer.css';
-import { extractTokens, insertedIndices, buildRuns, ChangeFx, snapshotVisible } from './changes.js';
+import { extractTokens, insertedIndices, buildRuns, focusRun, hintWords, ChangeFx, snapshotVisible } from './changes.js';
 import { filesApi } from '../../shared/api/client';
 import { toBase64 } from '../../shared/format';
 import { getT } from '../../shared/i18n';
@@ -47,6 +47,7 @@ export class PdfPane {
     this.regionMode = false;
     this.aiEditPending = false;
     this.lastAiEdit = -Infinity;
+    this.aiHints = new Set();
     this.ready = this.init();
   }
 
@@ -283,10 +284,10 @@ export class PdfPane {
       const ins = insertedIndices(oldTokens, tokens);
       if (ins && ins.length) {
         const runs = buildRuns(tokens, ins);
-        if (runs.length) { this.fx.show(runs); this.map.edited(runs); }
+        if (runs.length) { this.fx.show(runs); this.map.edited(runs, focusRun(runs, this.aiHints)); }
       }
     }
-    if (fromAi) { clearTimeout(this.glowTimer); this.glowTimer = setTimeout(() => { if (!this.aiEditPending) this.setGlow(false); }, 2600); }
+    if (fromAi) { this.aiHints = new Set(); clearTimeout(this.glowTimer); this.glowTimer = setTimeout(() => { if (!this.aiEditPending) this.setGlow(false); }, 2600); }
     snap?.fade();
     this.tokens = tokens || await tokensP;
   }
@@ -307,7 +308,8 @@ export class PdfPane {
     c.scrollTo({ top: Math.max(0, y - c.clientHeight / 3), behavior: 'smooth' });
   }
 
-  noteAiEdit() {
+  noteAiEdit(text) {
+    if (text) for (const w of hintWords(text)) this.aiHints.add(w);
     this.aiEditPending = true;
     this.lastAiEdit = performance.now();
     this.setGlow(true);
