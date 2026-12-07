@@ -3,6 +3,9 @@
     "externalBin": [
       "binaries/tectonic"
     ],
-    "createUpdaterArtifacts": true
+    "createUpdaterArtifacts": true,
+    "macOS": {
+      "signingIdentity": "-"
+    }
   }
 }
