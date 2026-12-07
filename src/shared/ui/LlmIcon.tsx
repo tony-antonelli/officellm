@@ -38,7 +38,32 @@ export const ICopilot = ({ size = 16, ...p }: P) => (
   </svg>
 );
 
-const BRANDS: Record<string, (p: P) => ReactNode> = { claude: IClaude, codex: ICodex, gemini: IGemini, copilot: ICopilot };
+export const IApiKey = ({ size = 16, ...p }: P) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" {...p}>
+    <rect x="1" y="1" width="22" height="22" rx="6" fill="#2f6f4f" />
+    <circle cx="9" cy="14.5" r="3.4" fill="none" stroke="#fff" strokeWidth="2" />
+    <path d="m11.5 12 5.8-5.8M15 8.5l1.9 1.9" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" />
+  </svg>
+);
+
+export const IOllama = ({ size = 16, ...p }: P) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" {...p}>
+    <rect x="1" y="1" width="22" height="22" rx="6" fill="#fff" stroke="#1d1d1f" strokeWidth="1.4" />
+    <path d="M8.2 10.5V6.2c0-.9 1.6-.9 1.6 0v3.4M15.8 10.5V6.2c0-.9-1.6-.9-1.6 0v3.4" fill="none" stroke="#1d1d1f" strokeWidth="1.5" strokeLinecap="round" />
+    <path d="M7 15.2c0-3 2.2-5.3 5-5.3s5 2.3 5 5.3v2.3H7z" fill="none" stroke="#1d1d1f" strokeWidth="1.5" strokeLinejoin="round" />
+    <circle cx="10.2" cy="13.6" r=".9" fill="#1d1d1f" />
+    <circle cx="13.8" cy="13.6" r=".9" fill="#1d1d1f" />
+  </svg>
+);
+
+export const IFree = ({ size = 16, ...p }: P) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" {...p}>
+    <rect x="1" y="1" width="22" height="22" rx="6" fill="#6d4aff" />
+    <path d="M12 5.2l1.55 4.1 4.25.3-3.3 2.75 1.05 4.15L12 14.2l-3.55 2.3 1.05-4.15-3.3-2.75 4.25-.3z" fill="#fff" />
+  </svg>
+);
+
+const BRANDS: Record<string, (p: P) => ReactNode> = { claude: IClaude, codex: ICodex, gemini: IGemini, copilot: ICopilot, apikey: IApiKey, ollama: IOllama, free: IFree };
 
 export function LlmIcon({ id, size = 16, className }: { id: string; size?: number; className?: string }) {
   const Brand = BRANDS[id] ?? ITerminal;

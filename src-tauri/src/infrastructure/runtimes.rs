@@ -191,6 +191,66 @@ fn copilot_source(http: &ureq::Agent) -> AppResult<Source> {
     })
 }
 
+pub const OPENCODE_VERSION: &str = "v1.19.6";
+
+fn opencode_asset() -> Option<(&'static str, &'static str, u64)> {
+    Some(match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("macos", "aarch64") => (
+            "opencode-darwin-arm64.zip",
+            "c0be3f34dde2fdcb31b25120f303c6ed5b69b828f16e5e0fbecff21a882adda1",
+            64493115,
+        ),
+        ("macos", "x86_64") => (
+            "opencode-darwin-x64-baseline.zip",
+            "5f08d3f7d7555fdef8025f57aef89c5bc2448460827d4e225f815a308ce6976b",
+            69315248,
+        ),
+        ("windows", "x86_64") => (
+            "opencode-windows-x64-baseline.zip",
+            "d4fc63f09bd14ee2308c05d34c231a8d09c3e945fd2e86ef4ea1a41b31dd1830",
+            81943750,
+        ),
+        ("windows", "aarch64") => (
+            "opencode-windows-arm64.zip",
+            "dc72cf0cc9d5b434607e83efc4d172b19020bbc749842681fa195a4c051a4deb",
+            75991503,
+        ),
+        ("linux", "x86_64") => (
+            "opencode-linux-x64-baseline.tar.gz",
+            "8443113b3f3dfebf8b0fa91c4377e5519a62b9231732d9344a5df001e4a852b3",
+            79862500,
+        ),
+        ("linux", "aarch64") => (
+            "opencode-linux-arm64.tar.gz",
+            "5b68c1f4c5e75b4134e664cc8f36d634d64208d4fcfe5bcf3b48bab699c2dbac",
+            78729407,
+        ),
+        _ => return None,
+    })
+}
+
+fn opencode_source() -> AppResult<Source> {
+    let (name, sha256, size) = opencode_asset().ok_or_else(unsupported)?;
+    Ok(Source {
+        version: OPENCODE_VERSION.into(),
+        url: format!(
+            "https://github.com/anomalyco/opencode/releases/download/{OPENCODE_VERSION}/{name}"
+        ),
+        sha256: sha256.into(),
+        size,
+        pack: if name.ends_with(".zip") {
+            Pack::Zip(exe("opencode"))
+        } else {
+            Pack::TarGz("opencode".into())
+        },
+    })
+}
+
+pub fn installed_version(id: &str) -> Option<String> {
+    let v = std::fs::read_to_string(ROOT.get()?.join(id).join("version")).ok()?;
+    Some(v.trim().to_string())
+}
+
 const CLAUDE_BASE: &str = "https://downloads.claude.ai/claude-code-releases";
 
 fn claude_platform() -> Option<String> {
@@ -282,6 +342,7 @@ pub fn install(id: &str, progress: &dyn Fn(Progress)) -> AppResult<PathBuf> {
         "codex" => codex_source(&http)?,
         "claude" => claude_source(&http)?,
         "copilot" => copilot_source(&http)?,
+        "opencode" => opencode_source()?,
         _ => return Err(unsupported()),
     };
     std::fs::create_dir_all(&root).map_err(fail)?;

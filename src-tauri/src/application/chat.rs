@@ -202,7 +202,22 @@ impl ChatService {
     }
 
     pub fn detect(&self) -> Vec<LlmInfo> {
-        self.llms.all().iter().map(|p| p.info()).collect()
+        std::thread::scope(|s| {
+            let jobs: Vec<_> = self
+                .llms
+                .all()
+                .iter()
+                .map(|p| s.spawn(move || p.info()))
+                .collect();
+            jobs.into_iter()
+                .zip(self.llms.all())
+                .map(|(j, p)| j.join().unwrap_or_else(|_| p.info()))
+                .collect()
+        })
+    }
+
+    pub fn detect_one(&self, id: &str) -> AppResult<LlmInfo> {
+        Ok(self.llms.get(id)?.info())
     }
 
     pub fn running(&self) -> Vec<String> {

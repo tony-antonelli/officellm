@@ -52,6 +52,13 @@ export function updateSettings(patch: Partial<Settings>) {
   subscribers.forEach((f) => f());
 }
 
+export function resetSettings() {
+  state = { ...DEFAULTS, lang: state.lang };
+  localStorage.setItem(KEY, JSON.stringify(state));
+  applyTheme();
+  subscribers.forEach((f) => f());
+}
+
 export const useSettings = () => useSyncExternalStore(subscribe, getSettings);
 
 export function initSettings() {

@@ -2,6 +2,9 @@
   "bundle": {
     "externalBin": [
       "binaries/tectonic"
-    ]
+    ],
+    "macOS": {
+      "signingIdentity": "-"
+    }
   }
 }

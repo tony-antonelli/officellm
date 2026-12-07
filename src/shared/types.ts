@@ -219,6 +219,12 @@ export interface Transfer {
 }
 export type RuntimeStatus = { id: string; path: string | null; managed: boolean; canInstall: boolean; loggedIn: boolean | null };
 export type PluginProgress = { name: string; scope: PluginScope; done: number; total: number };
+export type ApiProtocol = 'openai' | 'anthropic';
+export type ApiProvider = { id: string; preset: string; name: string; protocol: ApiProtocol; baseUrl: string; models: string[] };
+export type ApiProviderView = ApiProvider & { label: string; hasKey: boolean };
+export type ApiPreset = { id: string; name: string; protocol: ApiProtocol; baseUrl: string; model: string; keyUrl: string };
+export type ApiProviders = { providers: ApiProviderView[]; presets: ApiPreset[]; installed: boolean };
+export type OllamaSetup = { baseUrl: string; model: string };
 export type RuntimeProgress = { id: string; stage: 'resolve' | 'download' | 'extract' | 'done'; done: number; total: number };
 
 export type ErrorEntry = {

@@ -156,6 +156,8 @@ fn compose(app: &tauri::AppHandle) -> AppState {
             name: a.name,
         })
     }));
+    let free_src = accounts.clone();
+    infrastructure::llm::opencode::set_token_source(Arc::new(move || free_src.token()));
     let token_src = accounts.clone();
     let busy_src = chats.clone();
     let sync = application::sync::SyncService::new(
@@ -491,8 +493,18 @@ pub fn run() {
             commands::reels::reels_styles,
             commands::reels::reels_apply_style,
             commands::runtimes::runtime_status,
+            commands::account::reset_settings,
+            commands::chat::detect_llm,
             commands::runtimes::runtime_install,
             commands::runtimes::runtime_login,
+            commands::runtimes::api_providers,
+            commands::runtimes::api_provider_models,
+            commands::runtimes::api_provider_save,
+            commands::runtimes::api_provider_remove,
+            commands::runtimes::free_enable,
+            commands::runtimes::ollama_setup,
+            commands::runtimes::ollama_models,
+            commands::runtimes::ollama_save,
             commands::updates::ui_ready,
             commands::updates::ui_info,
             commands::updates::ui_check,

@@ -37,6 +37,7 @@ export const onAppUpdate = (cb: (r: AppRelease) => void) => subscribe<AppRelease
 export const onAppUpdateProgress = (cb: (p: AppUpdateProgress) => void) => subscribe<AppUpdateProgress>('app-update-progress', cb);
 export const onPackage = (cb: (e: PackageEvent) => void) => subscribe<PackageEvent>('package', cb);
 export const onPackageOpen = (cb: () => void) => subscribe<null>('package-open', () => cb());
+export const onLlmsChanged = (cb: (id: string) => void) => subscribe<string>('llms-changed', cb);
 export const onRuntimeProgress = (cb: (p: RuntimeProgress) => void) => subscribe<RuntimeProgress>('runtime-progress', cb);
 export const onPluginProgress = (cb: (p: PluginProgress) => void) => subscribe<PluginProgress>('plugin-progress', cb);
 

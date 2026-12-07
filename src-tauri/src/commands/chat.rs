@@ -15,6 +15,12 @@ pub async fn detect_llms(s: State<'_, AppState>) -> AppResult<Vec<LlmInfo>> {
 }
 
 #[tauri::command]
+pub async fn detect_llm(s: State<'_, AppState>, id: String) -> AppResult<LlmInfo> {
+    let s = s.inner().clone();
+    super::off_ui(move || s.chats.detect_one(&id)).await
+}
+
+#[tauri::command]
 pub async fn chat_send(
     s: State<'_, AppState>,
     path: String,

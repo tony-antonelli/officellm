@@ -1,7 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
-import type {
-  Account, AccountState, CiteCheck, CiteRequest, ErrorEntry, Suggestion, AppDownload, AppRelease, AppUpdateInfo, Agent, AgentDraft, DocType, AgentSession, AuthProvider, BuildState, BlameRange, ChangedFile, CloudProject, CloudVersionInfo, Comment, Page, TimelineEntry, Conversation, FileDiff, FileRef, FileStat, InstalledPlugin, InstalledSkill, EmailInvite, Invite, InviteInfo, Invitee, InvitePreview, MarketPlugin, PluginContributions, PluginOutcome, PluginScope, Llm, LogEntry, Manifest, MarketSkill, Members, Peer, ProjectCommand, Recent, RuntimeChoices, SetupItem, SharePreview, SkillScope, SourceFile, SyncRole, SyncStatus, Template, TemplatePreview, TurnOptions, PackageOpened, UiInfo, UiOutcome, VersionSummary, EventPage, Notices, NotifyPrefs, RuntimeStatus,
-} from '../types';
+import type { Account, AccountState, CiteCheck, CiteRequest, ErrorEntry, Suggestion, AppDownload, AppRelease, AppUpdateInfo, Agent, AgentDraft, DocType, AgentSession, AuthProvider, BuildState, BlameRange, ChangedFile, CloudProject, CloudVersionInfo, Comment, Page, TimelineEntry, Conversation, FileDiff, FileRef, FileStat, InstalledPlugin, InstalledSkill, EmailInvite, Invite, InviteInfo, Invitee, InvitePreview, MarketPlugin, PluginContributions, PluginOutcome, PluginScope, Llm, LogEntry, Manifest, MarketSkill, Members, Peer, ProjectCommand, Recent, RuntimeChoices, SetupItem, SharePreview, SkillScope, SourceFile, SyncRole, SyncStatus, Template, TemplatePreview, TurnOptions, PackageOpened, UiInfo, UiOutcome, VersionSummary, EventPage, Notices, NotifyPrefs, RuntimeStatus, ApiProtocol, ApiProvider, ApiProviders, OllamaSetup } from '../types';
 
 export const projectsApi = {
   listRecent: () => invoke<Recent[]>('list_recent'),
@@ -66,9 +64,18 @@ export const buildApi = {
 
 export const chatApi = {
   detectLlms: () => invoke<Llm[]>('detect_llms'),
+  detectLlm: (id: string) => invoke<Llm>('detect_llm', { id }),
   runtimeStatus: (id: string) => invoke<RuntimeStatus>('runtime_status', { id }),
   runtimeInstall: (id: string) => invoke<RuntimeStatus>('runtime_install', { id }),
   runtimeLogin: (id: string) => invoke<RuntimeStatus>('runtime_login', { id }),
+  apiProviders: () => invoke<ApiProviders>('api_providers'),
+  apiProviderModels: (protocol: ApiProtocol, baseUrl: string, key?: string, id?: string) => invoke<string[]>('api_provider_models', { protocol, baseUrl, key, id }),
+  apiProviderSave: (provider: ApiProvider, key?: string) => invoke<ApiProvider>('api_provider_save', { provider, key }),
+  apiProviderRemove: (id: string) => invoke<void>('api_provider_remove', { id }),
+  freeEnable: () => invoke<void>('free_enable'),
+  ollamaSetup: () => invoke<OllamaSetup>('ollama_setup'),
+  ollamaModels: (baseUrl: string) => invoke<string[]>('ollama_models', { baseUrl }),
+  ollamaSave: (setup: OllamaSetup) => invoke<void>('ollama_save', { setup }),
   send: (a: { path: string; conv: string; prompt: string; files: FileRef[]; display: unknown; options?: TurnOptions }) => invoke<void>('chat_send', a),
   choices: (llm: string) => invoke<RuntimeChoices>('llm_choices', { llm }),
   answerPermission: (a: { conv: string; id: string; behavior: 'allow' | 'deny'; always: boolean }) => invoke<void>('chat_permission', a),
@@ -88,6 +95,7 @@ export const historyApi = {
 export const accountApi = {
   state: () => invoke<AccountState>('account_state'),
   finishOnboarding: () => invoke<AccountState>('account_finish_onboarding'),
+  resetSettings: () => invoke<AccountState>('reset_settings'),
   login: (provider: AuthProvider) => invoke<Account>('account_login', { provider }),
   cancelLogin: () => invoke<void>('account_cancel_login'),
   refresh: () => invoke<Account | null>('account_refresh'),

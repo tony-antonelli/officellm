@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
-export default function HelpTip({ children, label }: { children: ReactNode; label: string }) {
+export default function HelpTip({ children, label, icon }: { children: ReactNode; label: string; icon?: ReactNode }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLSpanElement>(null);
   useEffect(() => {
@@ -13,7 +13,7 @@ export default function HelpTip({ children, label }: { children: ReactNode; labe
   }, [open]);
   return (
     <span className="help-tip" ref={box}>
-      <button type="button" className={`help-tip-btn ${open ? 'on' : ''}`} aria-label={label} aria-expanded={open} title={label} onClick={() => setOpen((x) => !x)}>?</button>
+      <button type="button" className={`help-tip-btn ${open ? 'on' : ''}`} aria-label={label} aria-expanded={open} title={label} onClick={() => setOpen((x) => !x)}>{icon ?? '?'}</button>
       {open && <div className="help-tip-pop" role="tooltip">{children}</div>}
     </span>
   );

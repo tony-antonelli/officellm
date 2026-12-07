@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { chatApi } from './api/client';
+import { onLlmsChanged } from './api/events';
 import type { RuntimeChoices, TurnOptions } from './types';
 
 const EMPTY: TurnOptions = { model: null, effort: null, access: null };
@@ -8,6 +9,19 @@ const key = (llm: string) => `officellm.turn.${llm}`;
 
 export function savedOptions(llm: string): TurnOptions {
   try { return { ...EMPTY, ...JSON.parse(localStorage.getItem(key(llm)) || '{}') }; } catch { return EMPTY; }
+}
+
+export function resetTurnOptions() {
+  cache.clear();
+  for (const k of Object.keys(localStorage)) if (k.startsWith('officellm.turn.')) localStorage.removeItem(k);
+}
+
+export function forgetChoices(llm: string) {
+  cache.delete(llm);
+}
+
+export function saveOptions(llm: string, patch: Partial<TurnOptions>) {
+  localStorage.setItem(key(llm), JSON.stringify({ ...savedOptions(llm), ...patch }));
 }
 
 export function choicesFor(llm: string) {
@@ -44,7 +58,12 @@ export function useTurnOptions(llm: string) {
     setOpts(savedOptions(llm));
     setChoices(null);
     if (llm) choicesFor(llm).then((c) => { if (alive) setChoices(c); });
-    return () => { alive = false; };
+    const off = onLlmsChanged((id) => {
+      if (id !== llm) return;
+      forgetChoices(llm);
+      choicesFor(llm).then((c) => { if (alive) setChoices(c); });
+    });
+    return () => { alive = false; off(); };
   }, [llm]);
   const set = (patch: Partial<TurnOptions>) => setOpts((o) => {
     const next = { ...o, ...patch };
