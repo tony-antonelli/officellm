@@ -2,6 +2,7 @@ name: release
 
 on:
   push:
+    branches: [main]
     tags: ['v*']
   workflow_dispatch:
     inputs:
@@ -19,9 +20,41 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  version:
+    name: decide what to release
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      release: ${{ steps.check.outputs.release }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ONLY: ${{ inputs.only }}
+        run: |
+          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          release=true
+          if [ "$ONLY" = "msix" ]; then
+            release=false
+          elif [ "$GITHUB_REF_TYPE" = "tag" ] && [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match version $version in src-tauri/tauri.conf.json"
+            exit 1
+          elif [ "$GITHUB_REF_TYPE" = "branch" ] && [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            draft=$(gh release view "v$version" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null || echo missing)
+            if [ "$draft" = "false" ]; then
+              echo "v$version is already released, nothing to do"
+              release=false
+            fi
+          fi
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+
   build:
     name: release (${{ matrix.target }})
-    if: github.event_name != 'workflow_dispatch' || inputs.only != 'msix'
+    needs: version
+    if: needs.version.outputs.release == 'true'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -39,16 +72,6 @@ jobs:
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
-
-      - name: Check that the tag matches the app version
-        if: startsWith(github.ref, 'refs/tags/')
-        shell: bash
-        run: |
-          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
-          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
-            echo "Tag $GITHUB_REF_NAME does not match version $version in src-tauri/tauri.conf.json"
-            exit 1
-          fi
 
       - uses: actions/setup-node@v4
         with:
@@ -78,10 +101,27 @@ jobs:
             Download OfficeLLM for your platform from the assets below: the `.dmg` for macOS (Apple silicon or Intel) and the `-setup.exe` or `.msi` for Windows.
           releaseDraft: true
           prerelease: false
+          releaseCommitish: ${{ github.sha }}
           args: --target ${{ matrix.target }} --config src-tauri/tauri.release.conf.json
+
+  publish:
+    name: tag and publish the release
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish v${{ needs.version.outputs.version }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: v${{ needs.version.outputs.version }}
+        run: |
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft=false --latest
+          gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq .object.sha
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,assets --jq '"draft=\(.isDraft) assets=\(.assets | length)"'
 
   msix:
     name: release (msix for the Microsoft Store)
+    needs: version
+    if: needs.version.outputs.release == 'true' || inputs.only == 'msix'
     runs-on: windows-latest
     env:
       OFFICELLM_API: https://api.officellm.vn
