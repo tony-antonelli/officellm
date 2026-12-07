@@ -132,6 +132,9 @@
   const remote = $('.remote-cursor');
   const toast = $('.sync-toast');
   const exportBtn = $('.export-btn');
+  const obRows = $$('[data-ob-row]');
+  const obConnect = $('[data-ob-connect]');
+  const obNext = $('.ob-next');
 
   let applied = -1;
   const setTheme = (i) => {
@@ -156,6 +159,8 @@
     const narrow = r.width < 760;
     const s = narrow ? Math.min(r.width / 660, r.height / 720) : Math.min(r.width / 1200, r.height / 720);
     panMax = narrow ? Math.max(0, (1200 - r.width / s) / 2) : 0;
+    toggle(stage, 'narrow', narrow);
+    stage.style.setProperty('--obpad', `${Math.round(panMax + 28)}px`);
     stage.style.setProperty('--stage', Math.max(.2, s).toFixed(4));
     if (!panMax) stage.style.setProperty('--pan', '0px');
   };
@@ -168,15 +173,25 @@
   addEventListener('resize', fit);
   fit();
 
-  const render = (P) => {
-    const step = Math.min(4, Math.floor(P * 5));
+  const render = (R) => {
+    const step = Math.min(5, Math.floor(R * 6));
+    const ob = seg(R, 0, 1 / 6);
+    const P = seg(R, 1 / 6, 1);
+    toggle(stage, 'onboarding', R < 1 / 6 * .94);
+    obRows.forEach((r, i) => {
+      toggle(r, 'show', ob > .04 + i * .05);
+      toggle(r, 'found', ob > .36 + i * .06);
+    });
+    toggle(obConnect, 'press', ob > .7 && ob < .76);
+    toggle(obConnect, 'linked', ob > .76);
+    toggle(obNext, 'press', ob > .86);
     stepBtns.forEach((b, i) => toggle(b, 'on', i === step));
     captions.forEach((c, i) => toggle(c, 'on', i === step));
-    dprog.parentElement.style.setProperty('--dp', P.toFixed(4));
-    dprog.style.setProperty('--dp', P.toFixed(4));
+    dprog.parentElement.style.setProperty('--dp', R.toFixed(4));
+    dprog.style.setProperty('--dp', R.toFixed(4));
 
     const s0 = seg(P, 0, .2), s1 = seg(P, .2, .4), s2 = seg(P, .4, .6), s3 = seg(P, .6, .8), s4 = seg(P, .8, 1);
-    if (panMax) stage.style.setProperty('--pan', `${(s4 > 0 ? -1 : focusAt(s0, s1, s2, s3)) * panMax}px`);
+    if (panMax) stage.style.setProperty('--pan', `${(R < 1 / 6 ? 0 : s4 > 0 ? -1 : focusAt(s0, s1, s2, s3)) * panMax}px`);
 
     let typing = '';
     if (s0 < .44) typing = m1Text.slice(0, Math.round(m1Text.length * seg(s0, .02, .38)));
@@ -246,7 +261,7 @@
   };
 
   stepBtns.forEach((b, i) => b.addEventListener('click', () => {
-    const top = demo.offsetTop + (demo.offsetHeight - innerHeight) * (i / 5 + .1);
+    const top = demo.offsetTop + (demo.offsetHeight - innerHeight) * ((i + .5) / 6);
     scrollTo({ top, behavior: 'smooth' });
   }));
 
