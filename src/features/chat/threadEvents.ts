@@ -49,6 +49,14 @@ export function drawEvent(t: ThreadView, ev: ChatEvent, answer: Answer) {
   }
 }
 
+export function editedText(input: any): string {
+  const parts: string[] = [];
+  if (typeof input?.new_string === 'string') parts.push(input.new_string);
+  if (Array.isArray(input?.edits)) for (const e of input.edits) if (typeof e?.new_string === 'string') parts.push(e.new_string);
+  if (Array.isArray(input?.changes)) for (const c of input.changes) if (typeof c?.diff === 'string') parts.push(c.diff.split('\n').filter((l: string) => l.startsWith('+') && !l.startsWith('+++')).map((l: string) => l.slice(1)).join('\n'));
+  return parts.join('\n');
+}
+
 export function editsProjectSource(projectDir: string, name: string, input: any) {
   if (!/^(Edit|MultiEdit|Write|NotebookEdit)$/.test(name)) return false;
   const files: string[] = input?.changes ? input.changes.map((c: any) => c.path) : [input?.file_path || input?.notebook_path || ''];

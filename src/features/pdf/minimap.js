@@ -92,12 +92,13 @@ export class Minimap {
     }
   }
 
-  edited(runs) {
+  edited(runs, focus) {
     if (!runs.length) return;
     const at = performance.now();
     this.marks = this.marks.filter((m) => m.at > at - MARK_TTL);
     for (const r of runs) this.marks.push({ p: r.p, y: r.y, h: r.h, at });
-    this.cursor = { p: runs[runs.length - 1].p, y: runs[runs.length - 1].y, h: runs[runs.length - 1].h };
+    const f = focus || runs[0];
+    this.cursor = { p: f.p, y: f.y, h: f.h };
     this.schedule();
   }
 

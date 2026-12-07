@@ -21,8 +21,8 @@ export default forwardRef<PdfHandle, {
   onSource: (s: { file: string; line: number }) => void;
   canComment?: boolean; fallbackFile?: string | null; notes?: Comment[]; onChanged?: () => void; statusSlot?: HTMLElement | null;
   focus?: { id: string; nonce: number } | null; onFocused?: (found: boolean) => void;
-  onPageNumber?: (n: number) => void; viewers?: Peer[]; joining?: boolean;
-}>(function PdfPanel({ path, name, build, onAttach, onSource, canComment, fallbackFile, notes, onChanged, statusSlot, focus, onFocused, onPageNumber, viewers = [], joining }, ref) {
+  onPageNumber?: (n: number) => void; viewers?: Peer[]; viewPage?: number; onJump?: (p: Peer) => void; joining?: boolean;
+}>(function PdfPanel({ path, name, build, onAttach, onSource, canComment, fallbackFile, notes, onChanged, statusSlot, focus, onFocused, onPageNumber, viewers = [], viewPage = 0, onJump, joining }, ref) {
   const pageNumberRef = useRef(onPageNumber);
   pageNumberRef.current = onPageNumber;
   const t = useT();
@@ -199,7 +199,7 @@ export default forwardRef<PdfHandle, {
 
   return (
     <section className="pdf-side">
-      <Viewers people={viewers} />
+      <Viewers people={viewers} page={viewPage} onJump={onJump} />
       {statusSlot && visible && createPortal(zoomBar, statusSlot)}
       <header className="pdf-toolbar" data-tauri-drag-region>
         {(st === 'building' || st === 'error') && <span className={`pill ${st}`}><span className="pill-dot" />{t.pdf.status[st] || st}</span>}

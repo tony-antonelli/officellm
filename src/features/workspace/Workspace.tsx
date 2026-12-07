@@ -47,7 +47,7 @@ import { optionsFor } from '../../shared/turnOptions';
 import { onAppSignal } from '../../shared/appActions';
 import type { AuditFocus } from '../collab/AuditLog';
 import { useSplit } from './useSplit';
-import { activeConversation, type View } from './view';
+import { type View } from './view';
 import StatusBar from './StatusBar';
 import WorkspaceRail from './WorkspaceRail';
 
@@ -62,7 +62,8 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
   const project = useProject(path);
   const { manifest: m, setManifest, build, error, setError } = project;
   const pkg = usePackage(path, build);
-  const [view, setViewRaw] = useState<View>(() => (restore?.wake ? restore.view : { kind: 'chat', conv: null }));
+  const [keptConv, setKeptConv] = useRetained<string | null>(`conv:${path}`, null);
+  const [view, setViewRaw] = useState<View>(() => (restore?.wake ? restore.view : { kind: 'chat', conv: keptConv }));
   const [mode, setMode] = useRetained<Mode>(`mode:${path}`, 'chat');
   const [learnOn, setLearnOn] = useRetained(`learn:${path}`, false);
   const canLearn = m?.kind === 'docs' || m?.kind === 'slides';
@@ -73,6 +74,7 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
   const setView = (v: View) => {
     if (v.kind === 'chat') setMode('chat');
     if (v.kind === 'source') setMode('source');
+    if (v.kind === 'chat') setKeptConv(v.conv);
     setViewRaw(v);
   };
   const [attachments, setAttachments] = useRetained<Attachment[]>(`chat-attachments:${path}`, []);
@@ -91,7 +93,10 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
   const pdf = useRef<PdfHandle>(null);
   const viewRef = useRef(view);
   viewRef.current = view;
-  const activeConv = activeConversation(view);
+  const activeConv = view.kind === 'chat' ? view.conv : keptConv;
+  const keptRef = useRef(keptConv);
+  keptRef.current = keptConv;
+  const chatConv = (v: View) => (v.kind === 'chat' ? v.conv : keptRef.current);
   const onViewRef = useRef(onView);
   onViewRef.current = onView;
   useEffect(() => { onViewRef.current?.(view); }, [view]);
@@ -101,14 +106,14 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
   useEffect(() => {
     if (!restore) return;
     const v = restore.view;
-    if (!restore.wake && v.kind === 'chat' && v.conv !== activeConversation(viewRef.current)) setAttachments([]);
+    if (!restore.wake && v.kind === 'chat' && v.conv !== chatConv(viewRef.current)) setAttachments([]);
     setView(v.kind === 'source' ? { ...v, nonce: Date.now() } : v);
   }, [restore?.token]);
 
   const chat = useChatSessions({
     path,
-    active: () => activeConversation(viewRef.current),
-    onSourceEdit: () => pdf.current?.pane()?.noteAiEdit(),
+    active: () => (viewRef.current.kind === 'chat' || floatRef.current === 'open' ? chatConv(viewRef.current) : null),
+    onSourceEdit: (text) => pdf.current?.pane()?.noteAiEdit(text),
     onTurnEnd: () => { project.reload(); syncApi.poke(path).catch(() => {}); },
   });
   const [sync, setSync] = useSync(path, () => project.reload());
@@ -142,7 +147,7 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
     return () => window.clearTimeout(id);
   }, [path, focusFile, focusLine, viewPage, sync?.cloudId]);
   const me = useAccount().account?.id;
-  const viewers = useMemo(() => people.filter((p) => p.id !== me && !!p.page && p.page === viewPage), [people, me, viewPage]);
+  const viewers = useMemo(() => people.filter((p) => p.id !== me && !!p.page), [people, me]);
   const jumpTo = (p: Peer) => {
     if (!p.page) return;
     if (m?.kind === 'slides') setSlideGo({ page: p.page, nonce: Date.now() });
@@ -165,7 +170,7 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
   }, [agents.list]);
 
   const openChat = (conv: string | null) => {
-    if (conv !== activeConversation(viewRef.current)) setAttachments([]);
+    if (conv !== chatConv(viewRef.current)) setAttachments([]);
     setView({ kind: 'chat', conv });
   };
   const backToChat = () => {
@@ -265,7 +270,9 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
     if (!confirm(t.chat.deleteConfirm(c.title, llmName(c.llm, llms)))) return;
     project.apply({ op: 'deleteConversation', id: c.id }).then(() => {
       chat.forget(c.id);
-      if (activeConv === c.id) openChat(null);
+      if (activeConv !== c.id) return;
+      if (viewRef.current.kind === 'chat') openChat(null);
+      else setKeptConv(null);
     });
   };
   const newConversation = () => { setAttachments([]); setView({ kind: 'chat', conv: null }); chat.resetDraft(); };
@@ -284,7 +291,7 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
     setView(next === 'chat' ? { kind: 'chat', conv: activeConv } : { kind: 'source' });
   };
   const openSource = (file: string, line?: number) => setView({ kind: 'source', file, line, nonce: Date.now() });
-  const searchConversations = () => { if (viewRef.current.kind !== 'chat') openChat(activeConversation(viewRef.current)); panel.show(); setSearchToken((n) => n + 1); };
+  const searchConversations = () => { if (viewRef.current.kind !== 'chat') openChat(chatConv(viewRef.current)); panel.show(); setSearchToken((n) => n + 1); };
   const searchRef = useRef(searchConversations);
   searchRef.current = searchConversations;
   const live = useTabActiveRef();
@@ -325,7 +332,7 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
   };
   useEffect(() => {
     if (!learn || !m) return;
-    if (view.kind !== 'chat' && view.kind !== 'source') { setView({ kind: 'chat', conv: null }); return; }
+    if (view.kind !== 'chat' && view.kind !== 'source') { setView({ kind: 'chat', conv: activeConv }); return; }
     const c = activeConv ? m.conversations.find((x) => x.id === activeConv) : null;
     if (c && !c.learn) openChat(null);
   }, [learn, view.kind, activeConv]);
@@ -487,10 +494,10 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
           : m.kind === 'slides'
           ? <SlidesPanel path={path} m={m} build={build} onAttach={attachFromPdf} onSource={openSource}
             canComment={shared && !joining} notes={notes} onChanged={() => setCommentRev((n) => n + 1)}
-            onPageNumber={setViewPage} goTo={slideGo} viewers={viewers} />
+            onPageNumber={setViewPage} goTo={slideGo} viewers={viewers} viewPage={viewPage} onJump={jumpTo} />
           : <PdfPanel ref={pdf} path={path} name={m.name} build={build} onAttach={attachFromPdf}
             onSource={(s) => openSource(s.file, s.line)} canComment={shared && !joining} statusSlot={statusSlot} fallbackFile={focusFile ?? m?.main ?? null} notes={notes} onChanged={() => setCommentRev((n) => n + 1)}
-            focus={pdfFocus} onFocused={(found) => { if (!found) showInList(); }} onPageNumber={setViewPage} viewers={viewers} joining={joining} />}
+            focus={pdfFocus} onFocused={(found) => { if (!found) showInList(); }} onPageNumber={setViewPage} viewers={viewers} viewPage={viewPage} onJump={jumpTo} joining={joining} />}
         {float.state === 'open' && (
           <div className="chat-float chat-vt" role="dialog" aria-label={chatTitle}>
             <header className="chat-float-bar">

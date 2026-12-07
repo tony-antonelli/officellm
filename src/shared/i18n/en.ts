@@ -585,6 +585,8 @@ export const en: Dict = {
     title: 'Share',
     viewingPage: (names: string[]) => `${names.length > 2 ? `${names.slice(0, 2).join(', ')} and ${names.length - 2} others` : names.join(' and ')} ${names.length > 1 ? 'are' : 'is'} viewing this page`,
     jumpTo: (name: string) => `Go to the page ${name} is viewing`,
+    readingPage: (names: string[], page: number) => `${names.length > 2 ? `${names.slice(0, 2).join(', ')} and ${names.length - 2} others` : names.join(' and ')} ${names.length > 1 ? 'are' : 'is'} viewing page ${page}`,
+    jumpToPage: (name: string, page: number) => `${name} is viewing page ${page}. Click to go there`,
     viewing: (name: string, file: string | null, line?: number) => (file ? `${name} · viewing ${file}${line ? `, line ${line}` : ''}` : `${name} · has the project open`),
     more: (n: number) => `+${n}`,
     shareTitle: (name: string) => `Share “${name}”`,

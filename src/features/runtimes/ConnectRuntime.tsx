@@ -9,6 +9,19 @@ export const CONNECTABLE = new Set(['claude', 'codex', 'copilot']);
 
 type Phase = { kind: 'idle' } | { kind: 'install'; p: RuntimeProgress | null } | { kind: 'login' };
 
+export function useSignedIn(llms: { id: string; available: boolean }[]): Record<string, boolean> {
+  const [signed, setSigned] = useState<Record<string, boolean>>({});
+  const ids = llms.filter((l) => l.available && CONNECTABLE.has(l.id)).map((l) => l.id);
+  useEffect(() => {
+    let alive = true;
+    for (const id of ids) {
+      chatApi.runtimeStatus(id).then((s) => { if (alive) setSigned((x) => ({ ...x, [id]: !!s.loggedIn })); }).catch(() => {});
+    }
+    return () => { alive = false; };
+  }, [llms]);
+  return signed;
+}
+
 export default function ConnectRuntime({ id, installed, primary, showDone, onDone, onError }: {
   id: string; installed: boolean; primary?: boolean; showDone?: boolean; onDone: () => void; onError?: (e: string) => void;
 }) {
@@ -31,7 +44,8 @@ export default function ConnectRuntime({ id, installed, primary, showDone, onDon
     setError('');
     try {
       let s = status;
-      if (!installed || !s?.path) {
+      if (!s?.path) s = await chatApi.runtimeStatus(id).catch(() => null);
+      if (!s?.path) {
         setPhase({ kind: 'install', p: null });
         s = await chatApi.runtimeInstall(id);
         setStatus(s);

@@ -1,7 +1,7 @@
 import '@fontsource-variable/newsreader/opsz.css';
 import '@fontsource-variable/newsreader/opsz-italic.css';
 import { useEffect, useState, type ReactNode } from 'react';
-import ConnectRuntime, { CONNECTABLE } from '../runtimes/ConnectRuntime';
+import ConnectRuntime, { CONNECTABLE, useSignedIn } from '../runtimes/ConnectRuntime';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import appMark from '../../assets/app-mark.png';
 import reportVi from '../../assets/onboarding/report-vi.jpg';
@@ -191,7 +191,9 @@ function ProviderStep({ llms, detecting, picked, setPicked, onRedetect, onNext }
   const t = useT();
   const o = t.onboarding;
   const [open, setOpen] = useState<string | null>(null);
-  const ready = usableLlms(llms);
+  const signed = useSignedIn(llms);
+  const ready = usableLlms(llms).filter((l) => signed[l.id] !== false);
+  useEffect(() => { if (picked && signed[picked] === false) setPicked(''); }, [signed, picked]);
   return (
     <>
       <Heading title={o.llmTitle} description={o.llmSub} />
@@ -203,7 +205,8 @@ function ProviderStep({ llms, detecting, picked, setPicked, onRedetect, onNext }
           </div>
         )}
         {llms.map((l) => {
-          const ok = l.available && l.supported;
+          const login = l.available && signed[l.id] === false;
+          const ok = l.available && l.supported && !login;
           const guide = INSTALL[l.id];
           if (ok) {
             return (
@@ -223,10 +226,10 @@ function ProviderStep({ llms, detecting, picked, setPicked, onRedetect, onNext }
                 <span className="ob-option-ic"><LlmIcon id={l.id} size={18} /></span>
                 <span className="ob-option-main">
                   <span className="ob-option-title">{l.name}</span>
-                  <span className="ob-option-sub">{l.supported ? l.notice || o.notInstalled : t.llm.soon}</span>
+                  <span className="ob-option-sub">{login ? `${o.installedHere} · ${o.notSignedIn.toLowerCase()}` : l.supported ? l.notice || o.notInstalled : t.llm.soon}</span>
                 </span>
-                {CONNECTABLE.has(l.id) && <ConnectRuntime id={l.id} installed={false} primary onDone={onRedetect} />}
-                {l.supported && guide && (
+                {CONNECTABLE.has(l.id) && <ConnectRuntime id={l.id} installed={l.available} primary onDone={onRedetect} />}
+                {l.supported && guide && !login && (
                   <button className="btn sm" onClick={() => setOpen(open === l.id ? null : l.id)}>
                     <IDownload size={13} /> {o.install}
                   </button>

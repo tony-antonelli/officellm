@@ -61,9 +61,9 @@ export type SlideComment = { file: string; line: number; quote: string };
 const norm = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const MARGIN = 300;
 
-export default function SlidesPanel({ path, m, build, onAttach, onSource, canComment, notes, onChanged, onPageNumber, goTo, viewers = [] }: {
+export default function SlidesPanel({ path, m, build, onAttach, onSource, canComment, notes, onChanged, onPageNumber, goTo, viewers = [], viewPage = 0, onJump }: {
   path: string; m: Manifest; build: BuildState | null;
-  onPageNumber?: (n: number) => void; goTo?: { page: number; nonce: number } | null; viewers?: Peer[];
+  onPageNumber?: (n: number) => void; goTo?: { page: number; nonce: number } | null; viewers?: Peer[]; viewPage?: number; onJump?: (p: Peer) => void;
   onAttach: (a: SlideAttachment) => void; onSource: (file: string, line?: number) => void;
   canComment?: boolean; notes?: Comment[]; onChanged?: () => void;
 }) {
@@ -307,7 +307,7 @@ export default function SlidesPanel({ path, m, build, onAttach, onSource, canCom
 
   return (
     <section className="pdf-side slides-side">
-      <Viewers people={viewers} />
+      <Viewers people={viewers} page={viewPage} onJump={onJump} />
       <header className="pdf-toolbar" data-tauri-drag-region>
         {(st === 'building' || st === 'error') && <span className={`pill ${st}`}><span className="pill-dot" />{s.status[st] || st}</span>}
         <span className="muted ellipsis">{note || (tool === 'select' ? s.selectHint : tool === 'region' ? s.regionHint : st === 'building' ? info : '')}</span>

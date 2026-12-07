@@ -581,6 +581,8 @@ export const vi = {
     title: 'Chia sẻ',
     viewingPage: (names: string[]) => `${names.length > 2 ? `${names.slice(0, 2).join(', ')} và ${names.length - 2} người khác` : names.join(' và ')} đang xem trang này`,
     jumpTo: (name: string) => `Đến trang ${name} đang xem`,
+    readingPage: (names: string[], page: number) => `${names.length > 2 ? `${names.slice(0, 2).join(', ')} và ${names.length - 2} người khác` : names.join(' và ')} đang xem trang ${page}`,
+    jumpToPage: (name: string, page: number) => `${name} đang xem trang ${page}. Bấm để đến trang này`,
     viewing: (name: string, file: string | null, line?: number) => (file ? `${name} · đang xem ${file}${line ? `, dòng ${line}` : ''}` : `${name} · đang mở dự án`),
     more: (n: number) => `+${n}`,
     shareTitle: (name: string) => `Chia sẻ “${name}”`,
