@@ -324,17 +324,14 @@
   const en = document.documentElement.lang === 'en';
   const isWin = /Win/i.test(navigator.userAgentData?.platform || navigator.platform || '') || /Windows/i.test(navigator.userAgent);
   const L = (vi, enText) => (en ? enText : vi);
-  const guide = (os) => `/download?os=${os}${en ? '&lang=en' : ''}`;
   if (isWin) {
-    document.querySelectorAll('[data-dl]').forEach((a) => { a.href = guide('win'); });
-    document.querySelectorAll('[data-alt]').forEach((x) => { x.href = guide('mac'); x.textContent = L('Tải bản macOS (Apple Silicon)', 'Download for macOS (Apple Silicon)'); });
-    document.querySelectorAll('[data-alt-q]').forEach((x) => { x.textContent = L('Dùng Mac?', 'On a Mac?'); });
+    const store = document.querySelector('[data-store]')?.href;
+    if (store) document.querySelectorAll('[data-dl]').forEach((a) => { a.href = store; });
+    document.querySelectorAll('.cta [data-store]').forEach((w) => { w.parentElement.prepend(w); });
     document.querySelectorAll('[data-cmd]').forEach((b) => { b.dataset.copy = 'irm https://officellm.vn/install.ps1 | iex'; });
     document.querySelectorAll('[data-cmd-text]').forEach((c) => { c.textContent = 'irm https://officellm.vn/install.ps1 | iex'; });
     document.querySelectorAll('[data-cmd-p]').forEach((c) => { c.textContent = '>'; });
     document.querySelectorAll('[data-cmd-cap]').forEach((c) => { c.textContent = L('hoặc cài bằng PowerShell', 'or install from PowerShell'); });
-    const hero = document.getElementById('heroDl');
-    if (hero) hero.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M3 5.1 10.4 4v7.2H3zm8.3-1.2L21 2.5v8.7h-9.7zM3 12.8h7.4V20L3 18.9zm8.3 0H21v8.7l-9.7-1.4z"/></svg>' + L('Tải miễn phí cho Windows', 'Download free for Windows');
   }
   document.querySelectorAll('[data-copy]').forEach((b) => {
     b.addEventListener('click', async () => {
