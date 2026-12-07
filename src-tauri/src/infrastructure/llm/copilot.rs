@@ -75,7 +75,7 @@ fn args(turn: &TurnRequest) -> Vec<String> {
             format!("@{}", p.display()),
         ]);
     }
-    for d in &turn.extra_dirs {
+    for d in turn.extra_dirs.iter().filter(|d| d.is_dir()) {
         a.extend(["--add-dir".into(), d.to_string_lossy().to_string()]);
     }
     if !turn.session.is_empty() {
@@ -371,5 +371,31 @@ mod tests {
             p.line(&json!({ "type": "assistant.message", "data": { "messageId": "x", "content": "ok" } })),
             vec![Step::Event(ChatEvent::Assistant { text: "ok".into() })]
         );
+    }
+
+    #[test]
+    fn missing_dirs_are_not_passed_to_add_dir() {
+        let here = std::env::temp_dir();
+        let gone = here.join("officellm-missing").join(".officellm/attachments");
+        let turn = TurnRequest {
+            dir: here.clone(),
+            session: String::new(),
+            text: String::new(),
+            files: vec![],
+            extra_dirs: vec![gone, here.clone()],
+            system_note: String::new(),
+            env: vec![],
+            options: TurnOptions::default(),
+            tools: None,
+            learn: false,
+        };
+        let a = args(&turn);
+        let dirs: Vec<&String> = a
+            .iter()
+            .zip(a.iter().skip(1))
+            .filter(|(k, _)| *k == "--add-dir")
+            .map(|(_, v)| v)
+            .collect();
+        assert_eq!(dirs, vec![&here.to_string_lossy().to_string()]);
     }
 }
