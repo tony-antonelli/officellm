@@ -1,15 +1,17 @@
 import { getVersion } from '@tauri-apps/api/app';
 import ConnectRuntime, { CONNECTABLE } from '../runtimes/ConnectRuntime';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { signOut, useAccount } from '../../shared/account';
+import ApiSetup, { API_RUNTIMES, ApiProviderList, FREE_RUNTIME, FreeEnable, PoweredBy } from '../runtimes/ApiSetup';
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { resetEverything, signOut, useAccount } from '../../shared/account';
+import { resetTurnOptions } from '../../shared/turnOptions';
 import { LlmIcon } from '../../shared/ui/LlmIcon';
 import { useT, type Dict } from '../../shared/i18n';
-import { updateSettings, useSettings, type Lang, type Theme } from '../../shared/settings';
+import { resetSettings, updateSettings, useSettings, type Lang, type Theme } from '../../shared/settings';
 import type { AppUpdateInfo, Llm, UiInfo } from '../../shared/types';
 import { appUpdateApi, uiApi } from '../../shared/api/client';
 import {
   ICheck, IClose, ICpu, IDatabase, IFolder, IGlobe, IInfo, IKey, ILaptop, IMail, ISearch, IServer, ISignOut, ISkill, IPlug,
-  IMoon, IRefresh, ISpark, ISun, ITerminal, IUser,
+  IMoon, IRefresh, IRestore, ISpark, ISun, ITerminal, IUser,
 } from '../../shared/ui/Icons';
 import type { SettingsPage } from '../../shared/ui/SettingsContext';
 import { Avatar, SignInButtons } from '../account/AccountPanel';
@@ -158,11 +160,14 @@ function AccountPage() {
   );
 }
 
+const noop = () => {};
+
 function LlmsPage({ llms, detecting, onRedetect }: { llms: Llm[]; detecting: boolean; onRedetect?: () => void }) {
   const t = useT();
+  const { account } = useAccount();
   const s = t.settings;
   return (
-    <Section title={s.detected} action={onRedetect && llms.some((l) => l.supported && !l.available)
+    <Section title={s.detected} action={onRedetect && llms.some((l) => l.supported && !l.available && !API_RUNTIMES.has(l.id))
       ? <button className="btn sm" disabled={detecting} onClick={onRedetect}>{detecting ? <span className="spinner sm" /> : null} {t.onboarding.recheck}</button>
       : undefined}>
       <Card>
@@ -171,12 +176,20 @@ function LlmsPage({ llms, detecting, onRedetect }: { llms: Llm[]; detecting: boo
         {llms.map((l) => {
           const ok = l.available && l.supported;
           const version = l.version.match(/\d+\.\d+(\.\d+)?/)?.[0];
-          const status = !l.supported ? s.soon : !l.available ? s.notInstalled : version ? `v${version}` : s.installed;
+          const free = l.id === FREE_RUNTIME;
+          const api = API_RUNTIMES.has(l.id) || free;
+          const status = free ? (ok ? t.apiRuntime.freeReady : t.apiRuntime.notSet) : api ? (ok ? t.apiRuntime.ready : t.apiRuntime.notSet) : !l.supported ? s.soon : !l.available ? s.notInstalled : version ? `v${version}` : s.installed;
+          const nested = l.id === 'apikey' && ok && !!onRedetect;
           return (
-            <Row key={l.id} icon={<LlmIcon id={l.id} size={16} />} label={l.name} hint={l.available ? <code>{l.path}</code> : l.notice || l.hint}>
-              {CONNECTABLE.has(l.id) && onRedetect && <ConnectRuntime id={l.id} installed={l.available} onDone={onRedetect} />}
-              <span className={`st-pill ${ok ? 'ok' : ''}`}>{ok ? <ICheck size={11} /> : <IInfo size={11} />} {status}</span>
-            </Row>
+            <Fragment key={l.id}>
+              <Row icon={<LlmIcon id={l.id} size={16} />} label={api ? <span className="rt-api">{l.name} <PoweredBy /></span> : l.name} hint={nested ? undefined : free && !account ? `${l.hint} · ${t.apiRuntime.needSignIn}` : api ? l.hint : l.available ? <code>{l.path}</code> : l.notice || l.hint}>
+                {api && !free && onRedetect && <ApiSetup id={l.id} configured={l.available} onDone={noop} />}
+                {free && !ok && <FreeEnable />}
+                {CONNECTABLE.has(l.id) && onRedetect && <ConnectRuntime id={l.id} installed={l.available} onDone={noop} />}
+                <span className={`st-pill ${ok ? 'ok' : ''}`}>{ok ? <ICheck size={11} /> : <IInfo size={11} />} {status}</span>
+              </Row>
+              {nested && <ApiProviderList stamp={l} onChanged={noop} />}
+            </Fragment>
           );
         })}
       </Card>
@@ -225,15 +238,44 @@ function LanguagePage() {
   );
 }
 
-function DataPage() {
+function DataPage({ onReset }: { onReset: () => void }) {
   const s = useT().settings;
+  const [ask, setAsk] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const reset = async () => {
+    if (!ask) { setAsk(true); return; }
+    setBusy(true);
+    setError('');
+    try {
+      resetTurnOptions();
+      resetSettings();
+      onReset();
+      await resetEverything();
+    } catch (e) {
+      setError(String((e as { message?: string })?.message ?? e));
+      setBusy(false);
+      setAsk(false);
+    }
+  };
   return (
-    <Section>
-      <Card>
-        <Row icon={<IFolder size={16} />} label={s.dataWhere} hint={s.storageText}><span className="st-scope"><IFolder size={12} />{s.projectData}</span></Row>
-        <Row icon={<IDatabase size={16} />} label={s.dataApp} hint={s.dataAppText}><span className="st-scope"><ILaptop size={12} />{s.appData}</span></Row>
-      </Card>
-    </Section>
+    <>
+      <Section>
+        <Card>
+          <Row icon={<IFolder size={16} />} label={s.dataWhere} hint={s.storageText}><span className="st-scope"><IFolder size={12} />{s.projectData}</span></Row>
+          <Row icon={<IDatabase size={16} />} label={s.dataApp} hint={s.dataAppText}><span className="st-scope"><ILaptop size={12} />{s.appData}</span></Row>
+        </Card>
+      </Section>
+      <Section title={s.resetSection}>
+        <Card>
+          <Row icon={<IRestore size={16} />} label={s.resetTitle} hint={error || s.resetText}>
+            <button className="btn sm danger-soft" disabled={busy} onClick={() => void reset()} onBlur={() => setAsk(false)}>
+              {busy && <span className="spinner sm" />} {busy ? s.resetting : ask ? s.resetAsk : s.reset}
+            </button>
+          </Row>
+        </Card>
+      </Section>
+    </>
   );
 }
 
@@ -402,7 +444,7 @@ export default function SettingsDialog({ llms, detecting, onRedetect, page, onPa
               {current.id === 'llms' && <LlmsPage llms={llms} detecting={detecting} onRedetect={onRedetect} />}
               {current.id === 'appearance' && <AppearancePage />}
               {current.id === 'language' && <LanguagePage />}
-              {current.id === 'data' && <DataPage />}
+              {current.id === 'data' && <DataPage onReset={onClose} />}
               {current.id === 'about' && <AboutPage />}
               {current.id === 'developer' && <DeveloperPage />}
             </div>

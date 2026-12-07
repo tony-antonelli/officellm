@@ -79,6 +79,11 @@ export async function signOut() {
   set({ account: null });
 }
 
+export async function resetEverything() {
+  const s = await accountApi.resetSettings();
+  set({ onboarded: s.onboarded });
+}
+
 export async function finishOnboarding() {
   const s = await accountApi.finishOnboarding();
   set({ onboarded: s.onboarded });

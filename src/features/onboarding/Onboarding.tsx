@@ -1,7 +1,8 @@
 import '@fontsource-variable/newsreader/opsz.css';
 import '@fontsource-variable/newsreader/opsz-italic.css';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import ConnectRuntime, { CONNECTABLE, useSignedIn } from '../runtimes/ConnectRuntime';
+import ApiSetup, { API_RUNTIMES, FREE_RUNTIME, FreeCard, PoweredBy } from '../runtimes/ApiSetup';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import appMark from '../../assets/app-mark.png';
 import reportVi from '../../assets/onboarding/report-vi.jpg';
@@ -197,6 +198,7 @@ function ProviderStep({ llms, detecting, picked, setPicked, onRedetect, onNext }
   return (
     <>
       <Heading title={o.llmTitle} description={o.llmSub} />
+      <div className="ob-choose">
       <div className="ob-options" role="radiogroup" aria-label={o.llmTitle}>
         {detecting && llms.length === 0 && (
           <div className="ob-option static">
@@ -204,7 +206,7 @@ function ProviderStep({ llms, detecting, picked, setPicked, onRedetect, onNext }
             <span className="ob-option-main"><span className="ob-option-title">{t.llm.detecting}</span></span>
           </div>
         )}
-        {llms.map((l) => {
+        {llms.filter((l) => l.id !== FREE_RUNTIME).map((l) => {
           const login = l.available && signed[l.id] === false;
           const ok = l.available && l.supported && !login;
           const guide = INSTALL[l.id];
@@ -214,7 +216,7 @@ function ProviderStep({ llms, detecting, picked, setPicked, onRedetect, onNext }
                 <span className="ob-option-ic"><LlmIcon id={l.id} size={18} /></span>
                 <span className="ob-option-main">
                   <span className="ob-option-title">{l.name}</span>
-                  <span className="ob-option-sub">{llmLine(l, t)} · {o.installedHere}</span>
+                  <span className="ob-option-sub">{API_RUNTIMES.has(l.id) ? t.apiRuntime.ready : `${llmLine(l, t)} · ${o.installedHere}`}</span>
                 </span>
                 <RadioMark on={picked === l.id} />
               </button>
@@ -225,10 +227,11 @@ function ProviderStep({ llms, detecting, picked, setPicked, onRedetect, onNext }
               <div className="ob-option-row">
                 <span className="ob-option-ic"><LlmIcon id={l.id} size={18} /></span>
                 <span className="ob-option-main">
-                  <span className="ob-option-title">{l.name}</span>
-                  <span className="ob-option-sub">{login ? `${o.installedHere} · ${o.notSignedIn.toLowerCase()}` : l.supported ? l.notice || o.notInstalled : t.llm.soon}</span>
+                  <span className="ob-option-title">{l.name}{API_RUNTIMES.has(l.id) && <> <PoweredBy /></>}</span>
+                  <span className="ob-option-sub">{API_RUNTIMES.has(l.id) ? l.hint : login ? `${o.installedHere} · ${o.notSignedIn.toLowerCase()}` : l.supported ? l.notice || o.notInstalled : t.llm.soon}</span>
                 </span>
-                {CONNECTABLE.has(l.id) && <ConnectRuntime id={l.id} installed={l.available} primary onDone={onRedetect} />}
+                {CONNECTABLE.has(l.id) && <ConnectRuntime id={l.id} installed={l.available} primary onDone={() => {}} />}
+                {API_RUNTIMES.has(l.id) && <ApiSetup id={l.id} configured={false} primary onDone={() => {}} />}
                 {l.supported && guide && !login && (
                   <button className="btn sm" onClick={() => setOpen(open === l.id ? null : l.id)}>
                     <IDownload size={13} /> {o.install}
@@ -254,7 +257,10 @@ function ProviderStep({ llms, detecting, picked, setPicked, onRedetect, onNext }
           );
         })}
       </div>
-      {!detecting && !ready.length && <p className="ob-note"><IInfo size={12} /> {o.llmNone}</p>}
+      <div className="ob-or" aria-hidden><span>{t.apiRuntime.or}</span></div>
+      <FreeCard llm={llms.find((l) => l.id === FREE_RUNTIME)} picked={picked === FREE_RUNTIME} onPick={() => setPicked(FREE_RUNTIME)} />
+      </div>
+      {!detecting && !ready.length && picked !== FREE_RUNTIME && <p className="ob-note"><IInfo size={12} /> {o.llmNone}</p>}
       <div className="ob-foot">
         <button className={`btn lg ${picked ? 'primary' : ''}`} onClick={onNext}>
           {picked ? o.next : o.skip} {picked && <IArrowRight size={14} />}
@@ -367,11 +373,13 @@ export default function Onboarding({ llms, detecting, onRedetect, onFinish }: {
   const [step, setStep] = useState<Step>('welcome');
   const [finishing, setFinishing] = useState(false);
   const ready = usableLlms(llms);
-  const [picked, setPicked] = useState('');
+  const [picked, setPickedRaw] = useState('');
+  const chosen = useRef(false);
+  const setPicked = (id: string) => { chosen.current = !!id; setPickedRaw(id); };
   useEffect(() => {
-    if (picked && ready.some((l) => l.id === picked)) return;
+    if (picked && (chosen.current || ready.some((l) => l.id === picked))) return;
     const saved = ready.find((l) => l.id === settings.llm);
-    setPicked((saved ?? ready[0])?.id ?? '');
+    setPickedRaw((saved ?? ready[0])?.id ?? '');
   }, [llms]);
   const busy = !!signingIn || finishing;
 
@@ -391,6 +399,7 @@ export default function Onboarding({ llms, detecting, onRedetect, onFinish }: {
   const next = () => setStep(STEPS[index + 1]);
   const back = () => setStep(index <= 0 ? 'welcome' : STEPS[index - 1]);
   const firstName = account?.name?.trim().split(/\s+/).pop() || '';
+  const needsAccount = picked === FREE_RUNTIME && !account;
 
   return (
     <div className="ob">
@@ -419,13 +428,15 @@ export default function Onboarding({ llms, detecting, onRedetect, onFinish }: {
                 <>
                   <Heading
                     title={account ? o.signedIn(firstName || account.email || '') : o.accountTitle}
-                    description={account ? t.account.why : o.accountSub}
+                    description={account ? t.account.why : needsAccount ? o.accountFreeSub : o.accountSub}
                   />
                   <div className="ob-account">{account ? <AccountCard account={account} /> : <SignInButtons />}</div>
                   <div className="ob-foot">
                     {account
                       ? <button className="btn primary lg" onClick={next}>{o.next} <IArrowRight size={14} /></button>
-                      : <button className="btn lg" disabled={busy} onClick={next}>{o.skip}</button>}
+                      : needsAccount
+                        ? <button className="btn lg" disabled={busy} onClick={() => setStep('llm')}><IArrowLeft size={14} /> {o.pickOtherLlm}</button>
+                        : <button className="btn lg" disabled={busy} onClick={next}>{o.skip}</button>}
                   </div>
                 </>
               )}

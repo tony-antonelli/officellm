@@ -14,6 +14,11 @@ export type Bindings = {
   ADMIN_TOKEN?: string;
   RESEND_API_KEY?: string;
   RESEND_FROM?: string;
+  FREE_ROUTER_URL?: string;
+  FREE_ROUTER_KEY?: string;
+  FREE_ROUTER_MODEL?: string;
+  FREE_PER_MINUTE?: string;
+  FREE_PER_DAY?: string;
 };
 
 export type User = {

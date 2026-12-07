@@ -3,6 +3,7 @@ mod codex;
 mod copilot;
 mod gemini;
 mod locations;
+pub mod opencode;
 mod process;
 
 use serde_json::Value;
@@ -213,6 +214,9 @@ pub fn registry() -> Llms {
         .with(Arc::new(codex::Codex))
         .with(Arc::new(gemini::Gemini))
         .with(Arc::new(copilot::Copilot))
+        .with(Arc::new(opencode::OpenCode(opencode::Mode::ApiKey)))
+        .with(Arc::new(opencode::OpenCode(opencode::Mode::Ollama)))
+        .with(Arc::new(opencode::OpenCode(opencode::Mode::Free)))
 }
 
 #[cfg(test)]

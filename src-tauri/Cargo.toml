@@ -1,6 +1,6 @@
 [package]
 name = "officellm"
-version = "0.1.21"
+version = "0.1.22"
 description = "Viết báo cáo cùng LLM cài sẵn trên máy"
 edition = "2021"
 license-file = "../LICENSE"

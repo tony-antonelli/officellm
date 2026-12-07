@@ -13,6 +13,7 @@ import { appReleases, releasesAdmin } from './routes/releases';
 import { invites, projects } from './routes/projects';
 import { shared } from './routes/shared';
 import { notifications } from './routes/notifications';
+import { free } from './routes/free';
 import { LOGO_PNG } from './logo';
 
 const app = new Hono<AppEnv>();
@@ -61,6 +62,7 @@ app.route('/v1/market', plugins);
 app.route('/v1/projects', projects);
 app.route('/v1/invites', invites);
 app.route('/v1/notifications', notifications);
+app.route('/v1/free', free);
 app.route('/v1/shared', shared);
 app.route('/admin/market', marketAdmin);
 app.route('/admin/market', catalogAdmin);

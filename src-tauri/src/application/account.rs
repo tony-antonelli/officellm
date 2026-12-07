@@ -57,6 +57,11 @@ impl AccountService {
         self.state()
     }
 
+    pub fn reset_onboarding(&self) -> AppResult<AccountState> {
+        self.db.set(ONBOARDED, "0")?;
+        self.state()
+    }
+
     pub fn cancel_login(&self) {
         self.attempt.fetch_add(1, Ordering::SeqCst);
     }
@@ -354,6 +359,7 @@ mod tests {
         assert!(!svc.state().unwrap().onboarded);
         assert!(svc.finish_onboarding().unwrap().onboarded);
         assert!(svc.state().unwrap().onboarded);
+        assert!(!svc.reset_onboarding().unwrap().onboarded);
     }
 
     #[test]

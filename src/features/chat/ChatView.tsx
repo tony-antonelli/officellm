@@ -7,7 +7,9 @@ import { agentName, findAgent, useAgents, WRITER } from '../../shared/agents';
 import { llmName, usableLlms } from '../../shared/llm';
 import { LlmIcon } from '../../shared/ui/LlmIcon';
 import { useRetained } from '../../shared/retained';
-import { useTurnOptions } from '../../shared/turnOptions';
+import { saveOptions, useTurnOptions } from '../../shared/turnOptions';
+import { providerOf, useApiProviders } from '../runtimes/ApiSetup';
+import { ProviderIcon } from '../../shared/ui/ProviderIcon';
 import type { Access, Conversation, FileRef, Llm, TurnOptions } from '../../shared/types';
 import Pick from './Pick';
 import SuggestionBar from './SuggestionBar';
@@ -99,6 +101,23 @@ export default function ChatView(props: {
   const locked = !!conv;
   const turn = useTurnOptions(llmId);
   const access = turn.opts.access ?? turn.choices?.defaultAccess ?? null;
+  const apiUsable = usableLlms(props.llms).some((l) => l.id === 'apikey');
+  const apiList = useApiProviders(apiUsable, props.llms);
+  const apiProv = llmId === 'apikey' ? providerOf(turn.opts.model, apiList) : null;
+  const provItems = apiList.map((p) => ({ value: `prov:${p.id}`, label: p.label, icon: <ProviderIcon preset={p.preset} size={14} />, on: apiProv?.id === p.id }));
+  const pickProvider = (id: string) => {
+    const p = apiList.find((x) => x.id === id);
+    if (!p) return;
+    const model = `${p.id}/${p.models[0]}`;
+    if (llmId === 'apikey') turn.set({ model });
+    else { saveOptions('apikey', { model }); props.setDraftLlm('apikey'); }
+  };
+  const modelItems = apiProv
+    ? (turn.choices?.models ?? []).filter((m) => m.id.startsWith(`${apiProv.id}/`)).map((m) => ({ value: m.id, label: m.id.slice(apiProv.id.length + 1), section: apiProv.label, on: (turn.opts.model ?? `${apiProv.id}/${apiProv.models[0]}`) === m.id }))
+    : [
+      { value: '', label: t.chat.modelDefault, section: llmName(llmId, props.llms), tip: t.chat.modelDefaultTip },
+      ...(turn.choices?.models ?? []).map((m) => ({ value: m.id, label: m.name, section: llmName(llmId, props.llms) })),
+    ];
   const [commands, setCommands] = useState<AgentCommand[]>([]);
   useEffect(() => {
     let live = true;
@@ -203,16 +222,18 @@ export default function ChatView(props: {
               />
             )}
             <Pick
-              icon={<LlmIcon id={llmId} size={14} />} title={locked || fixedLlm ? (fixedLlm ? t.agents.fixedRuntime(llmName(fixedLlm, props.llms)) : t.chat.lockedLlm) : t.chat.pickLlm}
-              label={turn.choices?.models.find((m) => m.id === turn.opts.model)?.name ?? llmName(llmId, props.llms)}
+              icon={apiProv ? <ProviderIcon preset={apiProv.preset} size={14} /> : <LlmIcon id={llmId} size={14} />} title={locked || fixedLlm ? (fixedLlm ? t.agents.fixedRuntime(llmName(fixedLlm, props.llms)) : t.chat.lockedLlm) : t.chat.pickLlm}
+              label={apiProv ? (turn.opts.model ?? `${apiProv.id}/${apiProv.models[0]}`).slice(apiProv.id.length + 1) : turn.choices?.models.find((m) => m.id === turn.opts.model)?.name ?? llmName(llmId, props.llms)}
               value={turn.opts.model ?? ''}
-              onPick={(v) => (v.startsWith('llm:') ? props.setDraftLlm(v.slice(4)) : turn.set({ model: v || null }))}
+              onPick={(v) => (v.startsWith('prov:') ? pickProvider(v.slice(5)) : v.startsWith('llm:') ? props.setDraftLlm(v.slice(4)) : turn.set({ model: v || null }))}
               items={[
-                ...(locked || fixedLlm ? [] : usableLlms(props.llms).map((l) => ({
-                  value: `llm:${l.id}`, label: l.name, icon: <LlmIcon id={l.id} size={14} />, section: t.chat.runtime, on: l.id === llmId,
-                }))),
-                { value: '', label: t.chat.modelDefault, section: llmName(llmId, props.llms), tip: t.chat.modelDefaultTip },
-                ...(turn.choices?.models ?? []).map((m) => ({ value: m.id, label: m.name, section: llmName(llmId, props.llms) })),
+                ...(locked || fixedLlm
+                  ? (apiProv && apiList.length > 1 ? provItems.map((x) => ({ ...x, section: llmName(llmId, props.llms) })) : [])
+                  : usableLlms(props.llms).map((l) => ({
+                    value: `llm:${l.id}`, label: l.name, icon: <LlmIcon id={l.id} size={14} />, section: t.chat.runtime, on: l.id === llmId,
+                    sub: l.id === 'apikey' && apiList.length ? provItems : undefined,
+                  }))),
+                ...modelItems,
               ]}
             />
             {turn.efforts.length > 0 && (

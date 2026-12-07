@@ -27,6 +27,24 @@ pub fn account_finish_onboarding(s: State<'_, AppState>) -> AppResult<AccountSta
 }
 
 #[tauri::command]
+pub async fn reset_settings(
+    app: tauri::AppHandle,
+    s: State<'_, AppState>,
+) -> AppResult<AccountState> {
+    use tauri::Emitter;
+    let s = s.inner().clone();
+    super::off_ui(move || {
+        crate::infrastructure::llm::opencode::reset_all()?;
+        for id in ["apikey", "ollama", "free"] {
+            crate::infrastructure::llm::forget(id);
+        }
+        let _ = app.emit("llms-changed", "apikey");
+        s.accounts.reset_onboarding()
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn account_login(
     app: AppHandle,
     s: State<'_, AppState>,

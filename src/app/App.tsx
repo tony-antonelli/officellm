@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { useAccount } from '../shared/account';
 import { chatApi } from '../shared/api/client';
 import { useT } from '../shared/i18n';
-import { onAppAction, onAppLink, onMenu, onPackage, onPackageOpen, isProjectAction } from '../shared/api/events';
+import { onAppAction, onAppLink, onLlmsChanged, onMenu, onPackage, onPackageOpen, isProjectAction } from '../shared/api/events';
 import { message } from '@tauri-apps/plugin-dialog';
 import { packagesApi } from '../shared/api/client';
 import { openPackage, pickPackage } from '../features/packages/openPackage';
@@ -101,6 +101,12 @@ export default function App() {
     chatApi.detectLlms().then(setLlms).catch(() => setLlms([])).finally(() => setDetecting(false));
   }, []);
   useEffect(detect, [detect]);
+  useEffect(() => onLlmsChanged((id) => {
+    const ids = ['apikey', 'ollama', 'free'].includes(id) ? ['apikey', 'ollama', 'free'] : [id];
+    for (const x of ids) {
+      chatApi.detectLlm(x).then((info) => setLlms((ls) => ls.map((l) => (l.id === x ? info : l)))).catch(() => {});
+    }
+  }), []);
   const missing = llms.some((l) => l.supported && !l.available);
   useEffect(() => {
     if (!missing) return;

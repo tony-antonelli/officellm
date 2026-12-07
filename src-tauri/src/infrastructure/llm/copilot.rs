@@ -376,7 +376,9 @@ mod tests {
     #[test]
     fn missing_dirs_are_not_passed_to_add_dir() {
         let here = std::env::temp_dir();
-        let gone = here.join("officellm-missing").join(".officellm/attachments");
+        let gone = here
+            .join("officellm-missing")
+            .join(".officellm/attachments");
         let turn = TurnRequest {
             dir: here.clone(),
             session: String::new(),
