@@ -89,6 +89,15 @@ export class Thread {
   constructor(root, scroller) {
     this.root = root;
     this.scroller = scroller;
+    this.follow = true;
+    this.lastTop = 0;
+    scroller?.addEventListener('wheel', (e) => { if (e.deltaY < 0) this.follow = false; }, { passive: true });
+    scroller?.addEventListener('scroll', () => {
+      const m = this.scroller;
+      if (m.scrollTop < this.lastTop - 2) this.follow = false;
+      if (m.scrollHeight - m.scrollTop - m.clientHeight < 8) this.follow = true;
+      this.lastTop = m.scrollTop;
+    }, { passive: true });
     this.tools = new Map();
     this.plan = null;
     this.cur = null;
@@ -114,7 +123,13 @@ export class Thread {
     this.steps = null; this.root.innerHTML = ''; this.tools.clear(); this.plan = null; this.cur = null; this.curText = ''; this.think = null; this.spark = null; }
 
   nearBottom() { const m = this.scroller; if (!m) return false; return m.scrollHeight - m.scrollTop - m.clientHeight < 160; }
-  scroll(force = false) { if (!this.root.isConnected || !this.scroller) return; if (force || this.nearBottom()) this.scroller.scrollTop = this.scroller.scrollHeight; }
+  scroll(force = false) {
+    if (!this.root.isConnected || !this.scroller) return;
+    if (force) this.follow = true;
+    if (!this.follow) return;
+    this.scroller.scrollTop = this.scroller.scrollHeight;
+    this.lastTop = this.scroller.scrollTop;
+  }
   group() {
     if (this.steps) return this.steps;
     const d = el('details', 'steps');
