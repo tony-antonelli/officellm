@@ -4,6 +4,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:worker": "wrangler dev --port 8799 --inspector-port 9331",
+    "dev:login": "node scripts/dev-login.mjs",
     "build": "tsc -b && vite build",
     "typecheck": "tsc -b",
     "preview": "npm run build && wrangler dev",

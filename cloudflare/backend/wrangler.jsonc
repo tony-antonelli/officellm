@@ -6,6 +6,7 @@
   "observability": { "enabled": true },
   "vars": {
     "PUBLIC_URL": "",
+    "WEB_URL": "http://localhost:5173",
     "SESSION_DAYS": "90",
     "MAX_UPLOAD_MB": "100"
   },

@@ -2,6 +2,7 @@ interface Env {
   ASSETS: Fetcher;
   API: Fetcher;
   API_URL: string;
+  DEV_LOGIN?: string;
 }
 
 const upstream = (env: Env, path: string, init?: RequestInit) => env.API.fetch(new Request(`${env.API_URL}${path}`, init));
@@ -103,6 +104,11 @@ async function route(req: Request, env: Env): Promise<Response> {
   const startMatch = /^\/app\/auth\/([a-z]+)$/.exec(path);
   if (startMatch && PROVIDER.test(startMatch[1])) return start(env, startMatch[1]);
   if (path === '/app/auth/callback') return callback(env, req, url);
+  if (path === '/app/auth/dev' && env.DEV_LOGIN === '1') {
+    const token = url.searchParams.get('token') ?? '';
+    if (!/^olm_[A-Za-z0-9_-]{16,128}$/.test(token)) return new Response('Bad token', { status: 400 });
+    return redirect('/app/', [cookie(SESSION, token, '/app', 86_400)]);
+  }
   if (path === '/app/auth/providers') {
     const r = await upstream(env, '/auth/providers');
     return new Response(r.body, { status: r.status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });

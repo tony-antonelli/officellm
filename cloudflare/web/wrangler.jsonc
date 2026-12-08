@@ -9,8 +9,8 @@
     "binding": "ASSETS",
     "run_worker_first": true
   },
-  "vars": { "API_URL": "https://officellm-api-staging.ltanh-2604-47f.workers.dev" },
-  "services": [{ "binding": "API", "service": "officellm-api-staging" }],
+  "vars": { "API_URL": "http://localhost:8787" },
+  "services": [{ "binding": "API", "service": "officellm-api" }],
   "env": {
     "staging": {
       "name": "officellm-web-staging",
