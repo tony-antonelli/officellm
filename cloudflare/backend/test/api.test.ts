@@ -104,6 +104,19 @@ describe('auth', () => {
     expect(res.status).toBe(200);
   });
 
+  it('sends web sign-ins back to an allowed dev origin only', async () => {
+    mockProviders({ id: 'g-dev', email: 'd@example.com', name: 'Dev' });
+    const state = randomToken(16);
+    const challenge = await sha256Base64Url(randomToken(48));
+    const bad = await call(`/auth/google/start?web=1&origin=${encodeURIComponent('https://evil.test')}&state=${state}&challenge=${challenge}`);
+    expect(bad.status).toBe(400);
+    const start = await call(`/auth/google/start?web=1&origin=${encodeURIComponent('http://localhost:5173')}&state=${state}&challenge=${challenge}`);
+    expect(start.status).toBe(302);
+    const nonce = new URL(start.headers.get('location')!).searchParams.get('state')!;
+    const back = await finishCallback('google', nonce);
+    expect(`${back.origin}${back.pathname}`).toBe('http://localhost:5173/app/auth/callback');
+  });
+
   it('signs in with Google and returns the profile', async () => {
     const { token, user } = await login('google', { id: 'g-1', email: 'a@example.com', name: 'An' });
     expect(token.startsWith('olm_')).toBe(true);

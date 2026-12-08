@@ -12,6 +12,7 @@ export default defineConfig(async () => {
             TEST_MIGRATIONS: migrations,
             PUBLIC_URL: 'https://api.test',
             WEB_URL: 'https://web.test',
+            WEB_DEV_ORIGINS: 'http://localhost:5173',
             GOOGLE_CLIENT_ID: 'google-id',
             GOOGLE_CLIENT_SECRET: 'google-secret',
             GITHUB_CLIENT_ID: 'github-id',

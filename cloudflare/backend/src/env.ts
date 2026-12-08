@@ -6,6 +6,7 @@ export type Bindings = {
   PUBLIC_URL?: string;
   SHARE_URL?: string;
   WEB_URL?: string;
+  WEB_DEV_ORIGINS?: string;
   SESSION_DAYS?: string;
   MAX_UPLOAD_MB?: string;
   GOOGLE_CLIENT_ID?: string;
