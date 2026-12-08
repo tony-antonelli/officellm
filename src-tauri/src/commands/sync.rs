@@ -23,8 +23,8 @@ async fn blocking<T: Send + 'static>(
 }
 
 #[tauri::command]
-pub fn sync_status(s: State<'_, AppState>, path: String) -> SyncStatus {
-    s.sync.status(Path::new(&path))
+pub async fn sync_status(s: State<'_, AppState>, path: String) -> AppResult<SyncStatus> {
+    blocking(&s, move |svc| Ok(svc.status(Path::new(&path)))).await
 }
 
 #[tauri::command]
@@ -70,8 +70,12 @@ pub async fn sync_now(s: State<'_, AppState>, path: String) -> AppResult<SyncSta
 }
 
 #[tauri::command]
-pub fn sync_watch(s: State<'_, AppState>, path: String) {
-    s.sync.watch(Path::new(&path));
+pub async fn sync_watch(s: State<'_, AppState>, path: String) -> AppResult<()> {
+    blocking(&s, move |svc| {
+        svc.watch(Path::new(&path));
+        Ok(())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -80,20 +84,23 @@ pub fn sync_poke(s: State<'_, AppState>, path: String) {
 }
 
 #[tauri::command]
-pub fn sync_focus(
+pub async fn sync_focus(
     s: State<'_, AppState>,
     path: String,
     file: Option<String>,
     line: u64,
     page: Option<u64>,
-) {
-    s.sync
-        .focus(Path::new(&path), file, line, page.unwrap_or(0));
+) -> AppResult<()> {
+    blocking(&s, move |svc| {
+        svc.focus(Path::new(&path), file, line, page.unwrap_or(0));
+        Ok(())
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn sync_people(s: State<'_, AppState>, path: String) -> Vec<Peer> {
-    s.sync.people(Path::new(&path))
+pub async fn sync_people(s: State<'_, AppState>, path: String) -> AppResult<Vec<Peer>> {
+    blocking(&s, move |svc| Ok(svc.people(Path::new(&path)))).await
 }
 
 #[tauri::command]
