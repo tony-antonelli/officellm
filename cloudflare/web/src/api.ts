@@ -25,7 +25,15 @@ export const getMe = () => call<Me>('me');
 
 export const listProjects = () => call<{ projects: Project[] }>('projects').then((r) => r.projects);
 
-export const loginUrl = (provider: 'google' | 'github') => `/app/auth/${provider}`;
+export type Provider = 'google' | 'github';
+
+export const loginUrl = (provider: Provider) => `/app/auth/${provider}`;
+
+export const listProviders = () =>
+  fetch('/app/auth/providers', { cache: 'no-store' })
+    .then((r) => (r.ok ? (r.json() as Promise<{ providers: Provider[] }>) : { providers: [] }))
+    .then((r) => r.providers)
+    .catch((): Provider[] => []);
 
 export async function logout() {
   await fetch('/app/auth/logout', { method: 'POST', headers: { 'x-officellm': '1' } });

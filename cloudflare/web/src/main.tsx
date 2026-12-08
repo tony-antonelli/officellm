@@ -1,7 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { RouterProvider, createRootRoute, createRoute, createRouter, Outlet, redirect } from '@tanstack/react-router';
-import { getMe, listProjects, Unauthorized } from './api';
+import { getMe, listProjects, listProviders, Unauthorized } from './api';
 import { lang, t } from './i18n';
 import { Login } from './routes/Login';
 import { Projects } from './routes/Projects';
@@ -18,7 +18,9 @@ const login = createRoute({
   getParentRoute: () => root,
   path: '/login',
   validateSearch: (s: Record<string, unknown>) => ({ error: typeof s.error === 'string' ? s.error : undefined }),
+  loader: listProviders,
   component: Login,
+  pendingComponent: pending,
 });
 
 const home = createRoute({

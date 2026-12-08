@@ -1,7 +1,10 @@
 interface Env {
   ASSETS: Fetcher;
+  API: Fetcher;
   API_URL: string;
 }
+
+const upstream = (env: Env, path: string, init?: RequestInit) => env.API.fetch(new Request(`${env.API_URL}${path}`, init));
 
 const SESSION = 'olm_s';
 const PKCE = 'olm_pkce';
@@ -45,7 +48,7 @@ async function callback(env: Env, req: Request, url: URL) {
   if (!state || !verifier || url.searchParams.get('state') !== state) return fail('expired');
   const error = url.searchParams.get('error');
   if (error) return fail(error);
-  const res = await fetch(`${env.API_URL}/auth/exchange`, {
+  const res = await upstream(env, '/auth/exchange', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ code: url.searchParams.get('code') ?? '', verifier, device: 'Web' }),
@@ -58,7 +61,7 @@ async function callback(env: Env, req: Request, url: URL) {
 
 async function logout(env: Env, req: Request) {
   const token = cookies(req).get(SESSION);
-  if (token) await fetch(`${env.API_URL}/auth/logout`, { method: 'POST', headers: { authorization: `Bearer ${token}` } }).catch(() => null);
+  if (token) await upstream(env, '/auth/logout', { method: 'POST', headers: { authorization: `Bearer ${token}` } }).catch(() => null);
   return new Response(null, { status: 204, headers: { 'set-cookie': cookie(SESSION, '', '/app', 0) } });
 }
 
@@ -71,7 +74,7 @@ async function api(env: Env, req: Request, path: string, search: string) {
     if (v) headers.set(h, v);
   }
   const hasBody = req.method !== 'GET' && req.method !== 'HEAD';
-  const res = await fetch(`${env.API_URL}/${path}${search}`, { method: req.method, headers, body: hasBody ? req.body : undefined });
+  const res = await upstream(env, `/${path}${search}`, { method: req.method, headers, body: hasBody ? req.body : undefined });
   const out = new Headers(res.headers);
   out.delete('set-cookie');
   out.set('cache-control', 'no-store');
@@ -100,6 +103,10 @@ async function route(req: Request, env: Env): Promise<Response> {
   const startMatch = /^\/app\/auth\/([a-z]+)$/.exec(path);
   if (startMatch && PROVIDER.test(startMatch[1])) return start(env, startMatch[1]);
   if (path === '/app/auth/callback') return callback(env, req, url);
+  if (path === '/app/auth/providers') {
+    const r = await upstream(env, '/auth/providers');
+    return new Response(r.body, { status: r.status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+  }
   if (STATIC.test(path)) return env.ASSETS.fetch(req);
   return shell(env, req);
 }

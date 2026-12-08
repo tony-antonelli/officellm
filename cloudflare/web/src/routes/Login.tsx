@@ -1,9 +1,10 @@
-import { useSearch } from '@tanstack/react-router';
+import { useLoaderData, useSearch } from '@tanstack/react-router';
 import { loginUrl } from '../api';
 import { t } from '../i18n';
 
 export function Login() {
   const { error } = useSearch({ from: '/login' });
+  const providers = useLoaderData({ from: '/login' });
   return (
     <main className="grid h-full place-items-center px-6">
       <div className="w-full max-w-sm text-center">
@@ -12,8 +13,17 @@ export function Login() {
         <p className="mt-2 text-sm text-muted">{t.signInBody}</p>
         {error && <p className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{t.signInFailed}</p>}
         <div className="mt-8 grid gap-3">
-          <a href={loginUrl('google')} className="rounded-lg bg-accent px-4 py-2.5 text-sm font-medium text-white hover:bg-accent-hover">{t.google}</a>
-          <a href={loginUrl('github')} className="rounded-lg border border-line bg-white px-4 py-2.5 text-sm font-medium hover:bg-sunken">{t.github}</a>
+          {providers.map((p, i) => (
+            <a
+              key={p}
+              href={loginUrl(p)}
+              className={i === 0
+                ? 'rounded-lg bg-accent px-4 py-2.5 text-sm font-medium text-white hover:bg-accent-hover'
+                : 'rounded-lg border border-line bg-white px-4 py-2.5 text-sm font-medium hover:bg-sunken'}
+            >
+              {t[p]}
+            </a>
+          ))}
         </div>
       </div>
     </main>
