@@ -270,6 +270,8 @@ button.stop span { width: 10px; height: 10px; background: var(--card); border-ra
 .seg { display: inline-flex; align-items: center; height: 32px; border: 1px solid var(--line); border-radius: 9px; background: var(--card); overflow: hidden; flex-shrink: 0; }
 .seg button { height: 100%; border: 0; background: transparent; padding: 0 8px; color: var(--text-2); display: grid; place-items: center; }
 .seg button:hover { background: var(--bg-2); }
+.seg button.active, .seg button.active:hover { background: var(--accent-soft); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent-line); }
+.pdf-panel .textLayer, .pdf-panel .textLayer span { -webkit-user-select: text; user-select: text; }
 .seg .zoom-level { font: 12px var(--sans); font-variant-numeric: tabular-nums; min-width: 52px; border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
 .page-info { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; padding: 0 4px; white-space: nowrap; }
 .build-errors {
