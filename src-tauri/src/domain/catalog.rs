@@ -129,6 +129,36 @@ pub struct FileStat {
     pub size: u64,
 }
 
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct LearnSource {
+    pub name: String,
+    pub path: String,
+    pub document: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum StudyStatus {
+    #[default]
+    Running,
+    Done,
+    Failed,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct StudyItem {
+    pub id: String,
+    pub tool: String,
+    pub title: String,
+    pub source: String,
+    pub prompt: String,
+    pub created: u64,
+    pub status: StudyStatus,
+    pub text: String,
+    pub error: String,
+}
+
 #[derive(Serialize, Clone, Debug)]
 pub struct SourceFile {
     pub file: String,

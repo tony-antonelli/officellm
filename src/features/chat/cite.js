@@ -12,7 +12,10 @@ export const citeLabel = (src, loc) => {
   return at ? `${short} · ${at}` : short;
 };
 
-export const hideOpenCite = (s) => String(s || '').replace(OPEN_TAIL, '');
+const IN_ROW = /\[\[cite\|[^\]\n]*\]\]/g;
+const tableSafe = (s) => s.replace(/^[ \t]*\|.*$/gm, (row) => row.replace(IN_ROW, (c) => c.replace(/(?<!\\)\|/g, '\\|')));
+
+export const hideOpenCite = (s) => tableSafe(String(s || '').replace(OPEN_TAIL, ''));
 
 export const citeExtension = {
   extensions: [

@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { prepareDocument, SLIDE_H, SLIDE_W, slideDocument, type Slide } from './deck';
+import { SLIDE_H, SLIDE_W, slideDocument, type Slide } from './deck';
+import { motion, type Stage } from './motion';
 
 export type FrameMode = 'thumb' | 'stage' | 'present';
 
 const NEAR = '600px 0px';
 
-export default function SlideFrame({ slide, theme, dir, width, mode, playKey = 0, onDoc, className = '', style, lazy = false }: {
+export default function SlideFrame({ slide, theme, dir, width, mode, playKey = 0, onDoc, onStage, className = '', style, lazy = false }: {
   slide: Slide; theme: string; dir: string; width: number; mode: FrameMode; playKey?: number; lazy?: boolean;
-  onDoc?: (doc: Document | null) => void; className?: string; style?: CSSProperties;
+  onDoc?: (doc: Document | null) => void; onStage?: (stage: Stage | null) => void; className?: string; style?: CSSProperties;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -26,6 +27,8 @@ export default function SlideFrame({ slide, theme, dir, width, mode, playKey = 0
   const doc = useMemo(() => slideDocument(slide, theme, dir), [slide.html, theme, dir]);
   const docRef = useRef(onDoc);
   docRef.current = onDoc;
+  const stageRef = useRef(onStage);
+  stageRef.current = onStage;
   const scale = width / SLIDE_W;
 
   useEffect(() => () => docRef.current?.(null), []);
@@ -33,15 +36,12 @@ export default function SlideFrame({ slide, theme, dir, width, mode, playKey = 0
   useEffect(() => {
     const d = frame.current?.contentDocument;
     if (!loaded || !d?.body) return;
-    prepareDocument(d);
-    const body = d.body;
-    body.classList.toggle('ol-static', mode === 'thumb');
-    body.classList.toggle('ol-stepping', mode === 'present');
-    body.classList.remove('ol-play');
-    if (mode !== 'thumb') {
-      void body.offsetWidth;
-      body.classList.add('ol-play');
-    }
+    d.body.classList.toggle('ol-static', mode === 'thumb');
+    const root = d.querySelector('.slide');
+    const stage = root ? motion.stage(root) : null;
+    if (stage && mode === 'thumb') stage.still();
+    if (stage && mode === 'stage') stage.playAll();
+    stageRef.current?.(stage);
     docRef.current?.(d);
   }, [loaded, mode, playKey]);
 

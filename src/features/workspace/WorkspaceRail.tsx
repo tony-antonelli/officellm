@@ -5,7 +5,7 @@ import { useT } from '../../shared/i18n';
 import HelpMenu from '../../shared/ui/HelpMenu';
 import { RailGroup, RailPopover, RailSpace, SettingsButton, type RailBadge } from '../../shared/ui/Frame';
 import { IHome, IReveal } from '../../shared/ui/Icons';
-import { RBook, RChat, REdit, RImage, RPuzzle, RSparkles, RUsers } from '../../shared/ui/RailIcons';
+import { RBook, RCap, RChat, REdit, RImage, RPuzzle, RSparkles, RUsers } from '../../shared/ui/RailIcons';
 import LlmStatus from '../../shared/ui/LlmStatus';
 import type { Mode } from './ProjectPanel';
 
@@ -23,6 +23,7 @@ export default function WorkspaceRail(props: {
   onLibrary: (kind: Library) => void;
   collab?: { open: boolean; onToggle: () => void };
   learn?: boolean;
+  onStudy?: () => void;
 }) {
   const { m, current } = props;
   const t = useT();
@@ -60,6 +61,12 @@ export default function WorkspaceRail(props: {
           label={t.rail.source} tip={t.rail.modeTip(t.rail.source, props.panelOpen && current === 'source')}
           icon={<REdit />} active={current === 'source'} onClick={() => props.onMode('source')}
         />
+        {props.learn && props.onStudy && (
+          <RailSpace
+            label={t.study.title} tip={t.study.railTip}
+            icon={<RCap />} active={current === 'study'} onClick={props.onStudy}
+          />
+        )}
         {props.collab && !props.learn && (
           <RailSpace
             label={t.rail.collab} tip={t.collab.title}

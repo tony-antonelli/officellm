@@ -15,7 +15,9 @@ import Pick from './Pick';
 import SuggestionBar from './SuggestionBar';
 import { CitePopover, useCitations, type CiteHit } from './Citations';
 import { useLearnQuestions } from './useLearnQuestions';
-import { IBolt, IClose, IEdit, IFile, IList, IPlus, IShield, ISpark, IUser } from '../../shared/ui/Icons';
+import { withTutor } from './study';
+import { hydrateStudy } from './studyWidgets';
+import { IBolt, IBrain, IClose, IEdit, IFile, IList, IPlus, IShield, ISpark, IUser } from '../../shared/ui/Icons';
 import { filesToAttachments, packMessage, reelWhere, slideWhere, whereText, type Attachment, type Display } from './attachments';
 
 const ACCESS_ICON: Record<Access, ReactNode> = {
@@ -54,6 +56,23 @@ export default function ChatView(props: {
   const learn = !!props.learn;
   const questions = useLearnQuestions(props.path, learn && !conv);
   const cites = useCitations(props.path, scroller, (h) => props.onCite?.(h, false));
+  const [tutor, setTutor] = useRetained(`learn-tutor:${props.path}`, false);
+  const quick = (prompt: string, label: string) => {
+    if (props.readOnly || props.running) return;
+    props.onSend(prompt, { text: label, attachments: [], images: [] }, [], turn.opts);
+  };
+  const quickRef = useRef(quick);
+  quickRef.current = quick;
+  useEffect(() => {
+    const host = scroller.current;
+    if (!host) return;
+    const ask = (q: string) => quickRef.current(withTutor(q, learn && tutor), q);
+    const run = () => hydrateStudy(host, (q) => ask(q));
+    const watch = new MutationObserver(run);
+    watch.observe(host, { childList: true, subtree: true });
+    run();
+    return () => watch.disconnect();
+  }, [conv?.id ?? null, learn, tutor]);
 
   useLayoutEffect(() => { props.mount(scroller.current!); }, [conv?.id ?? null]);
   useEffect(() => { input.current?.focus(); }, [conv?.id]);
@@ -89,7 +108,7 @@ export default function ChatView(props: {
     const expanded = cmd ? await agentsApi.expandCommand(llmId, cmd.name, slash?.[2] ?? '', props.path).catch(() => null) : null;
     const { prompt, files } = packMessage(expanded ?? t, attachments);
     const { display } = packMessage(t, attachments);
-    props.onSend(prompt, display, files, turn.opts);
+    props.onSend(learn ? withTutor(prompt, tutor) : prompt, display, files, turn.opts);
     setText('');
     setAttachments(() => []);
   };
@@ -213,6 +232,14 @@ export default function ChatView(props: {
                 />
               )}
             {learn && <span className="pick-btn static access-plan" title={t.learn.readOnlyTip}><IList size={14} /><span>{t.learn.readOnly}</span></span>}
+            {learn && (
+              <button
+                type="button" className={`pick-btn tutor-btn ${tutor ? 'on' : ''}`} aria-pressed={tutor}
+                title={tutor ? t.study.tutorOnTip : t.study.tutorTip} onClick={() => setTutor(!tutor)}
+              >
+                <IBrain size={14} /><span>{t.study.tutor}</span>
+              </button>
+            )}
             {!learn && !props.bare && turn.choices && access && turn.choices.access.length > 0 && (
               <Pick
                 icon={ACCESS_ICON[access]} label={t.chat.accesses[access]} tone={`access-${access}`}

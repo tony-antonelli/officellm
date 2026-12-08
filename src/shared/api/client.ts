@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
-import type { Account, AccountState, CiteCheck, CiteRequest, ErrorEntry, Suggestion, AppDownload, AppRelease, AppUpdateInfo, Agent, AgentDraft, DocType, AgentSession, AuthProvider, BuildState, BlameRange, ChangedFile, CloudProject, CloudVersionInfo, Comment, Page, TimelineEntry, Conversation, FileDiff, FileRef, FileStat, InstalledPlugin, InstalledSkill, EmailInvite, Invite, InviteInfo, Invitee, InvitePreview, MarketPlugin, PluginContributions, PluginOutcome, PluginScope, Llm, LogEntry, Manifest, MarketSkill, Members, Peer, ProjectCommand, Recent, RuntimeChoices, SetupItem, SharePreview, SkillScope, SourceFile, SyncRole, SyncStatus, Template, TemplatePreview, TurnOptions, PackageOpened, UiInfo, UiOutcome, VersionSummary, EventPage, Notices, NotifyPrefs, RuntimeStatus, ApiProtocol, ApiProvider, ApiProviders, OllamaSetup } from '../types';
+import type { Account, AccountState, CiteCheck, CiteRequest, LearnSource, StudyItem, ErrorEntry, Suggestion, AppDownload, AppRelease, AppUpdateInfo, Agent, AgentDraft, DocType, AgentSession, AuthProvider, BuildState, BlameRange, ChangedFile, CloudProject, CloudVersionInfo, Comment, Page, TimelineEntry, Conversation, FileDiff, FileRef, FileStat, InstalledPlugin, InstalledSkill, EmailInvite, Invite, InviteInfo, Invitee, InvitePreview, MarketPlugin, PluginContributions, PluginOutcome, PluginScope, Llm, LogEntry, Manifest, MarketSkill, Members, Peer, ProjectCommand, Recent, RuntimeChoices, SetupItem, SharePreview, SkillScope, SourceFile, SyncRole, SyncStatus, Template, TemplatePreview, TurnOptions, PackageOpened, UiInfo, UiOutcome, VersionSummary, EventPage, Notices, NotifyPrefs, RuntimeStatus, ApiProtocol, ApiProvider, ApiProviders, OllamaSetup } from '../types';
 
 export const projectsApi = {
   listRecent: () => invoke<Recent[]>('list_recent'),
@@ -18,6 +18,11 @@ export const projectsApi = {
   verifyCitations: (path: string, cites: CiteRequest[]) => invoke<CiteCheck[]>('verify_citations', { path, cites }),
   openCitation: (path: string, cite: CiteRequest) => invoke<void>('open_citation', { path, cite }),
   learnQuestions: (path: string) => invoke<string[]>('learn_questions', { path }),
+  learnSources: (path: string) => invoke<LearnSource[]>('learn_sources', { path }),
+  studyList: (path: string) => invoke<StudyItem[]>('study_list', { path }),
+  studyCreate: (path: string, req: { tool: string; title: string; source: string; prompt: string; llm: string }) =>
+    invoke<StudyItem>('study_create', { path, ...req }),
+  studyDelete: (path: string, id: string) => invoke<void>('study_delete', { path, id }),
   history: (path: string, conv: string) => invoke<LogEntry[]>('read_history', { path, conv }),
 };
 

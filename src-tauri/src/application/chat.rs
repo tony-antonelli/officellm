@@ -10,8 +10,9 @@ use super::plugins::PluginService;
 use super::registry::{Compilers, Hosts, Llms};
 use super::scope::ProjectScope;
 use super::skills::SkillService;
+use super::study;
 use super::suggest;
-use crate::domain::catalog::{Access, LlmInfo, RuntimeChoices, TurnOptions};
+use crate::domain::catalog::{Access, LlmInfo, RuntimeChoices, StudyItem, TurnOptions};
 use crate::domain::chat::{
     is_plain_call, permission_key, ChatEvent, FileRef, LogEntry, UsageRecord,
 };
@@ -59,6 +60,16 @@ pub struct ChatService {
     shared: Arc<Shared>,
     tools: OnceLock<ToolServer>,
     questions: Mutex<HashMap<PathBuf, (String, Vec<String>)>>,
+    study: Arc<study::Jobs>,
+}
+
+pub struct StudyRequest {
+    pub dir: PathBuf,
+    pub tool: String,
+    pub title: String,
+    pub source: String,
+    pub prompt: String,
+    pub llm: String,
 }
 
 pub struct SendTurn {
@@ -91,6 +102,7 @@ impl ChatService {
             shared: Default::default(),
             tools: OnceLock::new(),
             questions: Mutex::new(HashMap::new()),
+            study: Arc::default(),
         }
     }
 
@@ -122,6 +134,102 @@ impl ChatService {
                     ))
                 }),
         }
+    }
+
+    pub fn learn_sources(&self, dir: &Path) -> Vec<crate::domain::catalog::LearnSource> {
+        let own = self.store.source_files(dir, &["tex", "md", "typ"]);
+        super::learn::source_list(self.store.as_ref(), dir, &own)
+    }
+
+    pub fn study_list(&self, dir: &Path) -> Vec<StudyItem> {
+        self.study.list(self.store.as_ref(), dir)
+    }
+
+    pub fn study_delete(&self, dir: &Path, id: &str) -> AppResult<()> {
+        self.study.remove(self.store.as_ref(), dir, id)
+    }
+
+    pub fn study_create(&self, req: StudyRequest) -> AppResult<StudyItem> {
+        let StudyRequest {
+            dir,
+            tool,
+            title,
+            source,
+            prompt,
+            llm,
+        } = req;
+        let m = self.store.load(&dir)?;
+        if !matches!(m.kind(), "docs" | "slides") {
+            return Err(tr!(
+                "Chế độ học chỉ có ở dự án tài liệu và slide.",
+                "Learn mode is only for document and slide projects."
+            )
+            .into());
+        }
+        let runtime = self.helper_runtime(&llm)?;
+        let src = guide::sources_with_texts(self.store.as_ref(), &dir, &m);
+        let _ = guide::write_guide(self.store.as_ref(), &self.compilers, &dir, &m, &src);
+        let label = self
+            .compilers
+            .for_kind(m.kind())
+            .map(|x| x.label().to_string())
+            .unwrap_or_else(|_| m.kind().to_string());
+        let body = guide::context_body(
+            &m,
+            &src,
+            "make study material from the project",
+            runtime.id(),
+            &label,
+            &(self.clock_label)(),
+        );
+        let mut extra_dirs = vec![self.store.attachments_dir(&dir)];
+        for t in &src.present {
+            let p = Path::new(&t.path);
+            let d = if t.kind != EntryKind::File {
+                Some(p.to_path_buf())
+            } else {
+                p.parent().map(Path::to_path_buf)
+            };
+            extra_dirs.extend(d.filter(|d| !d.as_os_str().is_empty()));
+        }
+        let mut note = guide::learn_note(m.kind(), self.store.search_command().as_deref());
+        note.push_str("\n\n");
+        note.push_str(&guide::reply_language(crate::shared::language()));
+        let turn = TurnRequest {
+            dir: dir.clone(),
+            session: String::new(),
+            text: format!("{}\n\n{prompt}", guide::wrap_context(&body)),
+            files: Vec::new(),
+            extra_dirs,
+            system_note: note,
+            env: Vec::new(),
+            options: TurnOptions {
+                access: Some(Access::Plan),
+                ..TurnOptions::default()
+            }
+            .clean(),
+            tools: None,
+            learn: true,
+        };
+        let item = StudyItem {
+            id: crate::shared::new_id(),
+            tool,
+            title,
+            source,
+            prompt,
+            created: now_ms(),
+            ..StudyItem::default()
+        };
+        self.study.add(self.store.as_ref(), &dir, item.clone())?;
+        study::Job {
+            store: self.store.clone(),
+            jobs: self.study.clone(),
+            dir,
+            id: item.id.clone(),
+            runtime,
+        }
+        .spawn(turn);
+        Ok(item)
     }
 
     pub fn learn_questions(&self, dir: &Path) -> AppResult<Vec<String>> {

@@ -9,6 +9,11 @@ export type Conversation = {
 };
 export type CiteRequest = { src: string; loc: string; quote: string };
 export type CiteCheck = { ok: boolean; found: boolean; file: string; name: string; rel: string; page: number | null; line: number | null };
+export type LearnSource = { name: string; path: string; document: boolean };
+export type StudyItem = {
+  id: string; tool: string; title: string; source: string; prompt: string; created: number;
+  status: 'running' | 'done' | 'failed'; text: string; error: string;
+};
 export type Suggestion = { kind: 'skill' | 'plugin'; id: string; title: string; reason?: string };
 export type Manifest = {
   version: number; id: string; name: string; kind: string; llm: string; template: string; docTypes?: string[]; main: string; created: number;

@@ -1,8 +1,9 @@
 use std::path::{Component, Path, PathBuf};
 
 use super::guide;
-use crate::domain::catalog::{SourceFile, TextCopy, TextStatus};
+use crate::domain::catalog::{LearnSource, SourceFile, TextCopy, TextStatus};
 use crate::domain::cite::{locate, page_hint, CiteCheck, CiteRequest};
+use crate::domain::project::EntryKind;
 use crate::ports::ProjectStore;
 
 const MAX_CITES: usize = 200;
@@ -222,6 +223,53 @@ pub fn knowledge_outline(store: &dyn ProjectStore, dir: &Path) -> Vec<String> {
     }
     out.sort();
     out.dedup();
+    out
+}
+
+fn file_name(p: &str) -> String {
+    Path::new(p)
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| p.to_string())
+}
+
+pub fn source_list(store: &dyn ProjectStore, dir: &Path, own: &[SourceFile]) -> Vec<LearnSource> {
+    let mut out: Vec<LearnSource> = own
+        .iter()
+        .map(|f| LearnSource {
+            name: file_name(&f.file),
+            path: f.file.clone(),
+            document: false,
+        })
+        .collect();
+    let Ok(m) = store.load(dir) else {
+        return out;
+    };
+    let src = guide::sources_with_texts(store, dir, &m);
+    let mut docs: Vec<LearnSource> = src
+        .texts
+        .values()
+        .flatten()
+        .filter(|c| c.status == TextStatus::Ready && !c.file.is_empty())
+        .map(|c| LearnSource {
+            name: file_name(&c.source),
+            path: c.source.clone(),
+            document: true,
+        })
+        .chain(
+            src.present
+                .iter()
+                .filter(|t| t.kind == EntryKind::File && !guide_document(Path::new(&t.path)))
+                .map(|t| LearnSource {
+                    name: file_name(&t.path),
+                    path: t.path.clone(),
+                    document: true,
+                }),
+        )
+        .collect();
+    docs.sort_by(|a, b| a.name.cmp(&b.name));
+    docs.dedup_by(|a, b| a.path == b.path);
+    out.extend(docs);
     out
 }
 

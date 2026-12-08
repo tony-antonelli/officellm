@@ -16,6 +16,7 @@ const INLINE_LIMIT: u64 = 8 * 1024 * 1024;
 const RUNTIME_CSS: &str = include_str!("../../../resources/slides/runtime.css");
 const SHELL_CSS: &str = include_str!("../../../resources/slides/shell.css");
 const PLAYER_JS: &str = include_str!("../../../resources/slides/player.js");
+const MOTION_JS: &str = include_str!("../../../resources/slides/motion.js");
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
@@ -212,7 +213,7 @@ pub fn bundle(dir: &Path, m: &Manifest) -> Result<(String, Vec<String>), String>
         errors,
     } = assemble(dir, m)?;
     let html = format!(
-        "<!doctype html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>{}</title>\n<style>\n{SHELL_CSS}\n{RUNTIME_CSS}\n</style>\n<style>\n{}\n</style>\n</head>\n<body>\n{frames}<script>\n{PLAYER_JS}\n</script>\n</body>\n</html>\n",
+        "<!doctype html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>{}</title>\n<style>\n{SHELL_CSS}\n{RUNTIME_CSS}\n</style>\n<style>\n{}\n</style>\n</head>\n<body>\n{frames}<script>\n{MOTION_JS}\n{PLAYER_JS}\n</script>\n</body>\n</html>\n",
         escape(&title),
         theme
     );
@@ -296,14 +297,17 @@ Structure:
 
 The slide frame is fixed at 1920×1080 px and anything that overflows is clipped: use large type (titles ≥ 64px, body ≥ 32px), one idea per slide, at most about 6 bullet lines. `<script>` is blocked; use HTML, CSS and inline SVG for pictures, charts and diagrams. Do not load fonts or images from the network.
 
-Animation (OfficeLLM runs it, no keyframes needed):
-- `data-anim="fade|rise|zoom|pop|slide-left|slide-right|draw|none"`: entrance effect when the slide opens; `data-delay="300"` (ms) to stagger elements, `data-duration="900"` (ms) to change the speed.
-- `data-step` or `data-step="2"`: the element appears only when the presenter advances (by number, then by order in the file); combines with `data-anim`.
-- You can also write your own `@keyframes` and `animation` in CSS for custom effects, but only `data-anim`, `data-step`, `data-delay`, `data-duration` and `data-transition="fade|slide|zoom|none"` on the `.slide` carry over to PowerPoint.
+Animation (OfficeLLM runs it, no keyframes needed). The effects are the PowerPoint entrance effects, so the preview, the exported HTML and the PowerPoint file play the same thing:
+- `data-anim="appear|fade|float-in|fly-in|zoom|wipe|none"`: entrance effect when the slide opens. `float-in` rises a short distance while fading in, `fly-in` enters from outside the slide, `zoom` grows from the centre, `wipe` reveals from one side.
+- `data-from="bottom|top|left|right"`: direction for `float-in` (bottom or top), `fly-in` and `wipe`.
+- `data-delay="300"` (ms) to stagger elements, `data-duration="900"` (ms) to change the speed.
+- `data-step` or `data-step="2"`: the element appears only when the presenter advances (by number, then by order in the file); combines with `data-anim`, and animated elements inside it play on the same click.
+- `data-transition="fade|slide|zoom|wipe|none"` on the `.slide` sets the transition into that slide.
+- Put `data-anim` on the block that should move as one piece (a card, a list item, a heading). Custom `@keyframes` still play in the preview but do not carry over to PowerPoint.
 
-The user can edit a slide directly on the canvas: moving an element writes an inline `translate: Xpx Ypx`, resizing writes inline `width`/`height`, and text edits and deletions change the file itself. Keep these inline values when you change other things on the slide, and remove them only if the user asks you to re-lay out that part.
+The user can edit a slide directly on the canvas. The first move, resize or deletion on a slide pins every top-level element of that `.slide` to an absolute box (inline `position: absolute; left; top; width; height`) and marks the slide with `data-canvas`; later moves change `left`/`top` and resizes change `width`/`height`. Nested elements moved with Alt or Cmd get an inline `translate`. Text edits change the file itself. On a `data-canvas` slide, keep these inline boxes when you change other things and place new elements the same way; remove them only if the user asks you to re-lay out the slide.
 
-The user can export the deck to an editable PowerPoint file. Each element becomes a native text box or shape at its rendered position, so prefer real text, CSS boxes and inline SVG; effects such as `clip-path`, `filter`, `mask` or `backdrop-filter` turn the element into a picture there.
+The user can export the deck to an editable PowerPoint file. Each top-level element of the slide, and each animated element, becomes one PowerPoint group made of native text boxes, shapes and pictures at its rendered position, with the animation on that group. Prefer real text, CSS boxes, gradients and inline SVG; `clip-path`, `filter`, `mask` and `backdrop-filter` are not carried over.
 
 The user may select an element or mark a region on a slide and send it with a message; the message then states the slide number, the file and the element's HTML, so change exactly that spot. On every save OfficeLLM packs the whole deck into `{OUT_DIR}/{OUT_FILE}` (a single self-contained HTML file); do not edit that file."#,
             main = m.main_file()

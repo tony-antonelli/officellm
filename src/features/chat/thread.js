@@ -3,6 +3,7 @@ import { getT } from '../../shared/i18n';
 import { TextStream } from './stream.js';
 import { mathExtension } from './math.js';
 import { citeExtension, hideOpenCite } from './cite.js';
+import { readStudy, studyKind } from './study';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -15,11 +16,20 @@ marked.use({
       const safe = /^(https?:|mailto:|#|\/)/i.test(href || '') ? href : '#';
       return `<a href="${esc(safe)}" target="_blank" rel="noreferrer">${text}</a>`;
     },
+    code({ text, lang }) {
+      const kind = studyKind(lang);
+      if (!kind) return false;
+      const data = readStudy(text);
+      return data
+        ? `<div class="study" data-kind="${kind}" data-json="${esc(JSON.stringify(data))}"></div>`
+        : `<div class="study pending" data-kind="${kind}">${esc(getT().study.preparing)}</div>`;
+    },
   },
 });
 marked.use(mathExtension);
 marked.use(citeExtension);
 export const md = (s) => marked.parse(hideOpenCite(s));
+export const mdInline = (s) => marked.parseInline(hideOpenCite(String(s ?? '')));
 
 let projectRoot = '';
 export const setProjectRoot = (p) => { projectRoot = String(p || '').replace(/\/$/, '') + '/'; };

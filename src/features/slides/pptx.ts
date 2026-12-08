@@ -1,93 +1,15 @@
-import { prepareDocument, SLIDE_H, SLIDE_W, slideDocument, stepsOf, transitionOf, type DeckData } from './deck';
-import { kindOf, retime, TAG_BASE, type Item, type Plan } from './timing';
+import { SLIDE_H, SLIDE_W, slideDocument, transitionOf, type DeckData } from './deck';
+import { slidePart, type OwnerCue, type OwnerPlan, type SlidePart } from './drawing';
+import { normalizeForPptx } from './fidelity';
+import { motion } from './motion';
+import { buildScene } from './scene';
 
-const TRANSITIONS: Record<string, string> = { fade: 'fade', push: 'push', wipe: 'wipe', zoom: 'zoom', slide: 'push', none: '' };
-const WIDE_W = 13.333;
-const WIDE_H = 7.5;
-const DEFAULT_DUR = 700;
-const TOKEN = /"((?:[^"\\]|\\.)*)"|counters?\(\s*[\w-]+\s*(?:,\s*([\w-]+)\s*)?\)/g;
+const MIME = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+const REL_IMAGE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/image';
+const TYPES: Record<string, string> = { png: 'image/png', jpeg: 'image/jpeg', gif: 'image/gif', svg: 'image/svg+xml' };
+const EMPTY_RELS = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>';
 
-const ms = (v: string | null) => Math.max(0, Math.round(parseFloat(v || '') || 0));
-
-function numeral(n: number, style = 'decimal') {
-  if (style === 'decimal-leading-zero') return String(n).padStart(2, '0');
-  if (style === 'lower-alpha' || style === 'lower-latin') return String.fromCharCode(96 + n);
-  if (style === 'upper-alpha' || style === 'upper-latin') return String.fromCharCode(64 + n);
-  return String(n);
-}
-
-function counters(doc: Document) {
-  const win = doc.defaultView!;
-  const fixes: [HTMLElement, string, string][] = [];
-  doc.querySelectorAll<HTMLElement>('.slide *').forEach((el) => {
-    for (const pseudo of ['::before', '::after']) {
-      const content = win.getComputedStyle(el, pseudo).content;
-      if (!content || !content.includes('counter(')) continue;
-      const index = el.parentElement ? [...el.parentElement.children].filter((c) => c.tagName === el.tagName).indexOf(el) + 1 : 1;
-      const text = [...content.matchAll(TOKEN)].map((m) => (m[0].startsWith('"') ? m[1].replace(/\\(.)/g, '$1') : numeral(index, m[2]))).join('');
-      fixes.push([el, pseudo, text]);
-    }
-  });
-  if (!fixes.length) return;
-  const css = fixes.map(([el, pseudo, text], i) => {
-    el.setAttribute(`data-ol-c${i}`, '');
-    return `[data-ol-c${i}]${pseudo}{content:${JSON.stringify(text)} !important}`;
-  }).join('');
-  const st = doc.createElement('style');
-  st.textContent = css;
-  doc.head.appendChild(st);
-}
-
-function splitLists(doc: Document) {
-  doc.querySelectorAll('ul, ol').forEach((list) => {
-    if (!list.querySelector(':scope > li[data-step], :scope > li[data-anim]')) return;
-    const pin = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    pin.setAttribute('width', '0');
-    pin.setAttribute('height', '0');
-    pin.setAttribute('style', 'position:absolute;width:0;height:0;overflow:hidden');
-    list.appendChild(pin);
-  });
-}
-
-export function markForPptx(doc: Document): { root: HTMLElement; plan: Plan } | null {
-  const root = doc.querySelector<HTMLElement>('.slide');
-  if (!root) return null;
-  doc.querySelectorAll('.notes').forEach((n) => n.setAttribute('data-pptx-notes', ''));
-  counters(doc);
-  splitLists(doc);
-  const steps = stepsOf(doc);
-  const stepSet = new Set(steps);
-  const moving = [...doc.querySelectorAll<HTMLElement>('[data-anim],[data-step]')].filter((el) => !el.closest('.notes'));
-  const items = new Map<HTMLElement, Item>();
-  moving.forEach((el, tag) => {
-    const kind = kindOf(el.getAttribute('data-anim'));
-    if (kind === 'none' && !stepSet.has(el)) return;
-    el.classList.add('fade-in', 'animate-trigger-with', `animate-duration-[${TAG_BASE + tag}]`);
-    items.set(el, { tag, kind, dur: ms(el.getAttribute('data-duration')) || DEFAULT_DUR, delay: ms(el.getAttribute('data-delay')) });
-  });
-  const owner = (el: HTMLElement) => steps.find((s) => s !== el && s.contains(el));
-  const plan: Plan = { auto: [], steps: steps.map((s) => (items.has(s) ? [items.get(s)!] : [])) };
-  for (const [el, it] of items) {
-    if (stepSet.has(el)) continue;
-    const host = owner(el);
-    if (host) plan.steps[steps.indexOf(host)].push(it);
-    else plan.auto.push(it);
-  }
-  const tr = TRANSITIONS[transitionOf(doc)] ?? 'fade';
-  if (tr) root.classList.add(`slide-transition-${tr}`);
-  return { root, plan };
-}
-
-async function polish(blob: Blob, plans: Plan[]) {
-  const { default: JSZip } = await import('jszip');
-  const zip = await JSZip.loadAsync(await blob.arrayBuffer());
-  for (const [i, plan] of plans.entries()) {
-    const name = `ppt/slides/slide${i + 1}.xml`;
-    const f = zip.file(name);
-    if (f) zip.file(name, retime(await f.async('string'), plan));
-  }
-  return zip.generateAsync({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', compression: 'DEFLATE' });
-}
+type Built = { part: SlidePart; notes: string };
 
 function mount(html: string): Promise<HTMLIFrameElement> {
   return new Promise((resolve, reject) => {
@@ -107,30 +29,77 @@ async function settle(doc: Document) {
   await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
 }
 
-export async function deckToPptx(data: DeckData, dir: string, onProgress?: (done: number, total: number) => void): Promise<Blob> {
-  const { exportToPptx } = await import('dom-to-pptx');
-  const slides = data.slides.filter((s) => !s.missing);
-  const frames: HTMLIFrameElement[] = [];
-  try {
-    const roots: HTMLElement[] = [];
-    const plans: Plan[] = [];
-    for (const [i, s] of slides.entries()) {
-      const f = await mount(slideDocument(s, data.theme, dir));
-      frames.push(f);
-      const doc = f.contentDocument!;
-      prepareDocument(doc);
-      doc.body.classList.add('ol-static');
-      await settle(doc);
-      const marked = markForPptx(doc);
-      if (marked) { roots.push(marked.root); plans.push(marked.plan); }
-      onProgress?.(i + 1, slides.length);
-    }
-    const out = await exportToPptx(roots, {
-      skipDownload: true, width: WIDE_W, height: WIDE_H, svgAsVector: true, autoEmbedFonts: false,
-      lang: document.documentElement.lang || 'vi-VN',
-    });
-    return await polish(out as Blob, plans);
-  } finally {
-    frames.forEach((f) => f.remove());
+function planOf(root: HTMLElement, owners: HTMLElement[]): OwnerPlan {
+  const p = motion.plan(root);
+  const cue = (el: HTMLElement): OwnerCue[] => {
+    const owner = owners.indexOf(el);
+    const anim = motion.parse(el);
+    if (owner < 0 || !anim) return [];
+    return [{ owner, cue: { anim, tracks: motion.tracks(anim, motion.boxOf(el, root)) } }];
+  };
+  return { auto: p.auto.flatMap(cue), steps: p.steps.map((g) => g.flatMap(cue)) };
+}
+
+export async function slideToPart(doc: Document, index: number, lang: string): Promise<Built | null> {
+  doc.body.classList.add('ol-static');
+  await settle(doc);
+  normalizeForPptx(doc);
+  await settle(doc);
+  const root = doc.querySelector<HTMLElement>('.slide');
+  if (!root) return null;
+  const scene = await buildScene(root);
+  return { part: slidePart(scene, planOf(root, scene.owners), transitionOf(doc), index, lang), notes: scene.notes };
+}
+
+async function pack(built: Built[], title: string) {
+  const { default: PptxGenJS } = await import('pptxgenjs');
+  const { default: JSZip } = await import('jszip');
+  const pres = new PptxGenJS();
+  pres.defineLayout({ name: 'OL169', width: 12192000 / 914400, height: 6858000 / 914400 });
+  pres.layout = 'OL169';
+  if (title) pres.title = title;
+  for (const b of built) {
+    const s = pres.addSlide();
+    if (b.notes) s.addNotes(b.notes);
   }
+  const shell = (await pres.write({ outputType: 'arraybuffer' })) as ArrayBuffer;
+  const zip = await JSZip.loadAsync(shell);
+  const exts = new Set<string>();
+  for (const [i, { part }] of built.entries()) {
+    const n = i + 1;
+    zip.file(`ppt/slides/slide${n}.xml`, part.xml);
+    const relPath = `ppt/slides/_rels/slide${n}.xml.rels`;
+    const old = (await zip.file(relPath)?.async('string')) ?? EMPTY_RELS;
+    const keep = [...old.matchAll(/<Relationship\b[^>]*\/>/g)].map((m) => m[0]).filter((r) => !r.includes(`Type="${REL_IMAGE}"`));
+    const ours = part.rels.map((r) => `<Relationship Id="${r.id}" Type="${REL_IMAGE}" Target="${r.target}"/>`);
+    zip.file(relPath, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${[...keep, ...ours].join('')}</Relationships>`);
+    for (const m of part.media) {
+      zip.file(`ppt/media/${m.name}`, m.data);
+      exts.add(m.name.slice(m.name.lastIndexOf('.') + 1));
+    }
+  }
+  const ctFile = zip.file('[Content_Types].xml');
+  if (ctFile) {
+    const ct = await ctFile.async('string');
+    const add = [...exts].filter((e) => TYPES[e] && !new RegExp(`Extension="${e}"`, 'i').test(ct)).map((e) => `<Default Extension="${e}" ContentType="${TYPES[e]}"/>`).join('');
+    if (add) zip.file('[Content_Types].xml', ct.replace(/<Types\b[^>]*>/, (m) => m + add));
+  }
+  return zip.generateAsync({ type: 'blob', mimeType: MIME, compression: 'DEFLATE' });
+}
+
+export async function deckToPptx(data: DeckData, dir: string, onProgress?: (done: number, total: number) => void): Promise<Blob> {
+  const slides = data.slides.filter((s) => !s.missing);
+  const lang = document.documentElement.lang?.startsWith('en') ? 'en-US' : 'vi-VN';
+  const built: Built[] = [];
+  for (const [i, s] of slides.entries()) {
+    const f = await mount(slideDocument(s, data.theme, dir));
+    try {
+      const out = await slideToPart(f.contentDocument!, i + 1, lang);
+      if (out) built.push(out);
+    } finally {
+      f.remove();
+    }
+    onProgress?.(i + 1, slides.length);
+  }
+  return pack(built, data.deck?.title || '');
 }

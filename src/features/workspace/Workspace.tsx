@@ -15,7 +15,7 @@ import ShareMenu from '../sync/SyncButton';
 import { usePackage } from '../packages/usePackage';
 import type { Comment, Conversation, FileRef, Llm, Peer, Resource, TurnOptions } from '../../shared/types';
 import { AppFrame, type RailBadge } from '../../shared/ui/Frame';
-import { IChat, IChevron, ICode, IExpand, IFloat, IHistory, IImage, IPlus, ISidebar, IPlug, ISkill, ITruth } from '../../shared/ui/Icons';
+import { IBook, IChat, IChevron, ICode, IExpand, IFloat, IHistory, IImage, IPlus, ISidebar, IPlug, ISkill, ITruth } from '../../shared/ui/Icons';
 import { RBook, REdit } from '../../shared/ui/RailIcons';
 import { useOpenSettings } from '../../shared/ui/SettingsContext';
 import { useTabActive, useTabActiveRef } from '../../shared/ui/TabContext';
@@ -24,6 +24,7 @@ import PluginsManager from '../plugins/PluginsManager';
 import SourceView, { EMPTY_SOURCE, type SourceState } from '../editor/SourceView';
 import ChatView from '../chat/ChatView';
 import HistoryView from '../history/HistoryView';
+import StudyView from '../study/StudyView';
 import CollabPanel from '../collab/CollabPanel';
 import { filesToAttachments, resourceAttachment, type Attachment, type Display } from '../chat/attachments';
 import { useChatSessions } from '../chat/useChatSessions';
@@ -333,10 +334,11 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
     setView({ kind: 'chat', conv: last?.id ?? null });
   };
   useEffect(() => {
+    if (!learn && view.kind === 'study') { setView({ kind: 'chat', conv: activeConv }); return; }
     if (!learn || !m) return;
-    if (view.kind !== 'chat' && view.kind !== 'source') { setView({ kind: 'chat', conv: activeConv }); return; }
+    if (view.kind !== 'chat' && view.kind !== 'source' && view.kind !== 'study') { setView({ kind: 'chat', conv: activeConv }); return; }
     const c = activeConv ? m.conversations.find((x) => x.id === activeConv) : null;
-    if (c && !c.learn) openChat(null);
+    if (c && !c.learn) { if (view.kind === 'study') setKeptConv(null); else openChat(null); }
   }, [learn, view.kind, activeConv]);
   const quoteWords = (q: string) => q.split('…')[0]
     .replace(/\\[a-zA-Z]+\*?(\[[^\]]*\])?/g, ' ').replace(/[{}$~\\%&_^#]/g, ' ')
@@ -443,7 +445,7 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
           path={path} m={m} llms={llms} chatBadge={chatBadge}
           onHome={onHome} panelOpen={panel.open} current={collabMain ? 'collab' : view.kind} onMode={(next) => { if (collabMain) setCollab(false); switchMode(next); }}
           onLibrary={(kind) => { setCollab(false); setView({ kind }); }}
-          learn={learn}
+          learn={learn} onStudy={() => { setCollab(false); setView({ kind: 'study' }); }}
           collab={shared ? { open: collab, onToggle: () => setCollab((open) => { if (!open) setCommentNonce((n) => n + 1); return !open; }) } : undefined}
         />
       )}
@@ -473,6 +475,7 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
               : view.kind === 'history' ? <><IHistory /> {t.history.title}</>
               : view.kind === 'skills' ? <><ISkill /> {t.skills.title}</>
               : view.kind === 'plugins' ? <><IPlug /> {t.plugins.title}</>
+              : view.kind === 'study' ? <><IBook /> {t.study.title}</>
               : view.kind === 'source' ? <><ICode /> {t.editor.title}</> : <><IImage /> {t.library.resources}</>}
           </header>
           {error && <div className="banner err" onClick={() => setError('')}>{error}</div>}
@@ -483,6 +486,8 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
           {view.kind === 'history' && <HistoryView path={path} m={m} build={build} busy={ownBusy !== ''} cloud={!!sync?.cloudId} onError={setError} />}
           {view.kind === 'skills' && <div className="skills-view"><SkillsManager project={path} docTypes={projectDocTypes(m, docTypes)} onOpenGlobal={() => openSettings('skills')} /></div>}
           {view.kind === 'plugins' && <div className="skills-view"><PluginsManager project={path} onOpenGlobal={() => openSettings('plugins')} /></div>}
+          {view.kind === 'study' && <StudyView path={path} llm={draftLlm || m.llm} item={view.item} onItem={(item) => setView({ kind: 'study', item })} onCite={openCite}
+            onAsk={(q) => { setView({ kind: 'chat', conv: activeConv }); void kickoff(q); }} />}
           {view.kind === 'resources' && <ResourcesView path={path} m={m} setM={setManifest} pending={pending} setPending={setPending} onUse={attachResource} />}
           </fieldset>
           </>}

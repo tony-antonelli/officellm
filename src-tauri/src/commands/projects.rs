@@ -184,6 +184,55 @@ pub async fn verify_citations(
 }
 
 #[tauri::command]
+pub async fn learn_sources(
+    s: State<'_, AppState>,
+    path: String,
+) -> AppResult<Vec<crate::domain::catalog::LearnSource>> {
+    let s = s.inner().clone();
+    super::off_ui(move || Ok(s.chats.learn_sources(Path::new(&path)))).await
+}
+
+#[tauri::command]
+pub async fn study_list(
+    s: State<'_, AppState>,
+    path: String,
+) -> AppResult<Vec<crate::domain::catalog::StudyItem>> {
+    let s = s.inner().clone();
+    super::off_ui(move || Ok(s.chats.study_list(Path::new(&path)))).await
+}
+
+#[tauri::command]
+pub async fn study_create(
+    s: State<'_, AppState>,
+    path: String,
+    tool: String,
+    title: String,
+    source: String,
+    prompt: String,
+    llm: String,
+) -> AppResult<crate::domain::catalog::StudyItem> {
+    let s = s.inner().clone();
+    super::off_ui(move || {
+        s.chats
+            .study_create(crate::application::chat::StudyRequest {
+                dir: PathBuf::from(path),
+                tool,
+                title,
+                source,
+                prompt,
+                llm,
+            })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn study_delete(s: State<'_, AppState>, path: String, id: String) -> AppResult<()> {
+    let s = s.inner().clone();
+    super::off_ui(move || s.chats.study_delete(Path::new(&path), &id)).await
+}
+
+#[tauri::command]
 pub async fn learn_questions(s: State<'_, AppState>, path: String) -> AppResult<Vec<String>> {
     let s = s.inner().clone();
     super::off_ui(move || s.chats.learn_questions(Path::new(&path))).await

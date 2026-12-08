@@ -12,7 +12,7 @@ use super::registry::{Compilers, Hosts, Llms};
 use super::skills::SkillService;
 use crate::domain::agent::{SessionStatus, ENV_SESSION};
 use crate::domain::build::{BuildState, BuildStatus};
-use crate::domain::catalog::{Access, LlmInfo, TurnOptions};
+use crate::domain::catalog::{Access, LlmInfo, StudyStatus, TurnOptions};
 use crate::domain::chat::ChatEvent;
 use crate::domain::history::Origin;
 use crate::domain::skill::MarketSkill;
@@ -398,6 +398,30 @@ fn create_build_and_chat() {
     assert_eq!(llm.options.lock().unwrap()[2].access, Some(Access::Plan));
     let note = llm.notes.lock().unwrap()[2].clone();
     assert!(note.contains("Learn mode") && note.contains("[[cite|"));
+    let sources = chats.learn_sources(&dir);
+    assert!(!sources.is_empty());
+    assert!(sources.iter().all(|x| !x.document && !x.name.contains('/')));
+
+    let item = chats
+        .study_create(super::chat::StudyRequest {
+            dir: dir.clone(),
+            tool: "guide".into(),
+            title: "Đề cương".into(),
+            source: String::new(),
+            prompt: "Make a study guide".into(),
+            llm: "fake".into(),
+        })
+        .unwrap();
+    assert_eq!(chats.study_list(&dir)[0].id, item.id);
+    wait_until("tài liệu học xong", Duration::from_secs(5), || {
+        chats.study_list(&dir)[0].status == StudyStatus::Done
+    });
+    let done = chats.study_list(&dir).remove(0);
+    assert_eq!(done.text, "Đã sửa.");
+    assert_eq!(llm.options.lock().unwrap()[3].access, Some(Access::Plan));
+    assert!(llm.seen.lock().unwrap()[3].ends_with("Make a study guide"));
+    chats.study_delete(&dir, &item.id).unwrap();
+    assert!(chats.study_list(&dir).is_empty());
 
     projects
         .apply(

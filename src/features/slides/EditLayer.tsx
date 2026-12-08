@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
-import { atPath, pathOf, px, translateOf, unresolve, type Edit } from './canvas';
+import { applyPins, atPath, freezePins, frozen, isBlock, pathOf, px, translateOf, unresolve, type Edit, type Pin } from './canvas';
 
 type Box = { x: number; y: number; w: number; h: number };
 type Handle = 'move' | 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
@@ -17,6 +17,23 @@ function target(el: Element | null): HTMLElement | null {
   if (!cur || !cur.closest('.slide') || cur.classList.contains('slide') || cur.closest('.notes')) return null;
   return cur;
 }
+
+function block(el: HTMLElement | null): HTMLElement | null {
+  let cur = el;
+  while (cur && cur.parentElement && !cur.parentElement.classList.contains('slide')) cur = cur.parentElement;
+  return cur && cur.parentElement ? cur : null;
+}
+
+const absolute = (el: HTMLElement) => isBlock(el) && frozen(el.parentElement!);
+
+const posOf = (el: HTMLElement): [number, number] => (absolute(el) ? [parseFloat(el.style.left) || 0, parseFloat(el.style.top) || 0] : translateOf(el));
+
+function place(el: HTMLElement, [x, y]: [number, number]) {
+  if (absolute(el)) { el.style.left = px(x); el.style.top = px(y); }
+  else el.style.translate = `${px(x)} ${px(y)}`;
+}
+
+const placeProps = (el: HTMLElement): Record<string, string> => (absolute(el) ? { left: el.style.left, top: el.style.top } : { translate: el.style.translate });
 
 const boxOf = (el: Element): Box => {
   const r = el.getBoundingClientRect();
@@ -47,6 +64,7 @@ export default function EditLayer({ doc, tick, scale, dir, live, onEdit, onUndo 
   const [editing, setEditing] = useState(false);
   const drag = useRef<Drag | null>(null);
   const layer = useRef<HTMLDivElement>(null);
+  const pins = useRef<Pin[]>([]);
   const selRef = useRef(sel);
   selRef.current = sel;
 
@@ -60,15 +78,30 @@ export default function EditLayer({ doc, tick, scale, dir, live, onEdit, onUndo 
     const r = layer.current!.getBoundingClientRect();
     return { x: (e.clientX - r.left) / scale, y: (e.clientY - r.top) / scale };
   };
-  const at = (e: { clientX: number; clientY: number }) => {
+  const at = (e: { clientX: number; clientY: number; altKey?: boolean; metaKey?: boolean }, deep = false) => {
     if (!doc) return null;
     const p = local(e);
-    return target(doc.elementFromPoint(p.x, p.y));
+    const hit = target(doc.elementFromPoint(p.x, p.y));
+    return deep || e.altKey || e.metaKey ? hit : block(hit);
+  };
+
+  const freeze = () => {
+    const slide = doc?.querySelector<HTMLElement>('.slide');
+    if (!slide || frozen(slide)) return;
+    const list = freezePins(slide);
+    applyPins(slide, list);
+    pins.current = [...pins.current, ...list];
+  };
+
+  const takePins = () => {
+    const out = pins.current;
+    pins.current = [];
+    return out.length ? out : undefined;
   };
 
   const commitStyle = (el: HTMLElement, props: Record<string, string>) => {
     const tag = el.tagName.toLowerCase();
-    void onEdit({ kind: 'style', path: pathOf(el), tag, props });
+    void onEdit({ kind: 'style', path: pathOf(el), tag, props, freeze: takePins() });
   };
 
   const finishText = () => {
@@ -118,22 +151,24 @@ export default function EditLayer({ doc, tick, scale, dir, live, onEdit, onUndo 
       if (!el) return;
       if (e.key === 'Delete' || e.key === 'Backspace') {
         e.preventDefault();
+        freeze();
         const path = pathOf(el);
         const tag = el.tagName.toLowerCase();
         el.remove();
         setSel(null);
-        void onEdit({ kind: 'remove', path, tag });
+        void onEdit({ kind: 'remove', path, tag, freeze: takePins() });
       } else if (e.key === 'Enter') { e.preventDefault(); startText(el); }
       else if (e.key === 'Escape') setSel(null);
       else if (e.key.startsWith('Arrow')) {
         e.preventDefault();
         const step = e.shiftKey ? 10 : 1;
-        const [tx, ty] = translateOf(el);
+        freeze();
+        const [tx, ty] = posOf(el);
         const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
         const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
-        el.style.translate = `${px(tx + dx)} ${px(ty + dy)}`;
+        place(el, [tx + dx, ty + dy]);
         refresh();
-        commitStyle(el, { translate: el.style.translate });
+        commitStyle(el, placeProps(el));
       }
     };
     window.addEventListener('keydown', k);
@@ -151,7 +186,7 @@ export default function EditLayer({ doc, tick, scale, dir, live, onEdit, onUndo 
     }
     if (!el) return;
     const p = local(e);
-    drag.current = { handle, x0: p.x, y0: p.y, t0: translateOf(el), w0: el.offsetWidth, h0: el.offsetHeight, moved: false };
+    drag.current = { handle, x0: p.x, y0: p.y, t0: [0, 0], w0: el.offsetWidth, h0: el.offsetHeight, moved: false };
     layer.current?.setPointerCapture(e.pointerId);
   };
 
@@ -164,11 +199,17 @@ export default function EditLayer({ doc, tick, scale, dir, live, onEdit, onUndo 
     let dx = p.x - d.x0;
     let dy = p.y - d.y0;
     if (!d.moved && Math.abs(dx) + Math.abs(dy) < 3) return;
+    if (!d.moved) {
+      freeze();
+      d.t0 = posOf(el);
+      d.w0 = el.offsetWidth;
+      d.h0 = el.offsetHeight;
+    }
     d.moved = true;
     setHover(null);
     if (d.handle === 'move') {
       if (e.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
-      el.style.translate = `${px(d.t0[0] + dx)} ${px(d.t0[1] + dy)}`;
+      place(el, [d.t0[0] + dx, d.t0[1] + dy]);
     } else {
       let w = d.w0;
       let h = d.h0;
@@ -181,7 +222,7 @@ export default function EditLayer({ doc, tick, scale, dir, live, onEdit, onUndo 
       if (d.handle.includes('e') || d.handle.includes('w')) el.style.width = px(Math.max(MIN, w));
       if (d.handle.includes('n') || d.handle.includes('s')) el.style.height = px(Math.max(MIN, h));
       if (e.shiftKey && d.handle.length === 2) el.style.height = px(Math.max(MIN, h));
-      if (tx !== d.t0[0] || ty !== d.t0[1]) el.style.translate = `${px(tx)} ${px(ty)}`;
+      if (tx !== d.t0[0] || ty !== d.t0[1]) place(el, [tx, ty]);
     }
     setBox(boxOf(el));
   };
@@ -191,13 +232,13 @@ export default function EditLayer({ doc, tick, scale, dir, live, onEdit, onUndo 
     drag.current = null;
     const el = element();
     if (!d || !d.moved || !el) return;
-    const props: Record<string, string> = { translate: el.style.translate };
+    const props = placeProps(el);
     if (d.handle !== 'move') { props.width = el.style.width; props.height = el.style.height; }
     commitStyle(el, props);
   };
 
   const dbl = (e: React.MouseEvent) => {
-    const hit = at(e);
+    const hit = at(e, true);
     if (!hit) return;
     setSel(pathOf(hit));
     startText(hit);

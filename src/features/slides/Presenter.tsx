@@ -3,7 +3,8 @@ import { createPortal } from 'react-dom';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { useT } from '../../shared/i18n';
 import { IBack, IClose, IForward } from '../../shared/ui/Icons';
-import { SLIDE_H, SLIDE_W, stepsOf, transitionOf, type DeckData } from './deck';
+import { SLIDE_H, SLIDE_W, transitionOf, type DeckData } from './deck';
+import type { Stage } from './motion';
 import SlideFrame from './SlideFrame';
 import { useWheelStep } from './useWheelStep';
 
@@ -18,8 +19,7 @@ export default function Presenter({ data, dir, start, onClose }: {
   const [notes, setNotes] = useState(false);
   const [black, setBlack] = useState(false);
   const [transition, setTransition] = useState('fade');
-  const doc = useRef<Document | null>(null);
-  const step = useRef(0);
+  const stage = useRef<Stage | null>(null);
   const fromEnd = useRef(false);
   const atRef = useRef(at);
   atRef.current = at;
@@ -49,13 +49,13 @@ export default function Presenter({ data, dir, start, onClose }: {
   }, [onClose]);
 
   const onDoc = useCallback((d: Document | null) => {
-    doc.current = d;
-    if (!d) return;
-    const list = stepsOf(d);
-    step.current = fromEnd.current ? list.length : 0;
+    if (d) setTransition(transitionOf(d));
+  }, []);
+
+  const onStage = useCallback((s: Stage | null) => {
+    stage.current = s;
+    s?.open(fromEnd.current);
     fromEnd.current = false;
-    list.forEach((el, i) => el.classList.toggle('ol-shown', i < step.current));
-    setTransition(transitionOf(d));
   }, []);
 
   const go = useCallback((i: number, end = false) => {
@@ -66,16 +66,12 @@ export default function Presenter({ data, dir, start, onClose }: {
   }, [slides.length]);
 
   const next = useCallback(() => {
-    const d = doc.current;
-    const list = d ? stepsOf(d) : [];
-    if (step.current < list.length) { list[step.current].classList.add('ol-shown'); step.current += 1; return; }
+    if (stage.current?.next()) return;
     go(atRef.current + 1);
   }, [go]);
 
   const prev = useCallback(() => {
-    const d = doc.current;
-    const list = d ? stepsOf(d) : [];
-    if (step.current > 0) { step.current -= 1; list[step.current].classList.remove('ol-shown'); return; }
+    if (stage.current?.prev()) return;
     go(atRef.current - 1, true);
   }, [go]);
 
@@ -105,7 +101,7 @@ export default function Presenter({ data, dir, start, onClose }: {
       onClick={(e) => { if ((e.target as HTMLElement).closest('.presenter-hud')) return; next(); }}
       onContextMenu={(e) => { e.preventDefault(); prev(); }}>
       <div className={`presenter-stage tr-${transition}`} key={at}>
-        <SlideFrame slide={slide} theme={data.theme} dir={dir} width={width} mode="present" onDoc={onDoc} />
+        <SlideFrame slide={slide} theme={data.theme} dir={dir} width={width} mode="present" onDoc={onDoc} onStage={onStage} />
       </div>
       {black && <div className="presenter-black" />}
       {notes && (
