@@ -21,6 +21,9 @@ export type Bindings = {
   FREE_ROUTER_MODEL?: string;
   FREE_PER_MINUTE?: string;
   FREE_PER_DAY?: string;
+  RUNTIME?: Fetcher;
+  ANTHROPIC_API_KEY?: string;
+  AGENT_MODEL?: string;
 };
 
 export type User = {

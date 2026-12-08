@@ -569,3 +569,25 @@ describe('shared slide files', () => {
     expect((await app.request(`${BASE}/v1/shared/${on.token}/file`, {}, env)).status).toBe(200);
   });
 });
+
+describe('cloud agent', () => {
+  it('keeps conversations per project and needs the runtime to run a turn', async () => {
+    const a = await user('agent-owner');
+    const p = await (await a.json('/v1/projects', 'POST', { name: 'Agent' })).json() as { id: string };
+    const conv = await (await a.json(`/v1/projects/${p.id}/agent/conversations`, 'POST', { purpose: 'chat' })).json() as { id: string; llm: string };
+    expect(conv.llm).toBe('cloud');
+    const list = await (await a.call(`/v1/projects/${p.id}/agent/conversations`)).json() as { conversations: { id: string }[] };
+    expect(list.conversations.map((c) => c.id)).toEqual([conv.id]);
+    const log = await (await a.call(`/v1/projects/${p.id}/agent/conversations/${conv.id}/log`)).json() as { log: unknown[] };
+    expect(log.log).toEqual([]);
+    const turn = await a.json(`/v1/projects/${p.id}/agent/conversations/${conv.id}/turn`, 'POST', { prompt: 'hi' });
+    expect(turn.status).toBe(503);
+    const b = await user('agent-stranger');
+    expect((await b.call(`/v1/projects/${p.id}/agent/conversations`)).status).toBe(404);
+  });
+
+  it('rejects the model proxy without a live run token', async () => {
+    const res = await app.request(`${BASE}/v1/agent/anthropic/v1/messages`, { method: 'POST', headers: { 'x-api-key': 'olm_run_aaaaaaaaaaaaaaaaaaaaaaaa' }, body: '{}' }, { ...env, ANTHROPIC_API_KEY: 'k' });
+    expect(res.status).toBe(401);
+  });
+});

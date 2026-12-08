@@ -1,0 +1,27 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "officellm-runtime",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "observability": { "enabled": true },
+  "workers_dev": false,
+  "containers": [{ "class_name": "Box", "image": "./box/Dockerfile", "max_instances": 5, "instance_type": "standard" }],
+  "durable_objects": { "bindings": [{ "name": "BOX", "class_name": "Box" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Box"] }],
+  "env": {
+    "staging": {
+      "name": "officellm-runtime-staging",
+      "workers_dev": false,
+      "containers": [{ "class_name": "Box", "image": "./box/Dockerfile", "max_instances": 3, "instance_type": "standard" }],
+      "durable_objects": { "bindings": [{ "name": "BOX", "class_name": "Box" }] },
+      "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Box"] }]
+    },
+    "production": {
+      "name": "officellm-runtime-production",
+      "workers_dev": false,
+      "containers": [{ "class_name": "Box", "image": "./box/Dockerfile", "max_instances": 20, "instance_type": "standard" }],
+      "durable_objects": { "bindings": [{ "name": "BOX", "class_name": "Box" }] },
+      "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Box"] }]
+    }
+  }
+}

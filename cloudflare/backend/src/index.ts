@@ -13,6 +13,7 @@ import { appReleases, releasesAdmin } from './routes/releases';
 import { invites, projects } from './routes/projects';
 import { shared } from './routes/shared';
 import { notifications } from './routes/notifications';
+import { agentProxy } from './routes/agent';
 import { free } from './routes/free';
 import { LOGO_PNG } from './logo';
 
@@ -59,6 +60,7 @@ app.route('/v1/files', files);
 app.route('/v1/market', market);
 app.route('/v1/market', catalog);
 app.route('/v1/market', plugins);
+app.route('/v1/agent', agentProxy);
 app.route('/v1/projects', projects);
 app.route('/v1/invites', invites);
 app.route('/v1/notifications', notifications);

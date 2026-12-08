@@ -913,3 +913,239 @@ invites.post('/accept', async (c) => {
   const role = existing && RANK[existing.role] >= RANK[invite.role] ? existing.role : invite.role;
   return c.json(describeProject(project, role));
 });
+
+const AGENT_RUN_PREFIX = 'olm_run_';
+const AGENT_RUN_TTL = 3600;
+const AGENT_MAX_BYTES = 80 * 1024 * 1024;
+const AGENT_MAX_PROMPT = 40_000;
+const CONV_ID = /^[A-Za-z0-9_-]{6,64}$/;
+const agentKey = (projectId: string, rest: string) => `projects/${projectId}/agent/${rest}`;
+const runKey = (token: string) => `agentrun:${token}`;
+
+type AgentDone = { code: number | null; stderr: string; changed: Record<string, string>; deleted: string[]; session: string | null; sessionLog: string | null };
+
+type AgentConversation = {
+  id: string; title: string; purpose: string; llm: string; sessionId: string;
+  created: number; updated: number; pinned: boolean; archived: boolean; last: string; learn?: boolean;
+};
+
+async function readJson<T>(env: Bindings, key: string, fallback: T): Promise<T> {
+  const obj = await env.BUCKET.get(key);
+  if (!obj) return fallback;
+  try { return JSON.parse(await obj.text()) as T; } catch { return fallback; }
+}
+
+const conversations = (env: Bindings, projectId: string) => readJson<AgentConversation[]>(env, agentKey(projectId, 'conversations.json'), []);
+const saveConversations = (env: Bindings, projectId: string, list: AgentConversation[]) =>
+  env.BUCKET.put(agentKey(projectId, 'conversations.json'), JSON.stringify(list), { httpMetadata: { contentType: 'application/json' } });
+
+async function blobBytes(env: Bindings, projectId: string, hash: string) {
+  const obj = await env.BUCKET.get(blobKey(projectId, hash));
+  if (!obj) return null;
+  if (obj.customMetadata?.encoding !== GZIP) return new Uint8Array(await obj.arrayBuffer());
+  return new Uint8Array(await new Response(obj.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+}
+
+const toBase64 = (bytes: Uint8Array) => {
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+};
+const fromBase64 = (b64: string) => Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
+
+function systemNote(name: string, kind: string, main: string) {
+  return [
+    `Bạn là trợ lý viết tài liệu của OfficeLLM, đang làm việc trên dự án "${name}" (loại ${kind}) trên cloud.`,
+    main ? `Tệp chính: ${main}.` : '',
+    'Thư mục hiện tại là toàn bộ dự án. Đọc và sửa tệp trực tiếp bằng công cụ có sẵn; không có shell và không có mạng.',
+    'Khi xong, tóm tắt ngắn gọn những gì đã thay đổi. Trả lời bằng ngôn ngữ người dùng dùng.',
+  ].filter(Boolean).join('\n');
+}
+
+projects.get('/:id/agent/conversations', async (c) => {
+  const a = await access(c, 'viewer');
+  if (a instanceof Response) return a;
+  return c.json({ conversations: await conversations(c.env, a.project.id) });
+});
+
+projects.post('/:id/agent/conversations', async (c) => {
+  const a = await access(c, 'editor');
+  if (a instanceof Response) return a;
+  const body = await c.req.json<{ purpose?: unknown; title?: unknown; learn?: unknown }>().catch(() => null);
+  const now = Date.now();
+  const conv: AgentConversation = {
+    id: `c_${randomToken(12)}`,
+    title: typeof body?.title === 'string' ? body.title.slice(0, 120) : '',
+    purpose: typeof body?.purpose === 'string' ? body.purpose.slice(0, 40) : 'chat',
+    llm: 'cloud', sessionId: '', created: now, updated: now, pinned: false, archived: false, last: '',
+    ...(body?.learn === true ? { learn: true } : {}),
+  };
+  const list = await conversations(c.env, a.project.id);
+  await saveConversations(c.env, a.project.id, [conv, ...list].slice(0, 500));
+  return c.json(conv, 201);
+});
+
+projects.get('/:id/agent/conversations/:cid/log', async (c) => {
+  const a = await access(c, 'viewer');
+  if (a instanceof Response) return a;
+  const cid = c.req.param('cid');
+  if (!CONV_ID.test(cid)) return c.json({ error: 'not_found' }, 404);
+  const obj = await c.env.BUCKET.get(agentKey(a.project.id, `${cid}.jsonl`));
+  const lines = obj ? (await obj.text()).split('\n').filter(Boolean) : [];
+  return c.json({ log: lines.map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean) });
+});
+
+projects.post('/:id/agent/conversations/:cid/turn', async (c) => {
+  const a = await access(c, 'editor');
+  if (a instanceof Response) return a;
+  if (!c.env.RUNTIME || !c.env.ANTHROPIC_API_KEY) return c.json({ error: 'agent_unavailable' }, 503);
+  const cid = c.req.param('cid');
+  const list = await conversations(c.env, a.project.id);
+  const conv = list.find((x) => x.id === cid);
+  if (!conv) return c.json({ error: 'not_found' }, 404);
+  const body = await c.req.json<{ prompt?: unknown; display?: unknown; model?: unknown }>().catch(() => null);
+  const prompt = typeof body?.prompt === 'string' ? body.prompt.slice(0, AGENT_MAX_PROMPT) : '';
+  if (!prompt.trim()) return c.json({ error: 'empty_prompt' }, 400);
+  const user = c.get('user');
+  const projectId = a.project.id;
+  const head = a.project.head ? await readVersion(c.env, projectId, a.project.head, true) : null;
+  const headFiles = (head?.files ?? {}) as Record<string, string>;
+  const files: Record<string, string> = {};
+  let total = 0;
+  for (const [path, hash] of Object.entries(headFiles)) {
+    const bytes = await blobBytes(c.env, projectId, hash);
+    if (!bytes) continue;
+    total += bytes.length;
+    if (total > AGENT_MAX_BYTES) return c.json({ error: 'project_too_large' }, 413);
+    files[path] = toBase64(bytes);
+  }
+  const meta = (head?.meta ?? {}) as Record<string, unknown>;
+  const session = await readJson<{ id: string; log: string } | null>(c.env, agentKey(projectId, `${cid}.session.json`), null);
+  const token = `${AGENT_RUN_PREFIX}${randomToken(24)}`;
+  await c.env.KV.put(runKey(token), JSON.stringify({ projectId, userId: user.id }), { expirationTtl: AGENT_RUN_TTL });
+  const apiBase = `${(c.env.PUBLIC_URL || new URL(c.req.url).origin).replace(/\/+$/, '')}/v1/agent/anthropic`;
+  const upstream = await c.env.RUNTIME.fetch(`https://runtime/turn/${projectId}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      files, prompt, apiBase, apiKey: token,
+      session: session?.id ?? null, sessionLog: session?.log ?? null,
+      system: systemNote(String(meta.name ?? a.project.name), String(meta.kind ?? a.project.kind), String(meta.main ?? '')),
+      model: typeof body?.model === 'string' && /^[a-z0-9.-]{1,40}$/.test(body.model) ? body.model : c.env.AGENT_MODEL,
+    }),
+  });
+  if (upstream.status === 409) { await c.env.KV.delete(runKey(token)); return c.json({ error: 'busy' }, 409); }
+  if (!upstream.ok || !upstream.body) { await c.env.KV.delete(runKey(token)); return c.json({ error: 'agent_failed' }, 502); }
+
+  const now = Date.now();
+  const display = body?.display && typeof body.display === 'object' && !Array.isArray(body.display) ? body.display as Record<string, unknown> : { text: prompt };
+  const { kind: _k, time: _t, ...shown } = display;
+  const log: unknown[] = [{ kind: 'user', ...shown, time: Math.floor(now / 1000) }];
+  const enc = new TextEncoder();
+  const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
+  const out = writable.getWriter();
+  const send = (o: unknown) => out.write(enc.encode(`${JSON.stringify(o)}\n`)).catch(() => {});
+
+  const pump = async () => {
+    let text = '';
+    let thinking = '';
+    let last = '';
+    let done = null as AgentDone | null;
+    await send({ ev: { k: 'start' } });
+    const reader = upstream.body!.pipeThrough(new TextDecoderStream()).getReader();
+    let buf = '';
+    for (;;) {
+      const { value, done: end } = await reader.read();
+      if (end) break;
+      buf += value;
+      let nl: number;
+      while ((nl = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, nl);
+        buf = buf.slice(nl + 1);
+        let o: { ev?: Record<string, any>; done?: AgentDone };
+        try { o = JSON.parse(line); } catch { continue; }
+        if (o.done) { done = o.done; continue; }
+        const ev = o.ev;
+        if (!ev) continue;
+        if (ev.k === 'session') continue;
+        await send({ ev });
+        if (ev.k === 'text_delta') text += ev.text;
+        else if (ev.k === 'text_end') { if (text.trim()) { log.push({ kind: 'assistant', text }); last = text; } text = ''; }
+        else if (ev.k === 'thinking_delta') thinking += ev.text;
+        else if (ev.k === 'thinking_end') { if (thinking.trim()) log.push({ kind: 'thinking', text: thinking }); thinking = ''; }
+        else if (ev.k === 'assistant' && ev.text?.trim()) { log.push({ kind: 'assistant', text: ev.text }); last = ev.text; }
+        else if (ev.k === 'thinking' && ev.text?.trim()) log.push({ kind: 'thinking', text: ev.text });
+        else if (ev.k === 'tool') log.push({ kind: 'tool', id: ev.id, name: ev.name, input: ev.input });
+        else if (ev.k === 'tool_result') log.push({ kind: 'tool_result', id: ev.id, text: ev.text, isError: ev.isError, images: ev.images });
+        else if (ev.k === 'meta') log.push({ kind: 'meta', text: ev.text });
+        else if (ev.k === 'error') log.push({ kind: 'error', text: ev.text });
+      }
+    }
+    await c.env.KV.delete(runKey(token));
+    if (done) {
+      const changed = Object.keys(done.changed ?? {}).filter(validPath);
+      const deleted = (done.deleted ?? []).filter(validPath);
+      if (changed.length || deleted.length) {
+        try {
+          await commitAgentChanges(c.env, projectId, user, done.changed, deleted, prompt);
+          await send({ ev: { k: 'meta', text: `Đã lưu ${changed.length + deleted.length} tệp lên cloud` } });
+        } catch (e) {
+          const text = `Không lưu được thay đổi: ${(e as Error).message}`;
+          log.push({ kind: 'error', text });
+          await send({ ev: { k: 'error', text } });
+        }
+      }
+      if (done.session && done.sessionLog) {
+        await c.env.BUCKET.put(agentKey(projectId, `${cid}.session.json`), JSON.stringify({ id: done.session, log: done.sessionLog }));
+      }
+    }
+    const prev = await c.env.BUCKET.get(agentKey(projectId, `${cid}.jsonl`));
+    const prevText = prev ? await prev.text() : '';
+    await c.env.BUCKET.put(agentKey(projectId, `${cid}.jsonl`), prevText + log.map((l) => JSON.stringify(l)).join('\n') + '\n');
+    const fresh = await conversations(c.env, projectId);
+    const i = fresh.findIndex((x) => x.id === cid);
+    if (i >= 0) {
+      fresh[i] = { ...fresh[i], updated: Date.now(), last: last.slice(0, 200), title: fresh[i].title || prompt.slice(0, 60), sessionId: done?.session ?? fresh[i].sessionId };
+      await saveConversations(c.env, projectId, fresh);
+    }
+    await send({ ev: { k: 'end', code: done?.code ?? null, stderr: done?.stderr ?? '' } });
+  };
+  const run = pump().catch(async (e) => { await send({ ev: { k: 'error', text: String((e as Error).message ?? e) } }); await send({ ev: { k: 'end', code: null, stderr: '' } }); }).finally(() => out.close().catch(() => {}));
+  try { c.executionCtx.waitUntil(run); } catch {}
+  return new Response(readable, { headers: { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' } });
+});
+
+async function commitAgentChanges(env: Bindings, projectId: string, user: { id: string; name: string }, changed: Record<string, string>, deleted: string[], prompt: string) {
+  const hashes: Record<string, string> = {};
+  for (const [path, b64] of Object.entries(changed)) {
+    if (!validPath(path)) continue;
+    const bytes = fromBase64(b64);
+    const hash = await sha256HexBytes(bytes.buffer as ArrayBuffer);
+    await env.BUCKET.put(blobKey(projectId, hash), bytes, { httpMetadata: { contentType: 'application/octet-stream' } });
+    await env.DB.prepare('INSERT INTO project_blobs (project_id, sha256, size, created_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING')
+      .bind(projectId, hash, bytes.length, Date.now()).run();
+    hashes[path] = hash;
+  }
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const p = await env.DB.prepare('SELECT head FROM projects WHERE id = ?').bind(projectId).first<{ head: string | null }>();
+    const parent = p?.head ?? null;
+    const base = parent ? await readVersion(env, projectId, parent, true) : null;
+    const files = { ...((base?.files ?? {}) as Record<string, string>), ...hashes };
+    for (const d of deleted) delete files[d];
+    const sorted = Object.fromEntries(Object.entries(files).sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0)));
+    const meta = (base?.meta ?? {}) as Record<string, unknown>;
+    const now = Date.now();
+    const id = `${String(now).padStart(13, '0')}-${randomToken(6)}`;
+    const message = `AI: ${prompt.replace(/\s+/g, ' ').slice(0, 120)}`;
+    const [, moved] = await env.DB.batch([
+      env.DB.prepare('INSERT INTO project_versions (id, project_id, parent, author_id, message, meta, files, file_count, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .bind(id, projectId, parent, user.id, message, JSON.stringify(meta), JSON.stringify(sorted), Object.keys(sorted).length, now),
+      env.DB.prepare('UPDATE projects SET head = ?, updated_at = ? WHERE id = ? AND head IS ?').bind(id, now, projectId, parent),
+    ]);
+    if (!moved.meta.changes) { await env.DB.prepare('DELETE FROM project_versions WHERE id = ?').bind(id).run(); continue; }
+    await recordEvents(env, projectId, user, versionEvents(base ? { meta: base.meta as Record<string, unknown>, files: base.files as Record<string, string> } : null, meta, sorted), id, now);
+    await tellRoom(env, projectId, '/notify', { type: 'head', head: id, author: user });
+    return id;
+  }
+  throw new Error('conflict');
+}

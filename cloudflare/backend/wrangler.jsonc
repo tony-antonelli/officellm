@@ -30,6 +30,7 @@
         "SHARE_URL": "https://officellm-share-staging.ltanh-2604-47f.workers.dev",
         "WEB_URL": "https://officellm-web-staging.ltanh-2604-47f.workers.dev",
         "WEB_DEV_ORIGINS": "http://localhost:5173",
+        "AGENT_MODEL": "claude-sonnet-5-5",
         "SESSION_DAYS": "30",
         "MAX_UPLOAD_MB": "100"
       },
@@ -43,7 +44,8 @@
         { "binding": "BUCKET", "bucket_name": "officellm-files-staging" }
       ],
       "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "ProjectRoom" }] },
-      "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ProjectRoom"] }]
+      "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ProjectRoom"] }],
+      "services": [{ "binding": "RUNTIME", "service": "officellm-runtime-staging" }]
     },
     "production": {
       "name": "officellm-api-production",
