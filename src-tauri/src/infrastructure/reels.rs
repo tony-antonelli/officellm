@@ -576,11 +576,16 @@ pub(crate) fn err(e: impl std::fmt::Display) -> AppError {
     AppError::msg(tr!("Xuất video lỗi: {}", "Video export failed: {}", e))
 }
 
+const FRAME_TRIES: u32 = 3;
+const CHUNK_SECS: f64 = 20.0;
+
 pub(crate) struct Browser {
     child: Child,
     ws: WebSocket<MaybeTlsStream<TcpStream>>,
     next: u64,
     session: String,
+    target: String,
+    page: Option<(String, u32, u32)>,
     bin: PathBuf,
     profile: PathBuf,
     lives: u32,
@@ -641,6 +646,8 @@ impl Browser {
             ws,
             next: 0,
             session: String::new(),
+            target: String::new(),
+            page: None,
             bin: bin.to_path_buf(),
             profile: profile.to_path_buf(),
             lives: 0,
@@ -697,6 +704,7 @@ impl Browser {
     }
 
     pub(crate) fn attach(&mut self) -> AppResult<()> {
+        self.session.clear();
         let target = self.call("Target.createTarget", json!({ "url": "about:blank" }))?;
         let id = target["targetId"].as_str().unwrap_or_default().to_string();
         let att = self.call(
@@ -704,10 +712,38 @@ impl Browser {
             json!({ "targetId": id, "flatten": true }),
         )?;
         self.session = att["sessionId"].as_str().unwrap_or_default().to_string();
+        self.target = id;
         Ok(())
     }
 
+    fn close_target(&mut self) {
+        if self.target.is_empty() {
+            return;
+        }
+        let id = std::mem::take(&mut self.target);
+        self.session.clear();
+        let _ = self.call("Target.closeTarget", json!({ "targetId": id }));
+    }
+
+    fn reopen(&mut self) -> AppResult<()> {
+        let Some((url, w, h)) = self.page.clone() else {
+            return Err(err("no page to reopen"));
+        };
+        self.close_target();
+        let alive = self.call("Browser.getVersion", json!({})).is_ok();
+        if !alive {
+            self.lives += 1;
+            let profile = self.profile.with_extension(self.lives.to_string());
+            let mut fresh = Browser::launch(&self.bin, &profile)?;
+            fresh.lives = self.lives;
+            fresh.profile = self.profile.clone();
+            std::mem::swap(self, &mut fresh);
+        }
+        self.open(&url, w, h)
+    }
+
     fn open(&mut self, url: &str, w: u32, h: u32) -> AppResult<()> {
+        self.page = Some((url.to_string(), w, h));
         self.attach()?;
         self.call(
             "Emulation.setDeviceMetricsOverride",
@@ -770,6 +806,30 @@ impl Browser {
         base64::engine::general_purpose::STANDARD
             .decode(r["data"].as_str().unwrap_or_default())
             .map_err(err)
+    }
+
+    fn frame_retry(&mut self, t: f64) -> AppResult<Vec<u8>> {
+        let mut last = None;
+        for attempt in 0..FRAME_TRIES {
+            if attempt > 0 {
+                if let Err(e) = self.reopen() {
+                    last = Some(e);
+                    continue;
+                }
+            }
+            match self.frame(t) {
+                Ok(b) if !b.is_empty() => return Ok(b),
+                Ok(_) => last = Some(err("empty frame")),
+                Err(e) => last = Some(e),
+            }
+        }
+        Err(err(tr!(
+            "trình duyệt dựng hình bị ngắt ở giây {:.2} sau {} lần thử ({})",
+            "the render browser stopped at {:.2}s after {} tries ({})",
+            t,
+            FRAME_TRIES,
+            last.map(|e| e.to_string()).unwrap_or_default()
+        )))
     }
 
     fn frame(&mut self, t: f64) -> AppResult<Vec<u8>> {
@@ -1006,8 +1066,12 @@ fn render(
     {
         let mut stdin = enc.stdin.take().ok_or_else(|| err("no stdin"))?;
         let mut last = Instant::now();
+        let chunk = (CHUNK_SECS * fps as f64).round().max(1.0) as u64;
         for i in 0..total {
-            let bytes = browser.frame(i as f64 / fps as f64)?;
+            if i > 0 && i % chunk == 0 {
+                browser.reopen()?;
+            }
+            let bytes = browser.frame_retry(i as f64 / fps as f64)?;
             stdin.write_all(&bytes).map_err(err)?;
             if last.elapsed() > Duration::from_millis(200) {
                 step("render", i, total);
@@ -1170,6 +1234,40 @@ mod tests {
             std::fs::copy(&out, std::env::temp_dir().join(format!("{id}.mp4"))).unwrap();
             let _ = std::fs::remove_dir_all(&d);
         }
+    }
+
+    #[test]
+    #[ignore]
+    fn exports_long_reel() {
+        let src = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../content/resources/templates/reels-co-ban/files");
+        let d = std::env::temp_dir().join(format!("reels-long-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(d.join("scenes")).unwrap();
+        std::fs::copy(src.join("theme.css"), d.join("theme.css")).unwrap();
+        for e in std::fs::read_dir(src.join("scenes")).unwrap().flatten() {
+            std::fs::copy(e.path(), d.join("scenes").join(e.file_name())).unwrap();
+        }
+        let secs: f64 = std::env::var("REELS_LONG_SECS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(180.0);
+        let mut reel: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(src.join("reel.json")).unwrap()).unwrap();
+        let scenes = reel["scenes"].as_array().unwrap().clone();
+        let mut list = Vec::new();
+        let mut total = 0.0;
+        while total < secs {
+            for s in &scenes {
+                list.push(s.clone());
+                total += s["duration"].as_f64().unwrap();
+            }
+        }
+        reel["scenes"] = serde_json::Value::Array(list);
+        std::fs::write(d.join("reel.json"), reel.to_string()).unwrap();
+        let out = export(&d, &manifest(), &|_| {}).unwrap();
+        assert!(std::fs::metadata(&out).unwrap().len() > 100_000);
+        std::fs::copy(&out, std::env::temp_dir().join("reels-long.mp4")).unwrap();
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
