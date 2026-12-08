@@ -14,7 +14,7 @@ import LinkShare from './LinkShare';
 import { TransferLine, useTransfer } from './Transfer';
 
 const TONE: Record<SyncStatus['phase'], string> = {
-  off: '', signed_out: 'muted', idle: 'ok', syncing: 'run', offline: 'muted', conflict: 'wait', read_only: 'err', error: 'err',
+  off: '', signed_out: 'muted', idle: 'ok', syncing: 'run', offline: 'muted', conflict: 'wait', read_only: 'err', paused: 'muted', error: 'err',
 };
 
 
@@ -172,10 +172,8 @@ function SharePanel({ path, name, status, setStatus, onClose, onOpenFile, transf
 
   const share = () => run(async () => { setStatus(await syncApi.share(path, [...picked])); });
   const now = () => run(async () => { setStatus(await syncApi.now(path)); });
-  const unlink = async () => {
-    if (!(await ask(t.sync.unlinkConfirm, { kind: 'warning' }))) return;
-    await run(async () => { setStatus(await syncApi.unlink(path)); setMembers(null); });
-  };
+  const paused = status?.phase === 'paused';
+  const pause = () => run(async () => { setStatus(await syncApi.pause(path, !paused)); });
   const leave = async () => {
     if (!account || !(await ask(t.sync.leaveConfirm, { kind: 'warning' }))) return;
     await run(async () => {
@@ -326,9 +324,8 @@ function SharePanel({ path, name, status, setStatus, onClose, onOpenFile, transf
           )}
 
           <div className="share-foot">
-            {members && !owner
-              ? <button className="share-link danger" disabled={busy} onClick={leave}>{t.sync.leave}</button>
-              : <button className="share-link" disabled={busy} onClick={unlink}>{t.sync.unlink}</button>}
+            <button className="share-link" disabled={busy} onClick={pause} title={t.sync.pauseTip}>{paused ? t.sync.resume : t.sync.pause}</button>
+            {members && !owner && <button className="share-link danger" disabled={busy} onClick={leave}>{t.sync.leave}</button>}
           </div>
         </div>
       )}

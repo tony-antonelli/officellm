@@ -65,6 +65,11 @@ pub async fn sync_unlink(s: State<'_, AppState>, path: String) -> AppResult<Sync
 }
 
 #[tauri::command]
+pub async fn sync_pause(s: State<'_, AppState>, path: String, on: bool) -> AppResult<SyncStatus> {
+    blocking(&s, move |svc| svc.pause(Path::new(&path), on)).await
+}
+
+#[tauri::command]
 pub async fn sync_now(s: State<'_, AppState>, path: String) -> AppResult<SyncStatus> {
     blocking(&s, move |svc| Ok(svc.sync(Path::new(&path)))).await
 }

@@ -523,6 +523,7 @@ impl SyncService {
         let phase = match (&st, (self.token)()) {
             (None, _) => SyncPhase::Off,
             (Some(_), None) => SyncPhase::SignedOut,
+            (Some(s), _) if s.paused => SyncPhase::Paused,
             (Some(s), Some(_)) if !s.conflicts.is_empty() => SyncPhase::Conflict,
             _ => SyncPhase::Idle,
         };
@@ -881,8 +882,30 @@ impl SyncService {
         Ok(self.publish(self.status_of(dir, None, SyncPhase::Off, String::new())))
     }
 
+    pub fn pause(&self, dir: &Path, on: bool) -> AppResult<SyncStatus> {
+        let Some(mut st) = self.store.read_sync_state(dir) else {
+            return Ok(self.status_of(dir, None, SyncPhase::Off, String::new()));
+        };
+        st.paused = on;
+        self.store.write_sync_state(dir, Some(&st))?;
+        self.last.lock().unwrap().remove(dir);
+        if on {
+            if let Some(tx) = self.watchers.lock().unwrap().remove(dir) {
+                let _ = tx.send(false);
+            }
+            return Ok(self.publish(self.status_of(dir, Some(&st), SyncPhase::Paused, String::new())));
+        }
+        self.watch(dir);
+        Ok(self.sync(dir))
+    }
+
     pub fn watch(&self, dir: &Path) {
-        if self.store.read_sync_state(dir).is_none() || self.ensure_syncable(dir).is_err() {
+        if self
+            .store
+            .read_sync_state(dir)
+            .is_none_or(|s| s.paused)
+            || self.ensure_syncable(dir).is_err()
+        {
             return;
         }
         let mut w = self.watchers.lock().unwrap();
@@ -1079,9 +1102,12 @@ impl SyncService {
 
     pub fn sync(&self, dir: &Path) -> SyncStatus {
         let st = self.store.read_sync_state(dir);
-        let Some(_) = st else {
+        let Some(cur) = st.as_ref() else {
             return self.status_of(dir, None, SyncPhase::Off, String::new());
         };
+        if cur.paused {
+            return self.publish(self.status_of(dir, st.as_ref(), SyncPhase::Paused, String::new()));
+        }
         let Some(token) = (self.token)() else {
             return self.publish(self.status_of(
                 dir,

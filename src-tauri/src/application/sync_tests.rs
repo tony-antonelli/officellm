@@ -2022,3 +2022,18 @@ fn link_sharing_uploads_the_latest_build_once_per_change() {
     assert_eq!(builds.last().unwrap().1, "pdf v2");
     assert_eq!(builds.len(), 2);
 }
+
+#[test]
+fn paused_sync_keeps_the_link_and_resumes() {
+    let (_cloud, a, da, b, db) = pair();
+    let cloud = a.status(&da).cloud_id;
+    assert_eq!(a.pause(&da, true).unwrap().phase, SyncPhase::Paused);
+    std::fs::write(da.join("main.tex"), "paused edit\n").unwrap();
+    assert_eq!(a.sync(&da).phase, SyncPhase::Paused);
+    assert_eq!(a.status(&da).cloud_id, cloud);
+    b.sync(&db);
+    assert_ne!(read(&db, "main.tex"), "paused edit\n");
+    assert_eq!(a.pause(&da, false).unwrap().phase, SyncPhase::Idle);
+    b.sync(&db);
+    assert_eq!(read(&db, "main.tex"), "paused edit\n");
+}

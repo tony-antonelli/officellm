@@ -83,7 +83,7 @@ export default function ActivityDock() {
     return () => { offT(); offS(); offF(); all.forEach((x) => window.clearTimeout(x)); all.clear(); };
   }, []);
 
-  const list = Object.values(jobs);
+  const list = Object.values(jobs).filter((j) => j.joining || j.waiting || j.preparing || j.state === 'err');
   if (!list.length) return null;
   const running = list.filter((j) => j.state === 'run').length;
 

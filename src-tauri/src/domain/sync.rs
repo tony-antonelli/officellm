@@ -198,6 +198,7 @@ pub struct SyncState {
     pub outside_seen: Option<Vec<String>>,
     pub joining: bool,
     pub share_hash: Option<String>,
+    pub paused: bool,
 }
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -210,6 +211,7 @@ pub enum SyncPhase {
     Offline,
     Conflict,
     ReadOnly,
+    Paused,
     Error,
 }
 

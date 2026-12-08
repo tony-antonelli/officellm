@@ -438,6 +438,7 @@ pub fn run() {
             commands::sync::sync_share,
             commands::sync::sync_update_shared,
             commands::sync::sync_unlink,
+            commands::sync::sync_pause,
             commands::sync::sync_now,
             commands::sync::sync_watch,
             commands::sync::sync_poke,
