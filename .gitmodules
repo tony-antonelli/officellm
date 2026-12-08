@@ -1,3 +1,6 @@
 [submodule "content"]
 	path = content
 	url = https://github.com/tony-antonelli/officellm-plugins.git
+[submodule "cloudflare/web"]
+	path = cloudflare/web
+	url = https://github.com/tony-antonelli/officellm-web.git
