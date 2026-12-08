@@ -5,5 +5,9 @@
   { "id": "essay", "kind": "docs", "label": { "vi": "Tiểu luận, bài tập", "en": "Essay, coursework" }, "hint": { "vi": "Tiểu luận, bài tập lớn môn học", "en": "Essays and course assignments" } },
   { "id": "defense", "kind": "slides", "label": { "vi": "Slide bảo vệ", "en": "Defense deck" }, "hint": { "vi": "Slide bảo vệ đồ án trước hội đồng", "en": "Slides for a thesis defense" } },
   { "id": "talk", "kind": "slides", "label": { "vi": "Thuyết trình", "en": "Presentation" }, "hint": { "vi": "Thuyết trình, seminar, báo cáo nhóm", "en": "Talks, seminars, team updates" } },
-  { "id": "short", "kind": "reels", "label": { "vi": "Video ngắn", "en": "Short video" }, "hint": { "vi": "Reels, TikTok, Shorts dọc 9:16", "en": "Vertical 9:16 Reels, TikTok, Shorts" } }
+  { "id": "short", "kind": "reels", "label": { "vi": "Video ngắn", "en": "Short video" }, "hint": { "vi": "Reels, TikTok, Shorts dọc 9:16", "en": "Vertical 9:16 Reels, TikTok, Shorts" } },
+  { "id": "budget", "kind": "sheets", "label": { "vi": "Ngân sách, thu chi", "en": "Budget" }, "hint": { "vi": "Thu nhập, chi tiêu và số dư", "en": "Income, expenses and balance" } },
+  { "id": "gradebook", "kind": "sheets", "label": { "vi": "Bảng điểm", "en": "Gradebook" }, "hint": { "vi": "Điểm thành phần và kết quả học tập", "en": "Component scores and class results" } },
+  { "id": "tracker", "kind": "sheets", "label": { "vi": "Theo dõi công việc", "en": "Tracker" }, "hint": { "vi": "Công việc, tiến độ và thời hạn", "en": "Tasks, progress and deadlines" } },
+  { "id": "data", "kind": "sheets", "label": { "vi": "Bảng dữ liệu", "en": "Data table" }, "hint": { "vi": "Dữ liệu dạng hàng và cột", "en": "Data in rows and columns" } }
 ]

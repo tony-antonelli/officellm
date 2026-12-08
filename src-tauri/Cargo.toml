@@ -38,6 +38,7 @@ zip = { version = "9", default-features = false, features = ["deflate-flate2-zli
 pdf_oxide = { version = "0.3", default-features = false, features = ["legacy-crypto"] }
 tungstenite = { version = "0.30.0", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"] }
 tauri-plugin-updater = "2"
+ironcalc = "0.9"
 
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
 tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }

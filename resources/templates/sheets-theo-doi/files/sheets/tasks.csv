@@ -1,0 +1,7 @@
+Công việc,Người phụ trách,Trạng thái,Bắt đầu,Hạn chót,Số ngày còn lại
+Chốt nội dung workshop,Linh,Hoàn thành,2026-12-01,2026-12-04,"=IF(C2=""Hoàn thành"","""",E2-TODAY())"
+Đặt phòng họp,An,Hoàn thành,2026-12-02,2026-12-05,"=IF(C3=""Hoàn thành"","""",E3-TODAY())"
+Gửi thư mời,Hà,Đang làm,2026-12-05,2026-12-08,"=IF(C4=""Hoàn thành"","""",E4-TODAY())"
+Soạn tài liệu,Bảo,Đang làm,2026-12-07,2026-12-12,"=IF(C5=""Hoàn thành"","""",E5-TODAY())"
+In tài liệu,Nam,Chưa bắt đầu,2026-12-13,2026-12-14,"=IF(C6=""Hoàn thành"","""",E6-TODAY())"
+Kiểm tra thiết bị,An,Chưa bắt đầu,2026-12-14,2026-12-15,"=IF(C7=""Hoàn thành"","""",E7-TODAY())"

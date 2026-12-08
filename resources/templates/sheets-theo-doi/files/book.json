@@ -1,0 +1,7 @@
+{
+  "title": "{{TEN_DU_AN}}",
+  "sheets": [
+    { "name": "Công việc", "file": "sheets/tasks.csv", "formats": { "D": "yyyy-mm-dd", "E": "yyyy-mm-dd", "F": "0" }, "widths": { "A": 245, "B": 145, "C": 150, "D": 110, "E": 110, "F": 110 }, "freeze": { "rows": 1 } },
+    { "name": "Tổng hợp", "file": "sheets/summary.csv", "formats": { "B6": "0.0%" }, "widths": { "A": 180, "B": 110 }, "freeze": { "rows": 1 } }
+  ]
+}

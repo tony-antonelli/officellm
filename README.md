@@ -42,6 +42,7 @@ to the project, so every session starts with the same context.
   where the formatting rules are strict and the content changes over weeks.
 - **Slide decks** for a defense or a talk, generated from the document or from a prompt, edited and presented in
   the same app.
+- **Spreadsheets** for budgets, gradebooks and task trackers, with CSV data and Excel-style formulas.
 - **You already use an agent CLI** and want it to write documents as well as code, with your own subscription and
   on your own machine.
 - **A small group works on one document**: a student and an advisor, or a team writing a report together.
@@ -168,6 +169,16 @@ my-report/
 ├── build/                compiled output (main.pdf, deck.html, reel.mp4)
 ├── .claude/              project skills and plugins
 └── .officellm/           conversations, attachments and history
+```
+
+For a spreadsheet project, `book.json` is the main file:
+
+```
+my-budget/
+├── officellm.json        project manifest
+├── book.json             workbook title, sheet files and layout
+├── sheets/              one CSV per sheet, with data and formulas
+└── build/book.json       calculated values (generated)
 ```
 
 ## Architecture

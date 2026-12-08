@@ -1,0 +1,15 @@
+{
+  "id": "sheets-ngan-sach",
+  "name": "Ngân sách gia đình",
+  "description": "Ghi thu nhập, chi tiêu theo nhóm và xem số dư.",
+  "kind": "sheets",
+  "main": "book.json",
+  "docTypes": ["budget"],
+  "version": "1.0.0",
+  "i18n": {
+    "en": {
+      "name": "Household budget",
+      "description": "Log income and expenses by category and see what is left."
+    }
+  }
+}

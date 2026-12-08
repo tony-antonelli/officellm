@@ -1,0 +1,6 @@
+Status,Task count
+Not started,"=COUNTIF(Tasks!$C:$C,A2)"
+In progress,"=COUNTIF(Tasks!$C:$C,A3)"
+Done,"=COUNTIF(Tasks!$C:$C,A4)"
+Total tasks,"=MAX(COUNTA(Tasks!A:A)-1,0)"
+Completion rate,"=IFERROR(B4/B5,0)"

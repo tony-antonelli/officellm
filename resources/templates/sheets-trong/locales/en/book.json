@@ -1,0 +1,6 @@
+{
+  "title": "{{TEN_DU_AN}}",
+  "sheets": [
+    { "name": "Sheet 1", "file": "sheets/sheet1.csv" }
+  ]
+}

@@ -51,7 +51,11 @@
       "icons/icon.ico"
     ],
     "resources": {
-      "../resources/doc-types.json": "doc-types.json"
+      "../resources/doc-types.json": "doc-types.json",
+      "../resources/templates/sheets-trong": "templates/sheets-trong",
+      "../resources/templates/sheets-ngan-sach": "templates/sheets-ngan-sach",
+      "../resources/templates/sheets-bang-diem": "templates/sheets-bang-diem",
+      "../resources/templates/sheets-theo-doi": "templates/sheets-theo-doi"
     },
     "macOS": {
       "signingIdentity": "Apple Development: n0xgg04@icloud.com (SJ7W22LUUJ)"
