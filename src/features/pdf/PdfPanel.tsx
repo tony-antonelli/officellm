@@ -33,6 +33,7 @@ export default forwardRef<PdfHandle, {
   const [scale, setScale] = useState(100);
   const [page, setPage] = useState('');
   const [region, setRegion] = useState(false);
+  const side = useRef<HTMLElement>(null);
   const [note, setNote] = useState('');
   const [finding, setFinding] = useState(false);
   const [query, setQuery] = useState('');
@@ -156,6 +157,12 @@ export default forwardRef<PdfHandle, {
     return () => clearTimeout(id);
   }, [visible]);
   useEffect(() => {
+    if (!region) return;
+    const out = (e: PointerEvent) => { if (!side.current?.contains(e.target as Node)) setRegion(false); };
+    window.addEventListener('pointerdown', out, true);
+    return () => window.removeEventListener('pointerdown', out, true);
+  }, [region]);
+  useEffect(() => {
     const k = (e: KeyboardEvent) => {
       if (!live.current) return;
       const t = e.target as HTMLElement;
@@ -198,7 +205,7 @@ export default forwardRef<PdfHandle, {
   );
 
   return (
-    <section className="pdf-side">
+    <section className="pdf-side" ref={side}>
       <Viewers people={viewers} page={viewPage} onJump={onJump} />
       {statusSlot && visible && createPortal(zoomBar, statusSlot)}
       <header className="pdf-toolbar" data-tauri-drag-region>

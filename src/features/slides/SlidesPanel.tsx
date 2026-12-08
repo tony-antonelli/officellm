@@ -85,6 +85,13 @@ export default function SlidesPanel({ path, m, build, onAttach, onSource, canCom
   const [loaded, setLoaded] = useState(false);
   const [current, setCurrent] = useState(0);
   const [tool, setTool] = useState<Tool>('none');
+  const side = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (tool !== 'region' && tool !== 'select') return;
+    const out = (e: PointerEvent) => { if (!side.current?.contains(e.target as Node)) setTool('none'); };
+    window.addEventListener('pointerdown', out, true);
+    return () => window.removeEventListener('pointerdown', out, true);
+  }, [tool]);
   const [hover, setHover] = useState<Box | null>(null);
   const [drag, setDrag] = useState<{ x0: number; y0: number; box: Box } | null>(null);
   const [menu, setMenu] = useState<Menu | null>(null);
@@ -391,7 +398,7 @@ export default function SlidesPanel({ path, m, build, onAttach, onSource, canCom
   const thumbs = useMemo(() => slides, [slides]);
 
   return (
-    <section className="pdf-side slides-side">
+    <section className="pdf-side slides-side" ref={side}>
       <Viewers people={viewers} page={viewPage} onJump={onJump} />
       <header className="pdf-toolbar" data-tauri-drag-region>
         {(st === 'building' || st === 'error') && <span className={`pill ${st}`}><span className="pill-dot" />{s.status[st] || st}</span>}

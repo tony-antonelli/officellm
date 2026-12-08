@@ -33,6 +33,7 @@ import ResourcesView from '../library/ResourcesView';
 import TruthView from '../library/TruthView';
 import UnsharedNotice from '../library/UnsharedNotice';
 import PdfPanel, { type PdfHandle } from '../pdf/PdfPanel';
+import Guide, { guideSeen } from '../onboarding/Guide';
 import SlidesPanel from '../slides/SlidesPanel';
 import ReelsPanel from '../reels/ReelsPanel';
 import ProjectPanel, { type ConvPatch, type Mode } from './ProjectPanel';
@@ -129,6 +130,7 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
   const shared = !!sync?.cloudId;
   const joining = !!sync?.joining;
   const tabOn = useTabActive();
+  const [guide, setGuide] = useState(() => !guideSeen());
   useEffect(() => {
     const root = document.documentElement;
     if (!tabOn || !m?.kind) return;
@@ -522,6 +524,7 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
       </div>
       {dropHint && <div className="drop-hint">{dropHint}</div>}
       <UnsharedNotice m={m} onOpen={() => setView({ kind: 'truth' })} />
+      {guide && tabOn && !guideSeen() && <Guide onClose={() => setGuide(false)} />}
       {tabOn && slot && createPortal(<>
         {canLearn && (
           <div className="learn-toggle" role="group">
