@@ -7,7 +7,7 @@ import type { BuildState, Comment, Peer } from '../../shared/types';
 import { createPortal } from 'react-dom';
 import { PdfPane } from './pdfpane.js';
 import MarginComments, { type MarginDraft, type MarginLayout } from '../collab/MarginComments';
-import { IChevron, IClose, IExport, IMinus, IPlus, IRefresh, IRegion, ISearch } from '../../shared/ui/Icons';
+import { IChevron, IClose, IExport, IMinus, IPlus, IPointer, IRefresh, IRegion, ISearch } from '../../shared/ui/Icons';
 import { useTabActive, useTabActiveRef } from '../../shared/ui/TabContext';
 
 const SLEEP_MS = 2 * 60_000;
@@ -206,7 +206,10 @@ export default forwardRef<PdfHandle, {
         <span className="muted ellipsis">{note || (st === 'building' ? info : '')}</span>
         <span className="spacer" data-tauri-drag-region />
         <button className={`icon-btn ${finding ? 'on' : ''}`} onClick={() => (finding ? closeFind() : openFind())} title={t.pdf.findTip}><ISearch /></button>
-        <button className={`tool-btn ${region ? 'active' : ''}`} onClick={() => setRegion((v) => !v)} title={t.pdf.regionTip}><IRegion /> <span>{t.pdf.region}</span></button>
+        <div className="seg">
+          <button className={region ? '' : 'active'} onClick={() => setRegion(false)} title={t.pdf.selectTip}><IPointer /></button>
+          <button className={region ? 'active' : ''} onClick={() => setRegion((v) => !v)} title={t.pdf.regionTip}><IRegion /></button>
+        </div>
         {!statusSlot && <span className="page-info">{page}</span>}
         <button className="icon-btn" onClick={() => buildApi.now(path)} title={t.pdf.rebuild}><IRefresh /></button>
         <button className="btn primary sm" onClick={exportPdf} title={t.pdf.exportTip}><IExport /> {t.pdf.exportTitle}</button>

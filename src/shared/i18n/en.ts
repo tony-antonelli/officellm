@@ -579,6 +579,7 @@ export const en: Dict = {
     exported: (name) => `Exported ${name}`,
     region: 'Select region',
     regionTip: 'Select a region to add to the chat (R)',
+    selectTip: 'Select text (Esc)',
     comment: '💬 Comment',
     pageRef: (p) => `Page ${p}`,
     zoomOut: 'Zoom out',

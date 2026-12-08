@@ -575,6 +575,7 @@ export const vi = {
     exported: (name: string) => `Đã xuất ${name}`,
     region: 'Khoanh vùng',
     regionTip: 'Khoanh một vùng để gửi vào chat (R)',
+    selectTip: 'Chọn chữ (Esc)',
     comment: '💬 Bình luận',
     pageRef: (p: string) => `Trang ${p}`,
     zoomOut: 'Thu nhỏ',
