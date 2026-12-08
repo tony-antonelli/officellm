@@ -12,5 +12,5 @@
     "types": ["vite/client"],
     "tsBuildInfoFile": "node_modules/.tmp/app.tsbuildinfo"
   },
-  "include": ["src"]
+  "include": ["shim"]
 }
