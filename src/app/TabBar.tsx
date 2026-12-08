@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { IBack, IClose, IDoc, IForward, IHome, IPlus } from '../shared/ui/Icons';
 import { useT } from '../shared/i18n';
 import AccountMenu from '../features/account/AccountMenu';
@@ -24,6 +24,22 @@ export default function TabBar(props: {
   nav: { canBack: boolean; canForward: boolean; back: () => void; forward: () => void };
 }) {
   const strip = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const box = strip.current;
+    if (!box) return;
+    const wheel = (e: WheelEvent) => {
+      if (box.scrollWidth <= box.clientWidth) return;
+      const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      if (!d) return;
+      e.preventDefault();
+      box.scrollLeft += d;
+    };
+    box.addEventListener('wheel', wheel, { passive: false });
+    return () => box.removeEventListener('wheel', wheel);
+  }, []);
+  useEffect(() => {
+    els.current.get(props.active)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [props.active, props.tabs.length]);
   const els = useRef(new Map<string, HTMLDivElement>());
   const drag = useRef<Drag | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
