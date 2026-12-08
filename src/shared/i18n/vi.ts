@@ -467,6 +467,7 @@ export const vi = {
     encoding: 'Đang mã hoá video…',
     exported: 'Đã xuất video',
     saveAs: 'Lưu MP4…',
+    reveal: 'Hiện trong thư mục',
     noVideo: 'Chưa có video. Bấm "Xuất MP4" để dựng.',
     needTools: 'Cần cài công cụ dựng video (ffmpeg, Chrome không giao diện) để xuất MP4. Chỉ tải những gì máy chưa có.',
     install: 'Cài thêm',

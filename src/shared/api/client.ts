@@ -44,6 +44,7 @@ export const reelsApi = {
   install: () => invoke<ReelsTools>('reels_install'),
   bundle: (path: string) => invoke<string>('reels_bundle', { path }),
   video: (path: string) => invoke<string | null>('reels_video', { path }),
+  saveVideo: (path: string, dest: string) => invoke<void>('reels_save_video', { path, dest }),
   export: (path: string) => invoke<string>('reels_export', { path }),
   voiceTools: (refresh = false) => invoke<VoiceTools>('reels_voice_tools', { refresh }),
   installVoice: () => invoke<VoiceTools>('reels_voice_install'),

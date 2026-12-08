@@ -487,6 +487,7 @@ pub fn run() {
             commands::reels::reels_voice_install,
             commands::reels::reels_remix,
             commands::reels::reels_preview_audio,
+            commands::reels::reels_save_video,
             commands::reels::reels_thumbs,
             commands::reels::reels_cover,
             commands::reels::reels_voice_sample,

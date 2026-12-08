@@ -34,6 +34,16 @@ pub async fn reels_bundle(s: State<'_, AppState>, path: String) -> AppResult<Str
 }
 
 #[tauri::command]
+pub async fn reels_save_video(path: String, dest: String) -> AppResult<()> {
+    super::off_ui(move || {
+        let src = reels::mp4_path(Path::new(&path));
+        std::fs::copy(&src, &dest).map_err(reels::err)?;
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn reels_video(path: String) -> AppResult<Option<String>> {
     super::off_ui(move || {
         let p = reels::mp4_path(Path::new(&path));

@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { convertFileSrc } from '@tauri-apps/api/core';
+import { save } from '@tauri-apps/plugin-dialog';
+import { revealItemInDir } from '@tauri-apps/plugin-opener';
 import { buildApi, filesApi, reelsApi, type ReelsTools, type VoiceTools } from '../../shared/api/client';
 import { onReelsExport, onReelsInstall, type ReelsProgress } from '../../shared/api/events';
 import { useT } from '../../shared/i18n';
 import type { BuildState, Manifest } from '../../shared/types';
 import { newLocalId } from '../../shared/format';
-import { IChat, IClose, IInfo, IPlay, IRefresh } from '../../shared/ui/Icons';
+import { IChat, IClose, IInfo, IPlay, IRefresh, IReveal, ISave } from '../../shared/ui/Icons';
 import type { ReelAttachment } from '../chat/attachments';
 import VoiceNotice from './VoiceNotice';
 import AudioMenu from './AudioMenu';
@@ -195,6 +197,12 @@ export default function ReelsPanel({ path, m, build, onAttach, onPlugins, status
     setBusy(''); setProgress(null);
   };
 
+  const saveVideo = async () => {
+    const dest = await save({ defaultPath: `${m.name || 'reel'}.mp4`, filters: [{ name: 'MP4', extensions: ['mp4'] }] });
+    if (!dest) return;
+    try { await reelsApi.saveVideo(path, dest); await revealItemInDir(dest); } catch (e) { report(r.taskFailed, e); }
+  };
+
   const st = build?.status || 'idle';
   const status = busy === 'export' && progress
     ? (progress.stage === 'render' ? r.exporting(progress.done, progress.total) : progress.stage === 'encode' ? r.encoding : progress.stage === 'audio' ? r.mixing : '')
@@ -227,6 +235,8 @@ export default function ReelsPanel({ path, m, build, onAttach, onPlugins, status
         </div>
         <span className="spacer" data-tauri-drag-region />
         <button className="icon-btn" onClick={() => buildApi.now(path)} title={t.slides.rebuild}><IRefresh /></button>
+        {video && <button className="icon-btn" disabled={!!busy} onClick={() => void revealItemInDir(video).catch(() => {})} title={r.reveal}><IReveal /></button>}
+        {video && <button className="icon-btn" disabled={!!busy} onClick={() => void saveVideo()} title={r.saveAs}><ISave /></button>}
         {video && <button className="btn sm" disabled={!!busy || !ready} onClick={() => run(reelsApi.remix)} title={r.remixTip}>{r.remix}</button>}
         <button className="btn primary sm" disabled={!!busy || !ready} onClick={() => run(reelsApi.export)}>{r.exportBtn}</button>
       </header>

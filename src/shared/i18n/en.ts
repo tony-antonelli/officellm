@@ -471,6 +471,7 @@ export const en: Dict = {
     encoding: 'Encoding video…',
     exported: 'Video exported',
     saveAs: 'Save MP4…',
+    reveal: 'Show in folder',
     noVideo: 'No video yet. Click "Export MP4" to render one.',
     needTools: 'Exporting MP4 needs the video tools (ffmpeg, headless Chrome). Only what this computer is missing is downloaded.',
     install: 'Install',
