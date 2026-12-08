@@ -80,3 +80,8 @@
 .sh-head:hover .sh-filter-btn, .sh-filter-btn:focus-visible, .sh-filter-btn.active { visibility: visible; }
 .sh-filter-btn:hover, .sh-filter-btn.active { background: var(--accent-soft); color: var(--accent); }
 .sh-chart-at { position: absolute; z-index: 3; }
+.sh-chart-at.free .sh-chart-head { cursor: grab; }
+.sh-chart-at.busy { z-index: 6; opacity: .92; }
+.sh-chart-at.busy .sh-chart-head, body.sh-dragging, body.sh-dragging * { cursor: grabbing !important; }
+.sh-chart-size { position: absolute; right: 0; bottom: 0; width: 16px; height: 16px; cursor: nwse-resize; border-radius: 0 0 var(--radius) 0; background: linear-gradient(135deg, transparent 50%, var(--line-2) 50%, var(--line-2) 62%, transparent 62%, transparent 74%, var(--line-2) 74%, var(--line-2) 86%, transparent 86%); opacity: 0; transition: opacity .12s; }
+.sh-chart-at:hover .sh-chart-size, .sh-chart-at.busy .sh-chart-size { opacity: 1; }

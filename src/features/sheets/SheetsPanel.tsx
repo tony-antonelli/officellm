@@ -13,6 +13,7 @@ import {
   type BuiltBook, type BuiltSheet, type Edit, type Range, type RawBook, type RawSheet,
 } from './book';
 import Chart from './Chart';
+import ChartBox from './ChartBox';
 import FilterMenu from './FilterMenu';
 import FormatBar, { type CellStyle } from './FormatBar';
 import { distinct, visibleRows, type Filter } from './filter';
@@ -743,10 +744,16 @@ export default function SheetsPanel({ path, m, build, onAttach, onSource, readOn
             <div className="sh-body" ref={body} onScroll={onScroll} style={{ left: HEAD_W, top: HEAD_H }}>
               <div className="sh-space" style={{ width: lefts[nCols], height: rowCount * ROW_H, ...gridLines }}>
                 {pane(rows, cols, 0, 0)}
-                {sheet.charts.map((chart, index) => <div key={index} className="sh-chart-at"
-                  style={{ left: lefts[chart.anchor[1]] ?? lefts[nCols], top: pos(chart.anchor[0]) * ROW_H }}>
-                  <Chart data={chart} onRemove={readOnly ? undefined : () => changeSheet((entry) => { entry.charts?.splice(chart.source ?? index, 1); })} />
-                </div>)}
+                {sheet.charts.map((chart, index) => {
+                  const at = chart.source ?? index;
+                  return (
+                    <ChartBox key={index} locked={readOnly} left={lefts[chart.anchor[1]] ?? lefts[nCols]} top={pos(chart.anchor[0]) * ROW_H} width={chart.width} height={chart.height}
+                      onMove={(x, y) => changeSheet((entry) => { const c = entry.charts?.[at]; if (c) c.anchor = cellRef(rowAt(Math.round(y / ROW_H)), clamp(firstAfter(lefts, x + (lefts[1] - lefts[0]) / 2), 0, nCols - 1)); })}
+                      onResize={(w, h) => changeSheet((entry) => { const c = entry.charts?.[at]; if (c) { c.width = w; c.height = h; } })}>
+                      {(w, h) => <Chart data={w === chart.width && h === chart.height ? chart : { ...chart, width: w, height: h }} onRemove={readOnly ? undefined : () => changeSheet((entry) => { entry.charts?.splice(at, 1); })} />}
+                    </ChartBox>
+                  );
+                })}
               </div>
             </div>
             {frozenCols > 0 && <div className="sh-fixed-cols sh-col-edge" style={{ left: HEAD_W, width: frozenW, top: HEAD_H + frozenCount * ROW_H, ...gridLines }}>
