@@ -5,6 +5,7 @@ export type Bindings = {
   ROOMS: DurableObjectNamespace;
   PUBLIC_URL?: string;
   SHARE_URL?: string;
+  WEB_URL?: string;
   SESSION_DAYS?: string;
   MAX_UPLOAD_MB?: string;
   GOOGLE_CLIENT_ID?: string;

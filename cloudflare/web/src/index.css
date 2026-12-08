@@ -1,0 +1,17 @@
+@import "tailwindcss";
+
+@theme {
+  --color-ink: #09090b;
+  --color-ink-2: #3f3f46;
+  --color-muted: #71717a;
+  --color-line: #e4e4e7;
+  --color-canvas: #fcfcfc;
+  --color-sunken: #f4f4f5;
+  --color-accent: #2468db;
+  --color-accent-hover: #1d58c2;
+  --font-sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+}
+
+html, body, #root { height: 100%; }
+body { @apply bg-canvas text-ink antialiased; }
+

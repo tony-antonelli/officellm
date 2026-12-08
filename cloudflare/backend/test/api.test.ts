@@ -85,6 +85,25 @@ describe('auth', () => {
     expect((await call('/auth/facebook/start')).status).toBe(404);
   });
 
+  it('sends web sign-ins back to the web app', async () => {
+    mockProviders({ id: 'g-web', email: 'w@example.com', name: 'Web' });
+    const verifier = randomToken(48);
+    const state = randomToken(16);
+    const challenge = await sha256Base64Url(verifier);
+    const start = await call(`/auth/google/start?web=1&state=${state}&challenge=${challenge}`);
+    expect(start.status).toBe(302);
+    const nonce = new URL(start.headers.get('location')!).searchParams.get('state')!;
+    const back = await finishCallback('google', nonce);
+    expect(`${back.origin}${back.pathname}`).toBe('https://web.test/app/auth/callback');
+    expect(back.searchParams.get('state')).toBe(state);
+    const res = await call('/auth/exchange', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ code: back.searchParams.get('code'), verifier, device: 'web' }),
+    });
+    expect(res.status).toBe(200);
+  });
+
   it('signs in with Google and returns the profile', async () => {
     const { token, user } = await login('google', { id: 'g-1', email: 'a@example.com', name: 'An' });
     expect(token.startsWith('olm_')).toBe(true);

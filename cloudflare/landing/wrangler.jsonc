@@ -7,8 +7,11 @@
     "binding": "ASSETS",
     "html_handling": "auto-trailing-slash",
     "not_found_handling": "404-page",
-    "run_worker_first": ["/s", "/s/*"]
+    "run_worker_first": ["/s", "/s/*", "/app", "/app/*"]
   },
-  "services": [{ "binding": "SHARE", "service": "officellm-share-production" }],
+  "services": [
+    { "binding": "SHARE", "service": "officellm-share-production" },
+    { "binding": "WEB", "service": "officellm-web-production" }
+  ],
   "routes": [{ "pattern": "officellm.vn", "custom_domain": true }]
 }

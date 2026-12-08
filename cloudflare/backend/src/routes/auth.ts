@@ -10,7 +10,7 @@ const CODE_TTL = 120;
 const TOKEN_RE = /^[A-Za-z0-9_-]{16,128}$/;
 const CHALLENGE_RE = /^[A-Za-z0-9_-]{43}$/;
 
-type Pending = { provider: ProviderId; port: number; state: string; challenge: string };
+type Pending = { provider: ProviderId; port: number; web?: boolean; state: string; challenge: string };
 type Grant = { userId: string; challenge: string };
 
 const stateKey = (nonce: string) => `oauth:${nonce}`;
@@ -22,6 +22,12 @@ const callbackUrl = (env: Bindings, url: string, provider: ProviderId) => `${ori
 
 const loopback = (port: number, params: Record<string, string>) =>
   `http://127.0.0.1:${port}/callback?${new URLSearchParams(params).toString()}`;
+
+const webCallback = (env: Bindings, params: Record<string, string>) =>
+  `${(env.WEB_URL ?? '').replace(/\/+$/, '')}/app/auth/callback?${new URLSearchParams(params).toString()}`;
+
+const back = (env: Bindings, pending: Pending, params: Record<string, string>) =>
+  pending.web ? webCallback(env, params) : loopback(pending.port, params);
 
 const page = (title: string, body: string, status = 400) => new Response(
   `<!doctype html><meta charset="utf-8"><title>${title}</title><body style="font:15px system-ui;margin:15vh auto;max-width:420px;color:#333"><h2>${title}</h2><p>${body}</p></body>`,
@@ -42,14 +48,16 @@ auth.get('/:provider/start', async (c) => {
   const provider = c.req.param('provider');
   if (!isProvider(provider)) return page('Unknown provider', 'This sign-in method is not supported.', 404);
   if (!PROVIDERS[provider].configured(c.env)) return page('Sign-in unavailable', `${provider} sign-in is not configured on this server.`, 503);
-  const port = Number(c.req.query('port'));
+  const web = c.req.query('web') === '1' && !!c.env.WEB_URL;
+  const port = web ? 0 : Number(c.req.query('port'));
   const state = c.req.query('state') ?? '';
   const challenge = c.req.query('challenge') ?? '';
-  if (!Number.isInteger(port) || port < 1024 || port > 65535 || !TOKEN_RE.test(state) || !CHALLENGE_RE.test(challenge)) {
+  const portOk = web || (Number.isInteger(port) && port >= 1024 && port <= 65535);
+  if (!portOk || !TOKEN_RE.test(state) || !CHALLENGE_RE.test(challenge)) {
     return page('Invalid request', 'Start signing in again from the OfficeLLM app.');
   }
   const nonce = randomToken(24);
-  const pending: Pending = { provider, port, state, challenge };
+  const pending: Pending = { provider, port, state, challenge, ...(web ? { web } : {}) };
   await c.env.KV.put(stateKey(nonce), JSON.stringify(pending), { expirationTtl: STATE_TTL });
   return c.redirect(PROVIDERS[provider].authorizeUrl(c.env, callbackUrl(c.env, c.req.url, provider), nonce), 302);
 });
@@ -61,7 +69,7 @@ auth.get('/:provider/callback', async (c) => {
   if (!pending || pending.provider !== provider) {
     return page('Sign-in expired', 'This sign-in link has expired. Start again from the OfficeLLM app.');
   }
-  const fail = (error: string) => c.redirect(loopback(pending.port, { error, state: pending.state }), 302);
+  const fail = (error: string) => c.redirect(back(c.env, pending, { error, state: pending.state }), 302);
   const providerError = c.req.query('error');
   if (providerError) return fail(providerError === 'access_denied' ? 'denied' : 'provider_error');
   const code = c.req.query('code');
@@ -72,7 +80,7 @@ auth.get('/:provider/callback', async (c) => {
     const grant = randomToken(24);
     const g: Grant = { userId: user.id, challenge: pending.challenge };
     await c.env.KV.put(codeKey(grant), JSON.stringify(g), { expirationTtl: CODE_TTL });
-    return c.redirect(loopback(pending.port, { code: grant, state: pending.state }), 302);
+    return c.redirect(back(c.env, pending, { code: grant, state: pending.state }), 302);
   } catch (e) {
     console.error('oauth callback failed', provider, e instanceof Error ? e.message : e);
     return fail('provider_error');
