@@ -9,13 +9,17 @@ import { IChat, ICode, IDownload, IEdit, IExport, IPlus, IRefresh, ITrash } from
 import type { SheetAttachment } from '../chat/attachments';
 import {
   applyEdits, BAD_NAME, cellRef, COL_W, colName, entryOf, HEAD_H, HEAD_W, inRange, MAX_COLS, MAX_ROWS, MAX_W, MIN_COLS, MIN_ROWS, MIN_W,
-  normal, parseBook, parseClip, rangeRef, ROW_H, shiftFormula, slugOf, SPARE_COLS, SPARE_ROWS, toClip, toCsv, unique,
-  type BuiltBook, type BuiltSheet, type Edit, type Range, type RawBook,
+  normal, overlaps, parseBook, parseClip, rangeRef, readRange, ROW_H, shiftFormula, slugOf, spanRange, SPARE_COLS, SPARE_ROWS, styleAt, toClip, toCsv, unique,
+  type BuiltBook, type BuiltSheet, type Edit, type Range, type RawBook, type RawSheet,
 } from './book';
+import Chart from './Chart';
+import FilterMenu from './FilterMenu';
+import FormatBar, { type CellStyle } from './FormatBar';
+import { distinct, visibleRows, type Filter } from './filter';
 import './sheets.css';
 
 type Menu = { x: number; y: number; index: number };
-type Clip = { text: string; inputs: string[][]; r: number; c: number };
+type Clip = { text: string; inputs: string[][]; rows: number[]; r: number; c: number };
 
 const HISTORY = 50;
 const COPY_LIMIT = 200000;
@@ -36,7 +40,7 @@ function firstAfter(lefts: number[], x: number) {
   return lo;
 }
 
-export default function SheetsPanel({ path, m, build, onAttach, onSource, readOnly }: {
+export default function SheetsPanel({ path, m, build, onAttach, onSource, readOnly: locked }: {
   path: string; m: Manifest; build: BuildState | null; readOnly?: boolean;
   onAttach: (a: SheetAttachment) => void; onSource: (file: string, line?: number) => void;
 }) {
@@ -44,6 +48,8 @@ export default function SheetsPanel({ path, m, build, onAttach, onSource, readOn
   const s = t.sheets;
   const main = m.main || 'book.json';
   const [book, setBook] = useState<BuiltBook | null>(null);
+  const [busy, setBusy] = useState(false);
+  const readOnly = locked || busy;
   const [loaded, setLoaded] = useState(false);
   const [active, setActive] = useState(0);
   const [sel, setSel] = useState<Range>(ORIGIN);
@@ -55,6 +61,8 @@ export default function SheetsPanel({ path, m, build, onAttach, onSource, readOn
   const [note, setNote] = useState('');
   const [menu, setMenu] = useState<Menu | null>(null);
   const [renaming, setRenaming] = useState<{ index: number; text: string } | null>(null);
+  const [filters, setFilters] = useState<Record<string, Filter>>({});
+  const [filterMenu, setFilterMenu] = useState<{ col: number; x: number; y: number } | null>(null);
   const [showErrors, setShowErrors] = useState(true);
   const drafts = useRef<Record<string, string[][]>>({});
   const writtenAt = useRef<Record<string, number>>({});
@@ -62,15 +70,23 @@ export default function SheetsPanel({ path, m, build, onAttach, onSource, readOn
   const clip = useRef<Clip | null>(null);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const editRef = useRef<string | null>(null);
+  const editCell = useRef<{ file: string; r: number; c: number } | null>(null);
   const wantSheet = useRef<string | null>(null);
   const grid = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
   const bar = useRef<HTMLInputElement>(null);
   const frame = useRef(0);
+  const gesture = useRef<(() => void) | null>(null);
+  useEffect(() => () => { gesture.current?.(); cancelAnimationFrame(frame.current); }, []);
 
   const flash = useCallback((text: string) => { setNote(text); window.setTimeout(() => setNote(''), 3500); }, []);
-  const setEdit = (v: string | null) => { editRef.current = v; setEditState(v); };
+  const setEdit = (v: string | null) => {
+    if (v !== null && editRef.current === null) editCell.current = { file, r: sel.r1, c: sel.c1 };
+    if (v === null) editCell.current = null;
+    editRef.current = v;
+    setEditState(v);
+  };
 
   const startedAt = build?.startedAt ?? 0;
   const load = useCallback(() => filesApi.readPdf(path)
@@ -124,9 +140,33 @@ export default function SheetsPanel({ path, m, build, onAttach, onSource, readOn
   const file = sheet?.file || '';
   const rowsNow = useCallback((sh: BuiltSheet) => drafts.current[sh.file] || sh.inputs, []);
   const inputAt = (r: number, c: number) => (sheet ? rowsNow(sheet)[r]?.[c] ?? '' : '');
-  const frozen = sheet ? clamp(sheet.freeze.rows, 0, MAX_FROZEN) : 0;
-  const nRows = Math.min(MAX_ROWS, Math.max(MIN_ROWS, Math.max(sheet?.rows ?? 0, sel.r1 + 1, sel.r2 + 1) + SPARE_ROWS));
-  const nCols = Math.min(MAX_COLS, Math.max(MIN_COLS, Math.max(sheet?.cols ?? 0, sel.c1 + 1, sel.c2 + 1) + SPARE_COLS));
+  const frozen = sheet ? clamp(Math.floor(sheet.freeze.rows), 0, MAX_FROZEN) : 0;
+  const frozenCols = sheet ? clamp(Math.floor(sheet.freeze.cols), 0, MAX_FROZEN) : 0;
+  const headerRows = Math.max(frozen, 1);
+  const filter = useMemo(() => filters[file] || {}, [filters, file]);
+  const visible = useMemo(() => sheet ? visibleRows(sheet, headerRows, filter) : null, [sheet, headerRows, filter]);
+  const pos = useCallback((r: number) => {
+    if (!visible) return r;
+    let lo = 0;
+    let hi = visible.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (visible[mid] < r) lo = mid + 1; else hi = mid;
+    }
+    return lo;
+  }, [visible]);
+  const rowAt = (i: number) => visible ? visible[clamp(i, 0, visible.length - 1)] ?? 0 : i;
+  const isShown = (r: number) => !visible || visible[pos(r)] === r;
+  const getStyle = useMemo(() => styleAt(sheet?.styles || []), [sheet]);
+  const merges = useMemo(() => (sheet?.merges || []).map(spanRange), [sheet]);
+  const mergeAt = (r: number, c: number) => merges.find((a) => inRange(a, r, c));
+  const anchor = (r: number, c: number) => {
+    const a = mergeAt(r, c);
+    return a ? { r: a.r1, c: a.c1 } : { r, c };
+  };
+  useEffect(() => () => { gesture.current?.(); gesture.current = null; }, [file, visible, merges]);
+  const nRows = Math.min(MAX_ROWS, Math.max(MIN_ROWS, Math.max(sheet?.rows ?? 0, frozen, sel.r1 + 1, sel.r2 + 1, ...(sheet?.charts || []).map((x) => x.anchor[0] + Math.ceil(x.height / ROW_H))) + SPARE_ROWS));
+  const nCols = Math.min(MAX_COLS, Math.max(MIN_COLS, Math.max(sheet?.cols ?? 0, frozenCols, sel.c1 + 1, sel.c2 + 1, ...(sheet?.charts || []).map((x) => x.anchor[1] + 1)) + SPARE_COLS));
 
   const lefts = useMemo(() => {
     const out = new Array<number>(nCols + 1);
@@ -138,40 +178,51 @@ export default function SheetsPanel({ path, m, build, onAttach, onSource, readOn
     return out;
   }, [nCols, sheet, live]);
 
-  const viewW = Math.max(0, size.w - HEAD_W);
+  const frozenW = lefts[frozenCols] || 0;
+  const viewW = Math.max(0, size.w - HEAD_W - frozenW);
   const viewH = Math.max(0, size.h - HEAD_H - frozen * ROW_H);
-  const row0 = clamp(frozen + Math.floor(scroll.y / ROW_H) - OVERSCAN, frozen, nRows);
-  const row1 = Math.min(nRows, frozen + Math.ceil((scroll.y + viewH) / ROW_H) + OVERSCAN);
-  const col0 = Math.max(0, firstAfter(lefts, scroll.x) - OVERSCAN);
-  const col1 = Math.min(nCols, firstAfter(lefts, scroll.x + viewW) + 1 + OVERSCAN);
+  const rowCount = visible ? visible.length : nRows;
+  const frozenCount = Math.min(frozen, rowCount);
+  const row0 = clamp(frozenCount + Math.floor(scroll.y / ROW_H) - OVERSCAN, frozenCount, rowCount);
+  const row1 = Math.min(rowCount, frozenCount + Math.ceil((scroll.y + viewH) / ROW_H) + OVERSCAN);
+  const col0 = Math.max(frozenCols, firstAfter(lefts, scroll.x + frozenW) - OVERSCAN);
+  const col1 = Math.min(nCols, firstAfter(lefts, scroll.x + frozenW + viewW) + 1 + OVERSCAN);
   const area = normal(sel);
   const single = area.r1 === area.r2 && area.c1 === area.c2;
 
   const reveal = useCallback((r: number, c: number) => {
     const el = body.current;
     if (!el) return;
+    const merged = merges.find((a) => inRange(a, r, c));
+    const endR = merged?.r2 ?? r;
+    const endC = merged?.c2 ?? c;
     if (r >= frozen) {
-      const top = (r - frozen) * ROW_H;
+      const height = Math.max(0, el.clientHeight - frozenCount * ROW_H);
+      const top = (pos(r) - frozenCount) * ROW_H;
+      const bottom = (pos(endR + 1) - frozenCount) * ROW_H;
       if (top < el.scrollTop) el.scrollTop = top;
-      else if (top + ROW_H > el.scrollTop + el.clientHeight) el.scrollTop = top + ROW_H - el.clientHeight;
+      else if (bottom > el.scrollTop + height) el.scrollTop = Math.min(top, bottom - height);
     }
-    const left = lefts[c] ?? 0;
-    const right = lefts[c + 1] ?? left;
-    if (left < el.scrollLeft) el.scrollLeft = left;
-    else if (right > el.scrollLeft + el.clientWidth) el.scrollLeft = right - el.clientWidth;
-  }, [frozen, lefts]);
+    if (c >= frozenCols) {
+      const width = Math.max(0, el.clientWidth - frozenW);
+      const left = (lefts[c] ?? 0) - frozenW;
+      const right = (lefts[endC + 1] ?? lefts[c + 1] ?? 0) - frozenW;
+      if (left < el.scrollLeft) el.scrollLeft = left;
+      else if (right > el.scrollLeft + width) el.scrollLeft = Math.min(left, right - width);
+    }
+  }, [frozen, frozenCols, frozenCount, frozenW, lefts, pos, merges]);
 
-  useEffect(() => { reveal(sel.r2, sel.c2); }, [sel.r2, sel.c2, active]);
+  useEffect(() => { reveal(sel.r2, sel.c2); }, [sel.r2, sel.c2, active, reveal]);
 
-  const focusGrid = () => editor.current?.focus({ preventScroll: true });
+  const focusGrid = useCallback(() => editor.current?.focus({ preventScroll: true }), []);
 
-  const write = (edits: Edit[]) => {
-    if (readOnly || !sheet || !edits.length) return;
-    const before = rowsNow(sheet);
+  const write = (edits: Edit[], target = sheet) => {
+    if (readOnly || !target || !edits.length) return;
+    const before = rowsNow(target);
     const next = applyEdits(before, edits);
-    history.current.push({ file, rows: before });
+    history.current.push({ file: target.file, rows: before });
     if (history.current.length > HISTORY) history.current.shift();
-    store(file, next, edits);
+    store(target.file, next, edits);
   };
 
   const store = (target: string, rows: string[][], edits: Edit[] | null) => {
@@ -187,8 +238,9 @@ export default function SheetsPanel({ path, m, build, onAttach, onSource, readOn
   };
 
   const undo = () => {
+    if (readOnly) return;
     const last = history.current.pop();
-    if (!last || readOnly) return;
+    if (!last) return;
     store(last.file, last.rows, null);
     const index = book?.sheets.findIndex((x) => x.file === last.file) ?? -1;
     if (index >= 0) setActive(index);
@@ -196,9 +248,11 @@ export default function SheetsPanel({ path, m, build, onAttach, onSource, readOn
 
   const commit = () => {
     const text = editRef.current;
-    if (text === null) return;
+    const cell = editCell.current;
+    if (text === null || !cell) return;
     setEdit(null);
-    if (text !== inputAt(sel.r1, sel.c1)) write([{ r: sel.r1, c: sel.c1, text }]);
+    const target = book?.sheets.find((x) => x.file === cell.file);
+    if (target && text !== (rowsNow(target)[cell.r]?.[cell.c] ?? '')) write([{ r: cell.r, c: cell.c, text }], target);
   };
 
   const beginEdit = (text: string) => {
@@ -209,19 +263,37 @@ export default function SheetsPanel({ path, m, build, onAttach, onSource, readOn
   };
 
   const move = (dr: number, dc: number, extend = false) => setSel((v) => {
-    if (extend) return { ...v, r2: clamp(v.r2 + dr, 0, nRows - 1), c2: clamp(v.c2 + dc, 0, nCols - 1) };
-    const r = clamp(v.r1 + dr, 0, MAX_ROWS - 1);
-    const c = clamp(v.c1 + dc, 0, MAX_COLS - 1);
-    return { r1: r, c1: c, r2: r, c2: c };
+    const from = { r: extend ? v.r2 : v.r1, c: extend ? v.c2 : v.c1 };
+    const a = mergeAt(from.r, from.c);
+    const baseR = dr > 0 ? a?.r2 ?? from.r : a?.r1 ?? from.r;
+    const baseC = dc > 0 ? a?.c2 ?? from.c : a?.c1 ?? from.c;
+    const index = dr > 0 && a ? pos(baseR + 1) - 1 : pos(baseR);
+    const r = rowAt(clamp(index + dr, 0, rowCount - 1));
+    const c = clamp(baseC + dc, 0, nCols - 1);
+    const to = anchor(r, c);
+    return extend ? { ...v, r2: to.r, c2: to.c } : { r1: to.r, c1: to.c, r2: to.r, c2: to.c };
   });
 
-  const jump = (r: number, c: number, extend: boolean) => setSel((v) => (extend ? { ...v, r2: r, c2: c } : { r1: r, c1: c, r2: r, c2: c }));
+  const jump = (r: number, c: number, extend: boolean) => {
+    const to = anchor(rowAt(clamp(pos(r), 0, rowCount - 1)), c);
+    setSel((v) => (extend ? { ...v, r2: to.r, c2: to.c } : { r1: to.r, c1: to.c, r2: to.r, c2: to.c }));
+  };
+
+  useEffect(() => {
+    if (editRef.current !== null) return;
+    setSel((v) => {
+      const a = anchor(rowAt(clamp(pos(v.r1), 0, rowCount - 1)), v.c1);
+      const b = anchor(rowAt(clamp(pos(v.r2), 0, rowCount - 1)), v.c2);
+      return a.r === v.r1 && a.c === v.c1 && b.r === v.r2 && b.c === v.c2 ? v : { r1: a.r, c1: a.c, r2: b.r, c2: b.c };
+    });
+  }, [visible, merges, edit]);
 
   const clear = () => {
     if (!sheet) return;
     const rows = rowsNow(sheet);
     const edits: Edit[] = [];
     for (let r = area.r1; r <= Math.min(area.r2, rows.length - 1); r += 1) {
+      if (!isShown(r)) continue;
       const row = rows[r] || [];
       for (let c = area.c1; c <= Math.min(area.c2, row.length - 1); c += 1) if (row[c]) edits.push({ r, c, text: '' });
     }
@@ -235,8 +307,10 @@ export default function SheetsPanel({ path, m, build, onAttach, onSource, readOn
     const c2 = Math.min(area.c2, Math.max(sheet.cols, area.c1 + 1) - 1, area.c1 + 500);
     const shown: string[][] = [];
     const inputs: string[][] = [];
+    const copiedRows: number[] = [];
     let count = 0;
     for (let r = area.r1; r <= Math.max(r2, area.r1); r += 1) {
+      if (!isShown(r)) continue;
       const a: string[] = [];
       const b: string[] = [];
       for (let c = area.c1; c <= Math.max(c2, area.c1); c += 1) {
@@ -247,10 +321,11 @@ export default function SheetsPanel({ path, m, build, onAttach, onSource, readOn
       }
       shown.push(a);
       inputs.push(b);
+      copiedRows.push(r);
       if (count > COPY_LIMIT) break;
     }
     const text = toClip(shown);
-    clip.current = { text, inputs, r: area.r1, c: area.c1 };
+    clip.current = { text, inputs, rows: copiedRows, r: area.r1, c: area.c1 };
     el.value = text || ' ';
     el.select();
     window.setTimeout(() => { if (editRef.current === null) el.value = ''; }, 0);
@@ -265,21 +340,23 @@ export default function SheetsPanel({ path, m, build, onAttach, onSource, readOn
     const w = Math.max(...data.map((r) => r.length));
     const fill = h === 1 && w === 1 && !single;
     const edits: Edit[] = [];
-    const rows = fill ? area.r2 - area.r1 + 1 : h;
+    const rows = fill ? pos(area.r2 + 1) - pos(area.r1) : h;
     const cols = fill ? area.c2 - area.c1 + 1 : w;
     if (rows * cols > COPY_LIMIT) { flash(s.tooBig); return; }
     for (let i = 0; i < rows; i += 1) {
       for (let j = 0; j < cols; j += 1) {
-        const r = area.r1 + i;
+        const index = pos(area.r1) + i;
+        if (visible && index >= visible.length) continue;
+        const r = rowAt(index);
         const c = area.c1 + j;
         if (r >= MAX_ROWS || c >= MAX_COLS) continue;
         const raw = data[fill ? 0 : i]?.[fill ? 0 : j] ?? '';
-        const value = own ? shiftFormula(raw, r - own.r - (fill ? 0 : i), c - own.c - (fill ? 0 : j)) : raw;
+        const value = own ? shiftFormula(raw, r - (own.rows[fill ? 0 : i] ?? own.r + (fill ? 0 : i)), c - own.c - (fill ? 0 : j)) : raw;
         if (value !== inputAt(r, c)) edits.push({ r, c, text: value });
       }
     }
     write(edits);
-    setSel({ r1: area.r1, c1: area.c1, r2: area.r1 + rows - 1, c2: area.c1 + cols - 1 });
+    setSel({ r1: area.r1, c1: area.c1, r2: visible ? rowAt(Math.min(rowCount - 1, pos(area.r1) + rows - 1)) : Math.min(MAX_ROWS - 1, area.r1 + rows - 1), c2: Math.min(MAX_COLS - 1, area.c1 + cols - 1) });
   };
 
   const attach = () => {
@@ -289,6 +366,7 @@ export default function SheetsPanel({ path, m, build, onAttach, onSource, readOn
     let filled = 0;
     const lastRow = Math.min(area.r2, Math.max(sheet.rows, rowsNow(sheet).length) - 1);
     for (let r = area.r1; r <= lastRow; r += 1) {
+      if (!isShown(r)) continue;
       for (let c = area.c1; c <= Math.min(area.c2, MAX_COLS - 1); c += 1) {
         const input = inputAt(r, c);
         const value = keyOf(file, r, c) in pending ? '' : sheet.values[r]?.[c] ?? '';
@@ -306,17 +384,61 @@ export default function SheetsPanel({ path, m, build, onAttach, onSource, readOn
     flash(s.sent(rangeRef(area)));
   };
 
-  const persist = async (change: (b: RawBook) => void) => {
-    if (readOnly) return;
-    try {
+  const persist = (change: (b: RawBook) => void) => {
+    if (readOnly) return Promise.resolve();
+    const task = queue.current.then(async () => {
       const raw = JSON.parse(await filesApi.readSource(path, main)) as RawBook;
       change(raw);
       await filesApi.writeSource(path, main, `${JSON.stringify(raw, null, 2)}\n`);
-    } catch (e) { flash(String(e)); }
+    });
+    queue.current = task.catch((e) => flash(String(e)));
+    return queue.current;
+  };
+
+  const changeSheet = (change: (entry: RawSheet) => void) => {
+    commit();
+    focusGrid();
+    void persist((b) => { const entry = entryOf(b, active); if (entry) change(entry); });
+  };
+  const selectionMerge = mergeAt(sel.r1, sel.c1);
+  const merged = !!selectionMerge && (single || (rangeRef(area) === rangeRef(selectionMerge)));
+  const selection = merged ? selectionMerge! : area;
+  const range = rangeRef(selection);
+  const format = Object.entries(sheet?.formats || {}).reduce((value, [key, fmt]) => {
+    const a = readRange(key);
+    return a && inRange(a, sel.r1, sel.c1) ? fmt : value;
+  }, '');
+  const onStyle = (patch: CellStyle) => changeSheet((entry) => {
+    (entry.styles ||= []).push({ range, ...patch });
+  });
+  const refreshInputs = async (files: string[]) => {
+    for (const target of files) {
+      const text = await filesApi.readSource(path, target);
+      const rows = text ? parseClip(text.replace(/^\uFEFF/, ''), ',') : [];
+      drafts.current[target] = rows;
+      setPending((p) => {
+        const next = Object.fromEntries(Object.entries(p).filter(([key]) => !key.startsWith(`${target}|`)));
+        for (let r = 0; r < rows.length; r += 1) for (let c = 0; c < rows[r].length; c += 1) next[keyOf(target, r, c)] = rows[r][c];
+        return next;
+      });
+    }
+  };
+  const sort = (col: number, descending: boolean) => {
+    if (readOnly) return;
+    commit();
+    setBusy(true);
+    queue.current = queue.current.then(async () => {
+      writtenAt.current[file] = Date.now();
+      await filesApi.sortSheetRows(path, active, col, descending, headerRows);
+      await refreshInputs([file]);
+      await buildApi.now(path);
+      history.current = history.current.filter((x) => x.file !== file);
+    }).catch((e) => flash(String(e))).finally(() => setBusy(false));
   };
 
   const addSheet = async () => {
     if (!book || readOnly) return;
+    commit();
     const name = unique(s.newName, (n) => book.sheets.some((x) => x.name.toLowerCase() === n.toLowerCase()), ' ');
     const target = `sheets/${unique(slugOf(name), (f) => book.sheets.some((x) => x.file.toLowerCase() === `sheets/${f}.csv`), '-')}.csv`;
     try { await filesApi.writeSource(path, target, ''); } catch (e) { flash(String(e)); return; }
@@ -328,18 +450,28 @@ export default function SheetsPanel({ path, m, build, onAttach, onSource, readOn
   const rename = async () => {
     const r = renaming;
     setRenaming(null);
-    if (!r || !book) return;
+    if (!r || !book || readOnly) return;
     const name = r.text.trim();
     if (!name || name === book.sheets[r.index]?.name) return;
     if (BAD_NAME.test(name) || name.length > 31) { flash(s.nameBad); return; }
     if (book.sheets.some((x, i) => i !== r.index && x.name.toLowerCase() === name.toLowerCase())) { flash(s.nameTaken); return; }
     wantSheet.current = name;
-    await persist((b) => { const e = entryOf(b, r.index); if (e) e.name = name; });
+    commit();
+    setBusy(true);
+    queue.current = queue.current.then(async () => {
+      const files = book.sheets.map((x) => x.file);
+      for (const target of files) writtenAt.current[target] = Date.now();
+      await filesApi.renameSheet(path, r.index, name);
+      await refreshInputs(files);
+      await buildApi.now(path);
+      history.current = [];
+    }).catch((e) => { wantSheet.current = null; flash(String(e)); }).finally(() => setBusy(false));
+    await queue.current;
   };
 
   const removeSheet = async (index: number) => {
     const target = book?.sheets[index];
-    if (!target || (book?.sheets.length ?? 0) < 2) return;
+    if (readOnly || !target || (book?.sheets.length ?? 0) < 2) return;
     if (!(await ask(s.removeConfirm(target.name), { title: s.remove, kind: 'warning' }))) return;
     await persist((b) => { b.sheets?.splice(index, 1); });
   };
@@ -347,13 +479,16 @@ export default function SheetsPanel({ path, m, build, onAttach, onSource, readOn
   const exportXlsx = async () => {
     const dest = await save({ title: s.exportTitle, defaultPath: `${m.name}.xlsx`, filters: [{ name: 'Excel', extensions: ['xlsx'] }] });
     if (!dest) return;
+    commit();
     try { await queue.current; await filesApi.exportSheetsXlsx(path, dest); await revealItemInDir(dest); } catch (e) { flash(String(e)); }
   };
 
   const importFile = async () => {
     const src = await open({ title: s.importTitle, multiple: false, filters: [{ name: s.filesFilter, extensions: ['xlsx', 'csv', 'tsv'] }] });
     if (!src || Array.isArray(src)) return;
+    commit();
     try {
+      await queue.current;
       const names = await filesApi.importSheets(path, src);
       wantSheet.current = names[0] ?? null;
       setSel(ORIGIN);
@@ -371,11 +506,14 @@ export default function SheetsPanel({ path, m, build, onAttach, onSource, readOn
     let width = from;
     const onMove = (ev: MouseEvent) => { width = clamp(Math.round(from + ev.clientX - x0), MIN_W, MAX_W); setLive((v) => ({ ...v, [name]: width })); };
     const onUp = () => {
+      gesture.current = null;
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
       document.body.classList.remove('resizing');
       if (width !== from) void persist((b) => { const en = entryOf(b, active); if (en) en.widths = { ...(en.widths || {}), [name]: width }; });
     };
+    gesture.current?.();
+    gesture.current = onUp;
     document.body.classList.add('resizing');
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
@@ -388,11 +526,11 @@ export default function SheetsPanel({ path, m, build, onAttach, onSource, readOn
   };
 
   const pick = (h: { r: number; c: number; all: boolean }, extend: boolean) => {
-    const lastR = Math.max(0, (sheet?.rows ?? 1) - 1);
+    const lastR = visible?.[visible.length - 1] ?? Math.max(0, (sheet?.rows ?? 1) - 1);
     const lastC = Math.max(0, (sheet?.cols ?? 1) - 1);
     if (h.all) setSel({ r1: 0, c1: 0, r2: lastR, c2: lastC });
     else if (h.c < 0) setSel((v) => (extend ? { ...v, c1: 0, r2: h.r, c2: nCols - 1 } : { r1: h.r, c1: 0, r2: h.r, c2: Math.max(lastC, 0) }));
-    else if (h.r < 0) setSel((v) => (extend ? { ...v, r1: 0, r2: nRows - 1, c2: h.c } : { r1: 0, c1: h.c, r2: Math.max(lastR, 0), c2: h.c }));
+    else if (h.r < 0) setSel((v) => (extend ? { ...v, r1: 0, r2: rowAt(rowCount - 1), c2: h.c } : { r1: 0, c1: h.c, r2: Math.max(lastR, 0), c2: h.c }));
     else jump(h.r, h.c, extend);
   };
 
@@ -404,13 +542,18 @@ export default function SheetsPanel({ path, m, build, onAttach, onSource, readOn
     commit();
     pick(h, e.shiftKey);
     focusGrid();
+    gesture.current?.();
     if (h.all) return;
     const onMove = (ev: MouseEvent) => {
       const over = hit(document.elementFromPoint(ev.clientX, ev.clientY));
       if (!over || over.all) return;
-      setSel((v) => ({ ...v, r2: over.r < 0 ? v.r2 : over.r, c2: over.c < 0 ? v.c2 : over.c }));
+      setSel((v) => {
+        const a = anchor(over.r < 0 ? v.r2 : over.r, over.c < 0 ? v.c2 : over.c);
+        return { ...v, r2: a.r, c2: a.c };
+      });
     };
-    const onUp = () => { window.removeEventListener('mousemove', onMove); window.removeEventListener('mouseup', onUp); };
+    const onUp = () => { gesture.current = null; window.removeEventListener('mousemove', onMove); window.removeEventListener('mouseup', onUp); };
+    gesture.current = onUp;
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
   };
@@ -427,7 +570,7 @@ export default function SheetsPanel({ path, m, build, onAttach, onSource, readOn
       if (e.key === 'Enter' && !e.altKey) { e.preventDefault(); commit(); move(e.shiftKey ? -1 : 1, 0); } else if (e.key === 'Tab') { e.preventDefault(); commit(); move(0, e.shiftKey ? -1 : 1); } else if (e.key === 'Escape') { e.preventDefault(); setEdit(null); }
       return;
     }
-    const lastR = Math.max(0, (sheet?.rows ?? 1) - 1);
+    const lastR = visible?.[visible.length - 1] ?? Math.max(0, (sheet?.rows ?? 1) - 1);
     const lastC = Math.max(0, (sheet?.cols ?? 1) - 1);
     const page = Math.max(1, Math.floor(viewH / ROW_H) - 1);
     const arrows: Record<string, [number, number]> = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
@@ -441,7 +584,7 @@ export default function SheetsPanel({ path, m, build, onAttach, onSource, readOn
     } else if (e.key === 'Enter') { e.preventDefault(); if (e.shiftKey) move(-1, 0); else if (readOnly) move(1, 0); else beginEdit(inputAt(sel.r1, sel.c1)); } else if (e.key === 'F2') { e.preventDefault(); beginEdit(inputAt(sel.r1, sel.c1)); } else if (e.key === 'Tab') { e.preventDefault(); move(0, e.shiftKey ? -1 : 1); } else if (e.key === 'PageDown' || e.key === 'PageUp') { e.preventDefault(); move(e.key === 'PageDown' ? page : -page, 0, e.shiftKey); } else if (e.key === 'Home') { e.preventDefault(); jump(mod ? 0 : sel.r1, 0, e.shiftKey); } else if (e.key === 'End') { e.preventDefault(); jump(mod ? lastR : sel.r1, lastC, e.shiftKey); } else if (e.key === 'Backspace' || e.key === 'Delete') { e.preventDefault(); clear(); } else if (e.key === 'Escape') { clip.current = null; } else if (mod && !e.altKey) {
       const k = e.key.toLowerCase();
       if (k === 'c') copy();
-      else if (k === 'x') { if (copy()) window.setTimeout(clear, 0); } else if (k === 'a') { e.preventDefault(); setSel({ r1: 0, c1: 0, r2: lastR, c2: lastC }); } else if (k === 'z') { e.preventDefault(); undo(); } else if (k === 'l') { e.preventDefault(); attach(); }
+      else if (k === 'x') { if (!readOnly && copy()) window.setTimeout(clear, 0); } else if (k === 'a') { e.preventDefault(); setSel({ r1: 0, c1: 0, r2: lastR, c2: lastC }); } else if (k === 'z') { e.preventDefault(); undo(); } else if (k === 'l') { e.preventDefault(); attach(); }
     }
   };
 
@@ -460,6 +603,7 @@ export default function SheetsPanel({ path, m, build, onAttach, onSource, readOn
     const hitAt = /^(.*)!([A-Z]{1,3})(\d+):/.exec(line);
     const index = hitAt ? book?.sheets.findIndex((x) => x.name === hitAt[1]) ?? -1 : -1;
     if (!hitAt || index < 0) return;
+    setFilters((v) => ({ ...v, [book!.sheets[index].file]: {} }));
     setActive(index);
     const r = Number(hitAt[3]) - 1;
     const c = [...hitAt[2]].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1;
@@ -467,40 +611,72 @@ export default function SheetsPanel({ path, m, build, onAttach, onSource, readOn
     focusGrid();
   };
 
-  const cell = (r: number, c: number, top: number) => {
+  const cell = (r: number, c: number, ox: number, oy: number) => {
+    const merged = mergeAt(r, c);
+    const endR = merged?.r2 ?? r;
+    const endC = merged?.c2 ?? c;
     const k = keyOf(file, r, c);
     const waiting = k in pending;
     const text = waiting ? pending[k] : sheet?.values[r]?.[c] ?? '';
     const kind = waiting ? 'p' : sheet?.kinds[r]?.[c] ?? ' ';
     const on = r === sel.r1 && c === sel.c1;
-    const picked = !single && inRange(area, r, c);
-    if (!text && !on && !picked) return null;
+    const picked = !single && overlaps(area, merged || { r1: r, c1: c, r2: r, c2: c });
+    const style = getStyle(r, c);
     return (
       <div key={`${r}:${c}`} data-r={r} data-c={c}
-        className={`sh-cell k-${kind === ' ' ? 's' : kind}${picked ? ' sel' : ''}${on ? ' on' : ''}`}
-        style={{ left: lefts[c], top, width: lefts[c + 1] - lefts[c] }} title={kind === 'e' ? inputAt(r, c) : undefined}>{text}</div>
+        className={`sh-cell k-${kind === ' ' ? 's' : kind}${picked ? ' sel' : ''}${on ? ' on' : ''}${merged ? ' merged' : ''}`}
+        style={{ left: lefts[c] - ox, top: (pos(r) - oy) * ROW_H, width: lefts[endC + 1] - lefts[c], height: Math.max(1, pos(endR + 1) - pos(r)) * ROW_H,
+          fontWeight: style.bold === undefined ? undefined : style.bold ? 700 : 400, fontStyle: waiting ? 'italic' : style.italic ? 'italic' : 'normal',
+          color: kind === 'e' || waiting ? undefined : style.color, backgroundColor: style.fill, textAlign: style.align }}
+        title={kind === 'e' ? inputAt(r, c) : undefined}>{text}</div>
     );
   };
 
   const st = build?.status || 'idle';
   const errors = st === 'error' ? build?.errors ?? [] : [];
   const editing = edit !== null;
-  const activeLeft = HEAD_W + lefts[sel.c1] - scroll.x;
-  const activeTop = HEAD_H + (sel.r1 < frozen ? sel.r1 * ROW_H : frozen * ROW_H + (sel.r1 - frozen) * ROW_H - scroll.y);
-  const hidden = activeLeft < HEAD_W - 1 || (sel.r1 >= frozen && activeTop < HEAD_H + frozen * ROW_H - 1) || activeTop > size.h || activeLeft > size.w;
-  const activeW = (lefts[sel.c1 + 1] ?? 0) - (lefts[sel.c1] ?? 0);
-  const editW = editing ? Math.min(Math.max(activeW, 14 + (edit?.length ?? 0) * 7.6), Math.max(activeW, size.w - activeLeft - 8)) : activeW;
+  const editMerge = mergeAt(sel.r1, sel.c1);
+  const endR = editMerge?.r2 ?? sel.r1;
+  const endC = editMerge?.c2 ?? sel.c1;
+  const activeLeft = HEAD_W + lefts[sel.c1] - (sel.c1 < frozenCols ? 0 : scroll.x);
+  const activeTop = HEAD_H + pos(sel.r1) * ROW_H - (sel.r1 < frozen ? 0 : scroll.y);
+  const edgeX = HEAD_W + (sel.c1 < frozenCols ? 0 : frozenW);
+  const edgeY = HEAD_H + (sel.r1 < frozen ? 0 : frozenCount * ROW_H);
+  const hidden = (!isShown(sel.r1) && !editMerge) || activeLeft < edgeX - 1 || activeTop < edgeY - 1 || activeTop > size.h || activeLeft > size.w;
+  const activeW = Math.max(1, (sel.c1 < frozenCols ? lefts[Math.min(endC + 1, frozenCols)] - lefts[sel.c1] : 0), (lefts[endC + 1] ?? 0) - (lefts[sel.c1] ?? 0) - (sel.c1 < frozenCols && endC >= frozenCols ? scroll.x : 0));
+  const editW = editing && !editMerge ? Math.min(Math.max(activeW, 14 + (edit?.length ?? 0) * 7.6), Math.max(activeW, size.w - activeLeft - 8)) : activeW;
+  const editH = Math.max(ROW_H, (sel.r1 < frozen ? pos(Math.min(endR + 1, frozen)) - pos(sel.r1) : 0) * ROW_H, (pos(endR + 1) - pos(sel.r1)) * ROW_H - (sel.r1 < frozen && endR >= frozen ? scroll.y : 0));
   const cols: number[] = [];
   for (let c = col0; c < col1; c += 1) cols.push(c);
   const rows: number[] = [];
-  for (let r = row0; r < row1; r += 1) rows.push(r);
-  const frozenRows: number[] = [];
-  for (let r = 0; r < frozen; r += 1) frozenRows.push(r);
+  for (let r = row0; r < row1; r += 1) rows.push(rowAt(r));
+  const frozenRows = Array.from({ length: frozenCount }, (_, r) => rowAt(r));
+  const fixedCols = Array.from({ length: frozenCols }, (_, c) => c);
   const gridLines = { backgroundSize: `100% ${ROW_H}px` };
+  const pane = (rs: number[], cs: number[], ox: number, oy: number) => {
+    if (!rs.length || !cs.length) return null;
+    const cells = new Map<string, { r: number; c: number }>();
+    for (const r of rs) for (const c of cs) {
+      const a = anchor(r, c);
+      cells.set(`${a.r}:${a.c}`, a);
+    }
+    return [...cells.values()].map(({ r, c }) => cell(r, c, ox, oy));
+  };
+  const head = (cs: number[], ox: number) => cs.map((c) => (
+    <div key={c} data-c={c} className={`sh-head${c >= area.c1 && c <= area.c2 ? ' on' : ''}`} style={{ left: lefts[c] - ox, width: lefts[c + 1] - lefts[c], height: HEAD_H }}>
+      {colName(c)}
+      <button className={`sh-filter-btn${filter[c]?.length ? ' active' : ''}`} title={s.filterTip} aria-label={`${s.filter}: ${colName(c)}`}
+        onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); }} onDoubleClick={(e) => e.stopPropagation()}
+        onClick={(e) => { commit(); const rect = e.currentTarget.getBoundingClientRect(); setFilterMenu({ col: c, x: rect.left, y: rect.bottom }); }}>⌄</button>
+      <span className="sh-resize" onMouseDown={(e) => startResize(e, c)} />
+    </div>
+  ));
 
   return (
     <section className="pdf-side sheets-side">
-      <header className="pdf-toolbar" data-tauri-drag-region>
+      <header className="pdf-toolbar" data-tauri-drag-region onMouseDown={(e) => {
+        if ((e.target as Element).closest('button')) { e.preventDefault(); commit(); focusGrid(); }
+      }}>
         {(st === 'building' || st === 'error') && <span className={`pill ${st}`}><span className="pill-dot" />{s.status[st] || st}</span>}
         <span className="muted ellipsis">{note || (readOnly ? s.readOnly : '')}</span>
         <span className="spacer" data-tauri-drag-region />
@@ -515,6 +691,15 @@ export default function SheetsPanel({ path, m, build, onAttach, onSource, readOn
           {errors.map((line, i) => <div key={i} className="sh-error" onClick={() => goError(line)}>{line}</div>)}
         </div>
       )}
+      <FormatBar onClose={focusGrid} disabled={readOnly || !sheet} style={getStyle(sel.r1, sel.c1)} format={format} merged={merged} canMerge={!single && (area.r2 - area.r1 + 1) * (area.c2 - area.c1 + 1) <= 1000000}
+        frozen={{ rows: frozen, cols: frozenCols }} at={{ row: sel.r1, col: sel.c1 }} onStyle={onStyle}
+        onFormat={(value) => changeSheet((entry) => { const formats = entry.formats ||= {}; formats[range] = value || 'General'; })}
+        onMerge={() => changeSheet((entry) => {
+          entry.merges = (entry.merges || []).filter((key) => { const a = readRange(key); return !a || !overlaps(a, selection); });
+          if (!merged) entry.merges.push(range);
+        })}
+        onFreeze={(rows, cols) => changeSheet((entry) => { entry.freeze = { ...entry.freeze, rows: clamp(rows, 0, MAX_FROZEN), cols: clamp(cols, 0, MAX_FROZEN) }; })}
+        onChart={(type) => changeSheet((entry) => { (entry.charts ||= []).push({ type, title: '', range }); })} />
       <div className="sh-bar">
         <span className="sh-name">{rangeRef(area)}</span>
         <span className="sh-fx">fx</span>
@@ -533,45 +718,55 @@ export default function SheetsPanel({ path, m, build, onAttach, onSource, readOn
         : (
           <div className={`sh-grid${readOnly ? ' locked' : ''}`} ref={grid} onMouseDown={onDown} onDoubleClick={onDouble}>
             <div className="sh-corner" data-all="" style={{ width: HEAD_W, height: HEAD_H }} />
-            <div className="sh-heads" style={{ left: HEAD_W, height: HEAD_H }}>
-              <div style={{ transform: `translateX(${-scroll.x}px)` }}>
-                {cols.map((c) => (
-                  <div key={c} data-c={c} className={`sh-head${c >= area.c1 && c <= area.c2 ? ' on' : ''}`} style={{ left: lefts[c], width: lefts[c + 1] - lefts[c], height: HEAD_H }}>
-                    {colName(c)}
-                    <span className="sh-resize" onMouseDown={(e) => startResize(e, c)} />
-                  </div>
-                ))}
-              </div>
+            <div className="sh-heads" style={{ left: HEAD_W + frozenW, height: HEAD_H }}>
+              <div style={{ transform: `translateX(${-scroll.x}px)` }}>{head(cols, frozenW)}</div>
             </div>
+            {frozenCols > 0 && <div className="sh-heads sh-fixed-heads sh-col-edge" style={{ left: HEAD_W, width: frozenW, height: HEAD_H }}>
+              <div>{head(fixedCols, 0)}</div>
+            </div>}
             {frozen > 0 && (
-              <div className="sh-frozen" style={{ top: HEAD_H, height: frozen * ROW_H }}>
-                {frozenRows.map((r) => <div key={r} data-r={r} className={`sh-num${r >= area.r1 && r <= area.r2 ? ' on' : ''}`} style={{ top: r * ROW_H, width: HEAD_W, height: ROW_H }}>{r + 1}</div>)}
-                <div className="sh-frozen-cells" style={{ left: HEAD_W, ...gridLines }}>
-                  <div style={{ transform: `translateX(${-scroll.x}px)`, width: lefts[nCols] }}>
-                    {frozenRows.map((r) => cols.map((c) => cell(r, c, r * ROW_H) ?? <div key={`${r}:${c}`} data-r={r} data-c={c} className="sh-cell" style={{ left: lefts[c], top: r * ROW_H, width: lefts[c + 1] - lefts[c] }} />))}
-                  </div>
+              <div className="sh-frozen" style={{ top: HEAD_H, height: frozenCount * ROW_H }}>
+                {frozenRows.map((r) => <div key={r} data-r={r} className={`sh-num${r >= area.r1 && r <= area.r2 ? ' on' : ''}`} style={{ top: pos(r) * ROW_H, width: HEAD_W, height: ROW_H }}>{r + 1}</div>)}
+                <div className="sh-frozen-cells" style={{ left: HEAD_W + frozenW, ...gridLines }}>
+                  <div style={{ transform: `translateX(${-scroll.x}px)`, width: lefts[nCols] - frozenW }}>{pane(frozenRows, cols, frozenW, 0)}</div>
                 </div>
+                {frozenCols > 0 && <div className="sh-frozen-cells sh-col-edge" style={{ left: HEAD_W, width: frozenW, right: 'auto', ...gridLines }}>
+                  <div>{pane(frozenRows, fixedCols, 0, 0)}</div>
+                </div>}
               </div>
             )}
-            <div className="sh-nums" style={{ top: HEAD_H + frozen * ROW_H, width: HEAD_W }}>
+            <div className="sh-nums" style={{ top: HEAD_H + frozenCount * ROW_H, width: HEAD_W }}>
               <div style={{ transform: `translateY(${-scroll.y}px)` }}>
-                {rows.map((r) => <div key={r} data-r={r} className={`sh-num${r >= area.r1 && r <= area.r2 ? ' on' : ''}`} style={{ top: (r - frozen) * ROW_H, width: HEAD_W, height: ROW_H }}>{r + 1}</div>)}
+                {rows.map((r) => <div key={r} data-r={r} className={`sh-num${r >= area.r1 && r <= area.r2 ? ' on' : ''}`} style={{ top: (pos(r) - frozenCount) * ROW_H, width: HEAD_W, height: ROW_H }}>{r + 1}</div>)}
               </div>
             </div>
-            <div className="sh-body" ref={body} onScroll={onScroll} style={{ left: HEAD_W, top: HEAD_H + frozen * ROW_H }}>
-              <div className="sh-space" style={{ width: lefts[nCols], height: (nRows - frozen) * ROW_H, ...gridLines }}>
-                {cols.map((c) => <div key={`v${c}`} className="sh-vline" style={{ left: lefts[c + 1] - 1 }} />)}
-                {rows.map((r) => cols.map((c) => cell(r, c, (r - frozen) * ROW_H) ?? <div key={`${r}:${c}`} data-r={r} data-c={c} className="sh-cell" style={{ left: lefts[c], top: (r - frozen) * ROW_H, width: lefts[c + 1] - lefts[c] }} />))}
+            <div className="sh-body" ref={body} onScroll={onScroll} style={{ left: HEAD_W, top: HEAD_H }}>
+              <div className="sh-space" style={{ width: lefts[nCols], height: rowCount * ROW_H, ...gridLines }}>
+                {pane(rows, cols, 0, 0)}
+                {sheet.charts.map((chart, index) => <div key={index} className="sh-chart-at"
+                  style={{ left: lefts[chart.anchor[1]] ?? lefts[nCols], top: pos(chart.anchor[0]) * ROW_H }}>
+                  <Chart data={chart} onRemove={readOnly ? undefined : () => changeSheet((entry) => { entry.charts?.splice(chart.source ?? index, 1); })} />
+                </div>)}
               </div>
             </div>
+            {frozenCols > 0 && <div className="sh-fixed-cols sh-col-edge" style={{ left: HEAD_W, width: frozenW, top: HEAD_H + frozenCount * ROW_H, ...gridLines }}>
+              <div style={{ transform: `translateY(${-scroll.y}px)` }}>{pane(rows, fixedCols, 0, frozenCount)}</div>
+            </div>}
             <textarea ref={editor} className={`sh-editor${editing ? ' on' : ''}${hidden ? ' off' : ''}`} rows={1} spellCheck={false} autoFocus
               readOnly={readOnly} value={edit ?? ''} onChange={(e) => { if (!readOnly) setEdit(e.target.value); }}
               onKeyDown={onKey} onPaste={onPaste}
               onBlur={(e) => { if (e.relatedTarget !== bar.current) commit(); }}
-              style={{ left: clamp(activeLeft, HEAD_W, Math.max(HEAD_W, size.w - 20)), top: clamp(activeTop, HEAD_H, Math.max(HEAD_H, size.h - ROW_H)), width: editW, height: ROW_H }} />
+              style={{ left: clamp(activeLeft, HEAD_W, Math.max(HEAD_W, size.w - 20)), top: clamp(activeTop, HEAD_H, Math.max(HEAD_H, size.h - ROW_H)), width: editW, height: editH }} />
           </div>
         )}
-      <footer className="sh-tabs">
+      {filterMenu && sheet && <FilterMenu key={`${file}:${filterMenu.col}`} x={filterMenu.x} y={filterMenu.y}
+        buckets={distinct(sheet, filterMenu.col, headerRows)} hidden={filter[filterMenu.col] || []} canSort={!readOnly}
+        onSort={(descending) => sort(filterMenu.col, descending)}
+        onApply={(hidden) => { setFilters((v) => ({ ...v, [file]: { ...v[file], [filterMenu.col]: hidden } })); body.current?.scrollTo({ top: 0 }); }}
+        onClose={() => { setFilterMenu(null); focusGrid(); }} />}
+      <footer className="sh-tabs" onMouseDown={(e) => {
+        if ((e.target as Element).closest('button')) { e.preventDefault(); focusGrid(); }
+      }}>
         <button className="icon-btn sm" disabled={readOnly || !book} onClick={() => void addSheet()} title={s.addSheet}><IPlus size={14} /></button>
         <div className="sh-tablist">
           {book?.sheets.map((x, i) => (
@@ -579,15 +774,17 @@ export default function SheetsPanel({ path, m, build, onAttach, onSource, readOn
               ? <input key={x.file} className="sh-tab-edit" autoFocus value={renaming.text} onChange={(e) => setRenaming({ index: i, text: e.target.value })}
                 onBlur={() => void rename()} onKeyDown={(e) => { if (e.key === 'Enter') void rename(); else if (e.key === 'Escape') setRenaming(null); }} />
               : <button key={x.file} className={`sh-tab${i === active ? ' on' : ''}`} title={x.file}
-                onClick={() => { commit(); setActive(i); setSel(ORIGIN); body.current?.scrollTo(0, 0); focusGrid(); }}
+                onClick={() => { commit(); setActive(i); setFilterMenu(null); setSel(ORIGIN); body.current?.scrollTo(0, 0); focusGrid(); }}
                 onDoubleClick={() => !readOnly && setRenaming({ index: i, text: x.name })}
                 onContextMenu={(e) => { e.preventDefault(); setMenu({ x: e.clientX, y: Math.max(8, e.clientY - 110), index: i }); }}>{x.name}</button>
           ))}
         </div>
+        {visible && <><span className="sh-count muted">{s.filtered(Math.max(0, visible.length - headerRows), Math.max(0, sheet!.rows - headerRows))}</span>
+          <button className="btn sm" onMouseDown={(e) => e.preventDefault()} onClick={() => { commit(); setFilters((v) => ({ ...v, [file]: {} })); focusGrid(); }}>{s.filterClear}</button></>}
         <span className="sh-count muted">{single ? '' : s.size(area.r2 - area.r1 + 1, area.c2 - area.c1 + 1)}</span>
       </footer>
       {menu && book?.sheets[menu.index] && (
-        <div className="menu sl-menu" style={{ left: menu.x, top: menu.y }} onMouseDown={(e) => e.stopPropagation()}>
+        <div className="menu sl-menu" style={{ left: menu.x, top: menu.y }} onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); }}>
           <button disabled={readOnly} onClick={() => { setRenaming({ index: menu.index, text: book.sheets[menu.index].name }); setMenu(null); }}><IEdit size={13} /> {s.rename}</button>
           <button onClick={() => { onSource(book.sheets[menu.index].file); setMenu(null); }}><ICode size={13} /> {s.openSource}</button>
           <button className="danger" disabled={readOnly || book.sheets.length < 2} onClick={() => { const i = menu.index; setMenu(null); void removeSheet(i); }}><ITrash size={13} /> {s.remove}</button>

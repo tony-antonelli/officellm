@@ -391,6 +391,42 @@ pub async fn import_sheets(
 }
 
 #[tauri::command]
+pub async fn rename_sheet(
+    s: State<'_, AppState>,
+    path: String,
+    index: usize,
+    name: String,
+) -> AppResult<()> {
+    let s = s.inner().clone();
+    super::off_ui(move || {
+        let dir = Path::new(&path);
+        s.sync.ensure_ready(dir)?;
+        let m = s.projects.manifest(dir)?;
+        crate::infrastructure::sheets_rename::rename_sheet(dir, &m, index, &name)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn sort_sheet_rows(
+    s: State<'_, AppState>,
+    path: String,
+    sheet: usize,
+    col: usize,
+    descending: bool,
+    header_rows: usize,
+) -> AppResult<()> {
+    let s = s.inner().clone();
+    super::off_ui(move || {
+        let dir = Path::new(&path);
+        s.sync.ensure_ready(dir)?;
+        let m = s.projects.manifest(dir)?;
+        crate::infrastructure::sheets_sort::sort_rows(dir, &m, sheet, col, descending, header_rows)
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn save_export(dest: String, data: String) -> AppResult<()> {
     let dest = PathBuf::from(dest);
     let ok = dest.is_absolute()

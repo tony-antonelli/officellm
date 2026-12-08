@@ -390,6 +390,8 @@ pub fn run() {
             commands::projects::export_slides_pdf,
             commands::projects::export_sheets_xlsx,
             commands::projects::import_sheets,
+            commands::projects::rename_sheet,
+            commands::projects::sort_sheet_rows,
             commands::projects::file_info,
             commands::projects::inspect_paths,
             commands::build::watch_project,

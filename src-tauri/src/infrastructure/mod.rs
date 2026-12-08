@@ -32,6 +32,8 @@ pub mod runtimes;
 pub mod scan;
 pub mod search_index;
 pub mod sheets;
+pub mod sheets_rename;
+pub mod sheets_sort;
 pub mod slides;
 pub mod system;
 pub mod tauri_events;

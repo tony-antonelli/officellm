@@ -1,4 +1,6 @@
-use ironcalc::base::types::CellType;
+use ironcalc::base::cell::CellValue;
+use ironcalc::base::expressions::types::Area;
+use ironcalc::base::types::{Cell, CellType, Color, HorizontalAlignment, MergedCell};
 use ironcalc::base::Model;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -47,6 +49,49 @@ pub struct SheetDef {
     pub widths: BTreeMap<String, f64>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub formats: BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub styles: Vec<StyleDef>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub merges: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub charts: Vec<ChartDef>,
+}
+
+#[derive(Deserialize, Serialize, Default, Clone, Debug)]
+#[serde(default)]
+pub struct StyleDef {
+    pub range: String,
+    #[serde(flatten)]
+    pub style: CellStyle,
+}
+
+#[derive(Deserialize, Serialize, Default, Clone, Debug)]
+pub struct CellStyle {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bold: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub italic: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fill: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub align: Option<String>,
+}
+
+#[derive(Deserialize, Serialize, Default, Clone, Debug)]
+#[serde(default)]
+pub struct ChartDef {
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub title: String,
+    pub range: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub anchor: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub width: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub height: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -63,9 +108,11 @@ struct Book {
     sheets: Vec<SheetEntry>,
 }
 
+#[derive(Default)]
 struct Sheet {
     def: SheetDef,
     rows: Vec<Vec<String>>,
+    styles: Vec<OutStyle>,
 }
 
 struct Loaded {
@@ -83,9 +130,39 @@ struct OutSheet<'a> {
     cols: usize,
     freeze: &'a Freeze,
     widths: &'a BTreeMap<String, f64>,
+    formats: &'a BTreeMap<String, String>,
+    styles: &'a [OutStyle],
+    merges: Vec<[usize; 4]>,
+    charts: Vec<OutChart<'a>>,
     values: Vec<Vec<String>>,
     inputs: &'a [Vec<String>],
     kinds: Vec<String>,
+}
+
+#[derive(Serialize)]
+struct OutStyle {
+    at: [usize; 4],
+    #[serde(flatten)]
+    style: CellStyle,
+}
+
+#[derive(Serialize)]
+struct OutChart<'a> {
+    source: usize,
+    #[serde(rename = "type")]
+    kind: &'a str,
+    title: &'a str,
+    anchor: [usize; 2],
+    width: i64,
+    height: i64,
+    labels: Vec<String>,
+    series: Vec<OutSeries>,
+}
+
+#[derive(Serialize)]
+struct OutSeries {
+    name: String,
+    values: Vec<Option<f64>>,
 }
 
 #[derive(Serialize)]
@@ -154,9 +231,8 @@ pub fn write_csv(rows: &[Vec<String>]) -> String {
             if i > 0 {
                 out.push(',');
             }
-            let plain = !cell.contains([',', '"', '\n', '\r'])
-                && cell.trim() == cell
-                && !cell.is_empty();
+            let plain =
+                !cell.contains([',', '"', '\n', '\r']) && cell.trim() == cell && !cell.is_empty();
             if plain || cell.is_empty() {
                 out.push_str(cell);
             } else {
@@ -181,7 +257,7 @@ pub fn column_name(mut index: usize) -> String {
     }
 }
 
-fn column_index(name: &str) -> Option<usize> {
+pub(crate) fn column_index(name: &str) -> Option<usize> {
     if name.is_empty() || name.len() > 3 {
         return None;
     }
@@ -208,7 +284,7 @@ fn corner(part: &str) -> Option<(usize, Option<usize>)> {
     Some((col, row))
 }
 
-fn span(key: &str, rows: usize) -> Option<(usize, usize, usize, usize)> {
+pub(crate) fn span(key: &str, rows: usize) -> Option<(usize, usize, usize, usize)> {
     let (a, b) = match key.split_once(':') {
         Some((a, b)) => (corner(a)?, corner(b)?),
         None => {
@@ -223,7 +299,29 @@ fn span(key: &str, rows: usize) -> Option<(usize, usize, usize, usize)> {
     (r1 <= r2).then_some((r1, r2, c1, c2))
 }
 
-fn safe_rel(rel: &str) -> bool {
+fn layout_cell(key: &str) -> Option<(usize, usize)> {
+    let key = key.trim();
+    let key = key.strip_prefix('$').unwrap_or(key);
+    let split = key.find(|ch: char| ch == '$' || ch.is_ascii_digit())?;
+    let digits = &key[split..];
+    let digits = digits.strip_prefix('$').unwrap_or(digits);
+    let col = column_index(&key[..split])?;
+    if !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let row = digits.parse::<usize>().ok()?.checked_sub(1)?;
+    (row < MAX_ROWS).then_some((row, col))
+}
+
+fn layout_span(key: &str) -> Option<[usize; 4]> {
+    let (a, b) = key.split_once(':').unwrap_or((key, key));
+    layout_cell(a)?;
+    layout_cell(b)?;
+    let (r1, r2, c1, c2) = span(key, MAX_ROWS)?;
+    ((r2 - r1 + 1).checked_mul(c2 - c1 + 1)? <= MAX_CELLS).then_some([r1, c1, r2, c2])
+}
+
+pub(crate) fn safe_rel(rel: &str) -> bool {
     let p = Path::new(rel);
     !rel.is_empty()
         && !p.is_absolute()
@@ -238,7 +336,7 @@ fn stem(file: &str) -> String {
         .unwrap_or_default()
 }
 
-fn read_book(dir: &Path, m: &Manifest) -> Result<(String, Vec<SheetDef>), String> {
+pub(crate) fn read_book(dir: &Path, m: &Manifest) -> Result<(String, Vec<SheetDef>), String> {
     let main = m.main_file();
     let text = std::fs::read_to_string(dir.join(main)).map_err(|e| format!("{main}: {e}"))?;
     let book: Book = serde_json::from_str(&text).map_err(|e| format!("{main}: {e}"))?;
@@ -310,9 +408,13 @@ fn load(dir: &Path, m: &Manifest) -> Result<Loaded, String> {
                 MAX_CELLS
             ));
         }
-        sheets.push(Sheet { def, rows });
+        sheets.push(Sheet {
+            def,
+            rows,
+            ..Default::default()
+        });
     }
-    for (i, sheet) in sheets.iter().enumerate() {
+    for (i, sheet) in sheets.iter_mut().enumerate() {
         let index = i as u32;
         for (r, row) in sheet.rows.iter().enumerate() {
             for (c, raw) in row.iter().enumerate() {
@@ -320,7 +422,11 @@ fn load(dir: &Path, m: &Manifest) -> Result<Loaded, String> {
                     continue;
                 }
                 let lead = raw.trim_start();
-                let input = if lead.starts_with('=') { lead.trim_end() } else { raw };
+                let input = if lead.starts_with('=') {
+                    lead.trim_end()
+                } else {
+                    raw
+                };
                 if let Err(e) =
                     model.set_user_input(index, r as i32 + 1, c as i32 + 1, input.to_string())
                 {
@@ -343,7 +449,49 @@ fn load(dir: &Path, m: &Manifest) -> Result<Loaded, String> {
     })
 }
 
-fn apply_layout(model: &mut Model<'static>, index: u32, sheet: &Sheet, errors: &mut Vec<String>) {
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Key {
+    Empty,
+    Number(f64),
+    Text(String),
+    Bool(bool),
+}
+
+pub(crate) fn column_keys(
+    dir: &Path,
+    m: &Manifest,
+    sheet: usize,
+    col: usize,
+) -> Result<Vec<Key>, String> {
+    let loaded = load(dir, m)?;
+    let rows = loaded.sheets.get(sheet).map_or(0, |s| s.rows.len());
+    Ok((0..rows)
+        .map(|r| {
+            match loaded
+                .model
+                .get_cell_value_by_index(sheet as u32, r as i32 + 1, col as i32 + 1)
+            {
+                Ok(CellValue::Number(n)) => Key::Number(n),
+                Ok(CellValue::String(s)) if !s.is_empty() => Key::Text(s),
+                Ok(CellValue::Boolean(b)) => Key::Bool(b),
+                _ => Key::Empty,
+            }
+        })
+        .collect())
+}
+
+fn valid_color(color: &str) -> bool {
+    color
+        .strip_prefix('#')
+        .is_some_and(|rgb| rgb.len() == 6 && rgb.bytes().all(|byte| byte.is_ascii_hexdigit()))
+}
+
+fn apply_layout(
+    model: &mut Model<'static>,
+    index: u32,
+    sheet: &mut Sheet,
+    errors: &mut Vec<String>,
+) {
     let def = &sheet.def;
     for (key, format) in &def.formats {
         let Some((r1, r2, c1, c2)) = span(key, sheet.rows.len()) else {
@@ -367,6 +515,112 @@ fn apply_layout(model: &mut Model<'static>, index: u32, sheet: &Sheet, errors: &
             }
         }
     }
+    for key in &def.merges {
+        let merged = layout_span(key).is_some_and(|[r1, c1, r2, c2]| {
+            model
+                .merge_cells(&Area {
+                    sheet: index,
+                    row: r1 as i32 + 1,
+                    column: c1 as i32 + 1,
+                    width: (c2 - c1 + 1) as i32,
+                    height: (r2 - r1 + 1) as i32,
+                })
+                .is_ok()
+        });
+        if !merged {
+            errors.push(tr!(
+                "{}: vùng gộp ô \"{}\" không hợp lệ.",
+                "{}: the merge range \"{}\" is not valid.",
+                def.name,
+                key
+            ));
+        }
+    }
+    for entry in &def.styles {
+        let Some(at @ [r1, c1, r2, c2]) = layout_span(&entry.range) else {
+            errors.push(tr!(
+                "{}: vùng kiểu ô \"{}\" không hợp lệ.",
+                "{}: the style range \"{}\" is not valid.",
+                def.name,
+                entry.range
+            ));
+            continue;
+        };
+        let props = &entry.style;
+        let mut valid = true;
+        for color in [props.color.as_deref(), props.fill.as_deref()]
+            .into_iter()
+            .flatten()
+            .filter(|color| !color.is_empty() && !valid_color(color))
+        {
+            errors.push(tr!(
+                "{}: màu \"{}\" không hợp lệ.",
+                "{}: the color \"{}\" is not valid.",
+                def.name,
+                color
+            ));
+            valid = false;
+        }
+        let align = match props.align.as_deref() {
+            Some("left") => Some(HorizontalAlignment::Left),
+            Some("center") => Some(HorizontalAlignment::Center),
+            Some("right") => Some(HorizontalAlignment::Right),
+            None => None,
+            Some(align) => {
+                errors.push(tr!(
+                    "{}: căn lề \"{}\" không hợp lệ.",
+                    "{}: the alignment \"{}\" is not valid.",
+                    def.name,
+                    align
+                ));
+                continue;
+            }
+        };
+        if !valid {
+            continue;
+        }
+        for r in r1..=r2 {
+            for c in c1..=c2 {
+                let (row, col) = (r as i32 + 1, c as i32 + 1);
+                if let Ok(mut style) = model.get_style_for_cell(index, row, col) {
+                    let old = style.clone();
+                    if let Some(bold) = props.bold {
+                        style.font.b = bold;
+                    }
+                    if let Some(italic) = props.italic {
+                        style.font.i = italic;
+                    }
+                    if let Some(color) = &props.color {
+                        style.font.color = if color.is_empty() {
+                            Color::None
+                        } else {
+                            Color::Rgb(color.clone())
+                        };
+                    }
+                    if let Some(fill) = &props.fill {
+                        style.fill.color = if fill.is_empty() {
+                            Color::None
+                        } else {
+                            Color::Rgb(fill.clone())
+                        };
+                    }
+                    if let Some(align) = &align {
+                        style
+                            .alignment
+                            .get_or_insert_with(Default::default)
+                            .horizontal = align.clone();
+                    }
+                    if style != old {
+                        let _ = model.set_cell_style(index, row, col, &style);
+                    }
+                }
+            }
+        }
+        sheet.styles.push(OutStyle {
+            at,
+            style: props.clone(),
+        });
+    }
     for (key, width) in &def.widths {
         if let Some(c) = column_index(key.trim()) {
             let _ = model.set_column_width(index, c as i32 + 1, width.clamp(20.0, 1200.0));
@@ -384,32 +638,123 @@ fn address(sheet: &str, row: usize, col: usize) -> String {
     format!("{sheet}!{}{}", column_name(col), row + 1)
 }
 
+fn merge_corners(merge: &MergedCell) -> [usize; 4] {
+    [
+        (merge.row - 1) as usize,
+        (merge.column - 1) as usize,
+        (merge.last_row() - 1) as usize,
+        (merge.last_column() - 1) as usize,
+    ]
+}
+
+fn render_chart<'a>(
+    model: &Model<'_>,
+    index: u32,
+    name: &str,
+    chart: &'a ChartDef,
+    errors: &mut Vec<String>,
+) -> Option<OutChart<'a>> {
+    if !matches!(chart.kind.as_str(), "bar" | "line" | "pie") {
+        errors.push(tr!(
+            "{}: loại biểu đồ \"{}\" không hợp lệ.",
+            "{}: the chart type \"{}\" is not valid.",
+            name,
+            chart.kind
+        ));
+        return None;
+    }
+    let Some([r1, c1, r2, c2]) = layout_span(&chart.range).filter(|at| at[1] < at[3]) else {
+        errors.push(tr!(
+            "{}: vùng biểu đồ \"{}\" không hợp lệ.",
+            "{}: the chart range \"{}\" is not valid.",
+            name,
+            chart.range
+        ));
+        return None;
+    };
+    let anchor = if let Some(key) = &chart.anchor {
+        let Some((row, col)) = layout_cell(key) else {
+            errors.push(tr!(
+                "{}: vị trí biểu đồ \"{}\" không hợp lệ.",
+                "{}: the chart anchor \"{}\" is not valid.",
+                name,
+                key
+            ));
+            return None;
+        };
+        [row, col]
+    } else {
+        [r1, (c2 + 2).min(MAX_COLS - 1)]
+    };
+    let display = |row: usize, col: usize| {
+        model
+            .get_formatted_cell_value(index, row as i32 + 1, col as i32 + 1)
+            .unwrap_or_default()
+    };
+    Some(OutChart {
+        source: 0,
+        kind: &chart.kind,
+        title: &chart.title,
+        anchor,
+        width: chart.width.unwrap_or(480).clamp(240, 1200),
+        height: chart.height.unwrap_or(300).clamp(160, 900),
+        labels: (r1 + 1..=r2).map(|r| display(r, c1)).collect(),
+        series: (c1 + 1..=c2)
+            .map(|c| OutSeries {
+                name: display(r1, c),
+                values: (r1 + 1..=r2)
+                    .map(|r| {
+                        match model.get_cell_value_by_index(index, r as i32 + 1, c as i32 + 1) {
+                            Ok(CellValue::Number(n)) if n.is_finite() => Some(n),
+                            _ => None,
+                        }
+                    })
+                    .collect(),
+            })
+            .collect(),
+    })
+}
+
 fn render(loaded: &Loaded) -> (String, Vec<String>) {
     let mut errors = loaded.errors.clone();
     let mut broken = 0usize;
     let mut out = vec![];
     for (i, sheet) in loaded.sheets.iter().enumerate() {
         let index = i as u32;
-        let filled = !sheet.rows.is_empty();
-        let dim = loaded
-            .model
-            .workbook
-            .worksheet(index)
-            .map(|w| w.dimension())
-            .ok()
-            .filter(|_| filled);
+        let worksheet = loaded.model.workbook.worksheet(index).ok();
+        let dim = worksheet
+            .filter(|_| !sheet.rows.is_empty() || !sheet.styles.is_empty())
+            .map(|w| w.dimension());
+        let merges: Vec<_> = worksheet
+            .into_iter()
+            .flat_map(|w| w.merged_cells.iter().map(merge_corners))
+            .collect();
         let rows = dim.as_ref().map_or(0, |d| d.max_row.max(0) as usize);
-        let rows = rows.max(sheet.rows.len()).min(MAX_ROWS);
+        let rows = rows
+            .max(sheet.rows.len())
+            .max(merges.iter().map(|at| at[2] + 1).max().unwrap_or(0))
+            .min(MAX_ROWS);
         let cols = dim.as_ref().map_or(0, |d| d.max_column.max(0) as usize);
         let cols = cols
             .max(sheet.rows.iter().map(Vec::len).max().unwrap_or(0))
+            .max(merges.iter().map(|at| at[3] + 1).max().unwrap_or(0))
             .min(MAX_COLS);
         let mut values = Vec::with_capacity(rows);
         let mut kinds = Vec::with_capacity(rows);
-        for r in 0..rows {
-            let mut line = Vec::with_capacity(cols);
-            let mut kind = String::with_capacity(cols);
-            for c in 0..cols {
+        let mut widths = vec![0usize; rows];
+        if let Some(worksheet) = worksheet {
+            for (row, col, cell) in worksheet.sheet_data.cells() {
+                if !matches!(cell.as_ref(), Cell::EmptyCell { .. }) {
+                    if let Some(width) = widths.get_mut(row as usize - 1) {
+                        *width = (*width).max(col as usize);
+                    }
+                }
+            }
+        }
+        for (r, width) in widths.into_iter().enumerate() {
+            let mut line = Vec::with_capacity(width);
+            let mut kind = String::with_capacity(width);
+            for c in 0..width {
                 let (row, col) = (r as i32 + 1, c as i32 + 1);
                 let value = loaded
                     .model
@@ -457,6 +802,21 @@ fn render(loaded: &Loaded) -> (String, Vec<String>) {
             cols,
             freeze: &sheet.def.freeze,
             widths: &sheet.def.widths,
+            formats: &sheet.def.formats,
+            styles: &sheet.styles,
+            merges,
+            charts: sheet
+                .def
+                .charts
+                .iter()
+                .enumerate()
+                .filter_map(|(source, chart)| {
+                    let mut chart =
+                        render_chart(&loaded.model, index, &sheet.def.name, chart, &mut errors)?;
+                    chart.source = source;
+                    Some(chart)
+                })
+                .collect(),
             values,
             inputs: &sheet.rows,
             kinds,
@@ -595,6 +955,20 @@ fn workbook_sheets(bytes: &[u8]) -> AppResult<Vec<Sheet>> {
                 rows: model.get_frozen_rows_count(index).unwrap_or(0),
                 cols: model.get_frozen_columns_count(index).unwrap_or(0),
             },
+            merges: sheet
+                .merged_cells
+                .iter()
+                .map(|merge| {
+                    let [r1, c1, r2, c2] = merge_corners(merge);
+                    format!(
+                        "{}{}:{}{}",
+                        column_name(c1),
+                        r1 + 1,
+                        column_name(c2),
+                        r2 + 1
+                    )
+                })
+                .collect(),
             ..Default::default()
         };
         for c in 0..cols {
@@ -608,7 +982,11 @@ fn workbook_sheets(bytes: &[u8]) -> AppResult<Vec<Sheet>> {
                 def.formats.insert(column_name(c), format);
             }
         }
-        sheets.push(Sheet { def, rows: data });
+        sheets.push(Sheet {
+            def,
+            rows: data,
+            ..Default::default()
+        });
     }
     Ok(sheets)
 }
@@ -633,6 +1011,7 @@ pub fn import(dir: &Path, m: &Manifest, src: &Path) -> AppResult<Vec<String>> {
                     ..Default::default()
                 },
                 rows: parse_csv(&text, if tabbed { '\t' } else { ',' }),
+                ..Default::default()
             }]
         }
         _ => {
@@ -777,7 +1156,7 @@ impl DocumentCompiler for SheetsCompiler {
 Structure:
 - `{main}`: `{{"title": "...", "sheets": [{{"name": "Budget", "file": "{SHEETS_DIR}/budget.csv"}}, ...]}}`. The order in `sheets` is the tab order; add, remove, rename or reorder sheets by editing this list. Sheet names must be unique and may not contain `\ / ? * [ ] :`.
 - `{SHEETS_DIR}/name.csv`: one sheet per file, comma-separated, UTF-8, no blank line at the top. Row 1 of the file is row 1 of the sheet and the first field is column A, so the cell in line 4, third field is `C4`. Quote a field with `"` when it contains a comma, a quote (doubled as `""`) or a line break.
-- Optional keys on a sheet entry: `"formats": {{"B": "#,##0", "C2:C50": "0.0%", "D": "dd/mm/yyyy"}}` (Excel number formats for a column, a cell or a range), `"widths": {{"A": 220}}` (column width in pixels, default {DEFAULT_WIDTH}), `"freeze": {{"rows": 1, "cols": 0}}` (header rows and columns that stay in place).
+- Optional keys on a sheet entry: `"formats": {{"B": "#,##0", "C2:C50": "0.0%", "D": "dd/mm/yyyy"}}` (Excel number formats for a column, a cell or a range), `"widths": {{"A": 220}}` (column width in pixels, default {DEFAULT_WIDTH}), `"freeze": {{"rows": 1, "cols": 0}}` (header rows and columns that stay in place). Use `"styles": [{{"range": "A1:D1", "bold": true, "fill": "#fef3c7"}}]` for emphasis on header rows and totals; optional properties include `italic`, `color` and `align` (`left`, `center` or `right`). Use `"merges": ["A1:D1"]` for titles only, never inside a data table. Use `"charts": [{{"type": "bar", "title": "Monthly totals", "range": "A2:C8"}}]` to show comparisons (`bar`), trends (`line`) or shares (`pie`); the first column holds labels and the first row holds series names. Set `anchor`, `width` or `height` to override the chart placement or size.
 
 Cells:
 - A field starting with `=` is a formula, written the Excel way in English: function names in English, `,` between arguments, `.` as the decimal point, e.g. `=SUM(B2:B10)`, `=IF(C2>=5,"Đạt","Chưa đạt")`, `=VLOOKUP(A2,Prices!A:B,2,FALSE)`. Refer to another sheet as `Name!A1`, or `'Name with spaces'!A1`.
@@ -885,13 +1264,183 @@ mod tests {
         let book = built(&d);
         assert_eq!(book["title"], "Ngân sách");
         let chi = &book["sheets"][0];
-        assert_eq!((chi["rows"].as_u64(), chi["cols"].as_u64()), (Some(5), Some(2)));
+        assert_eq!(
+            (chi["rows"].as_u64(), chi["cols"].as_u64()),
+            (Some(5), Some(2))
+        );
         assert_eq!(chi["values"][3][1], "8,000,000");
         assert_eq!(chi["values"][4][1], "12,000,000");
         assert_eq!(chi["inputs"][3][1], " =SUM(B2:B3)");
         assert_eq!(chi["kinds"][3], "sn");
         assert_eq!(chi["freeze"]["rows"], 1);
         assert_eq!(book["sheets"][1]["name"], "thu");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn builds_styles_merges_and_charts() {
+        let d = tmp("layout");
+        std::fs::write(
+            d.join("book.json"),
+            r##"{"sheets":[{"name":"Sales","file":"sheets/sales.csv",
+                "formats":{"A2:A3":"0.0","B":"#,##0"},
+                "styles":[{"range":"A1:C1","bold":true,"color":"#1f2937","fill":"#fef3c7"},
+                          {"range":"B1","bold":false,"italic":true,"align":"right"},
+                          {"range":"D5","align":"center"}],
+                "merges":["D5:E6"],
+                "charts":[{"type":"bar","title":"Sales totals","range":"A1:C3"},
+                          {"type":"line","title":"Trend","range":"A1:B3","anchor":"$F$2","width":1400,"height":100}]}]}"##,
+        )
+        .unwrap();
+        std::fs::write(
+            d.join("sheets/sales.csv"),
+            "Month,Sales,Returns\n1,1200,2\n2,=B2*2,n/a\n",
+        )
+        .unwrap();
+        let out = SheetsCompiler.compile(&d, &manifest());
+        assert!(out.ok, "{:?}", out.errors);
+        let book = built(&d);
+        let sheet = &book["sheets"][0];
+        assert_eq!(sheet["rows"], 6);
+        assert_eq!(sheet["cols"], 5);
+        assert_eq!(sheet["formats"]["B"], "#,##0");
+        assert_eq!(sheet["values"][2][1], "2,400");
+        assert_eq!(
+            sheet["styles"],
+            serde_json::json!([
+                {"at": [0, 0, 0, 2], "bold": true, "color": "#1f2937", "fill": "#fef3c7"},
+                {"at": [0, 1, 0, 1], "bold": false, "italic": true, "align": "right"},
+                {"at": [4, 3, 4, 3], "align": "center"}
+            ])
+        );
+        assert_eq!(sheet["merges"], serde_json::json!([[4, 3, 5, 4]]));
+        assert_eq!(
+            sheet["charts"][0],
+            serde_json::json!({
+                "source": 0, "type": "bar", "title": "Sales totals", "anchor": [0, 4], "width": 480, "height": 300,
+                "labels": ["1.0", "2.0"],
+                "series": [{"name": "Sales", "values": [1200.0, 2400.0]}, {"name": "Returns", "values": [2.0, null]}]
+            })
+        );
+        let line = &sheet["charts"][1];
+        assert_eq!(line["anchor"], serde_json::json!([1, 5]));
+        assert_eq!(line["width"], 1200);
+        assert_eq!(line["height"], 160);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn layout_extends_below_data_and_charts_keep_gaps() {
+        let d = tmp("layout-gaps");
+        std::fs::write(
+            d.join("book.json"),
+            r#"{"sheets":[{"file":"sheets/data.csv",
+                "styles":[{"range":"C8:D10","bold":true}],
+                "merges":["A6:B7"],
+                "charts":[{"type":"line","range":"A1:B5"}]}]}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            d.join("sheets/data.csv"),
+            "Label,Value\nOne,=2*3\nTwo,text\n\nThree,=B2+1\n",
+        )
+        .unwrap();
+        let out = SheetsCompiler.compile(&d, &manifest());
+        assert!(out.ok, "{:?}", out.errors);
+        let book = built(&d);
+        let sheet = &book["sheets"][0];
+        assert_eq!(sheet["rows"], 10);
+        assert_eq!(sheet["cols"], 4);
+        assert_eq!(
+            sheet["styles"],
+            serde_json::json!([{"at":[7,2,9,3],"bold":true}])
+        );
+        assert_eq!(sheet["merges"], serde_json::json!([[5, 0, 6, 1]]));
+        assert_eq!(sheet["values"][9], serde_json::json!([]));
+        assert_eq!(
+            sheet["charts"][0]["labels"],
+            serde_json::json!(["One", "Two", "", "Three"])
+        );
+        assert_eq!(
+            sheet["charts"][0]["series"][0]["values"],
+            serde_json::json!([6.0, null, null, 7.0])
+        );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn styles_extend_an_empty_sheet() {
+        let d = tmp("empty-styles");
+        std::fs::write(
+            d.join("book.json"),
+            r#"{"sheets":[{"file":"sheets/data.csv",
+            "styles":[{"range":"C8:D10","bold":true}],"merges":["A6:B7"]}]}"#,
+        )
+        .unwrap();
+        std::fs::write(d.join("sheets/data.csv"), "").unwrap();
+        let out = SheetsCompiler.compile(&d, &manifest());
+        assert!(out.ok, "{:?}", out.errors);
+        let book = built(&d);
+        assert_eq!(book["sheets"][0]["rows"], 10);
+        assert_eq!(book["sheets"][0]["cols"], 4);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn clears_colors_from_overlapping_styles() {
+        let d = tmp("clear-colors");
+        std::fs::write(
+            d.join("book.json"),
+            r##"{"sheets":[{"file":"sheets/data.csv",
+            "styles":[{"range":"A1:B2","color":"#112233","fill":"#abcdef"},
+                      {"range":"B2","color":"","fill":""}]}]}"##,
+        )
+        .unwrap();
+        std::fs::write(d.join("sheets/data.csv"), "1,2\n3,4\n").unwrap();
+        let out = SheetsCompiler.compile(&d, &manifest());
+        assert!(out.ok, "{:?}", out.errors);
+        let loaded = load(&d, &manifest()).unwrap();
+        let style = loaded.model.get_style_for_cell(0, 2, 2).unwrap();
+        assert_eq!(style.font.color, Color::None);
+        assert_eq!(style.fill.color, Color::None);
+        assert_eq!(built(&d)["sheets"][0]["styles"][1]["color"], "");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn skips_invalid_layout_entries() {
+        let d = tmp("layout-errors");
+        std::fs::write(
+            d.join("book.json"),
+            r##"{"sheets":[{"name":"Sales","file":"sheets/sales.csv",
+                "styles":[{"range":"A1:A1048577","bold":true},{"range":"A1","color":"blue"},
+                          {"range":"A1","fill":"#abcdefg"},{"range":"A1","italic":true}],
+                "merges":["A0:B1","D1:E1","E1:F1"],
+                "charts":[{"type":"scatter","range":"A1:B2"},{"type":"line","range":"A1:XFE2"},
+                          {"type":"line","range":"A1:B2","anchor":"F"},
+                          {"type":"pie","range":"A1:B2"}]}]}"##,
+        )
+        .unwrap();
+        std::fs::write(d.join("sheets/sales.csv"), "Label,Value\nOne,1\n").unwrap();
+        let out = SheetsCompiler.compile(&d, &manifest());
+        assert!(!out.ok);
+        assert_eq!(out.errors.len(), 8, "{:?}", out.errors);
+        for key in [
+            "A1048577", "blue", "#abcdefg", "A0:B1", "E1:F1", "scatter", "XFE2", "\"F\"",
+        ] {
+            assert!(out.errors.iter().any(|e| e.contains(key)), "{key}");
+        }
+        let book = built(&d);
+        let sheet = &book["sheets"][0];
+        assert_eq!(
+            sheet["styles"],
+            serde_json::json!([{"at": [0, 0, 0, 0], "italic": true}])
+        );
+        assert_eq!(sheet["merges"], serde_json::json!([[0, 3, 0, 4]]));
+        assert_eq!(sheet["charts"].as_array().unwrap().len(), 1);
+        assert_eq!(sheet["charts"][0]["type"], "pie");
+        assert_eq!(sheet["charts"][0]["source"], 3);
+        assert_eq!(sheet["values"][1][1], "1");
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -974,17 +1523,33 @@ mod tests {
         let d = tmp("xlsx");
         std::fs::write(
             d.join("book.json"),
-            r#"{"title":"T","sheets":[{"name":"Điểm số","file":"sheets/diem.csv","formats":{"B":"0.0"},"widths":{"A":200},"freeze":{"rows":1}}]}"#,
+            r##"{"title":"T","sheets":[{"name":"Điểm số","file":"sheets/diem.csv","formats":{"B":"0.0"},"widths":{"A":200},"freeze":{"rows":1},
+                "merges":["A6:B6"],
+                "styles":[{"range":"A6:B6","bold":true,"italic":true,"color":"#112233","fill":"#FFEEDD","align":"center"},
+                          {"range":"A6","italic":false}]}]}"##,
         )
         .unwrap();
         std::fs::write(
             d.join("sheets/diem.csv"),
-            "Tên,Điểm\n\"An, Nguyễn\",8.25\nBình,6\nTB,=AVERAGE(B2:B3)\n",
+            "Tên,Điểm\n\"An, Nguyễn\",8.25\nBình,6\nTB,=AVERAGE(B2:B3)\n\nTổng kết\n",
         )
         .unwrap();
         let file = d.join("out.xlsx");
         export_xlsx(&d, &manifest(), &file).unwrap();
         assert!(std::fs::metadata(&file).unwrap().len() > 1000);
+        let bytes = std::fs::read(&file).unwrap();
+        let workbook =
+            ironcalc::import::load_from_xlsx_bytes(&bytes, "book", LOCALE, TIMEZONE).unwrap();
+        let model = Model::from_workbook(workbook, LOCALE).unwrap();
+        let style = model.get_style_for_cell(0, 6, 1).unwrap();
+        assert!(style.font.b);
+        assert!(!style.font.i);
+        assert_eq!(style.font.color, Color::Rgb("#112233".into()));
+        assert_eq!(style.fill.color, Color::Rgb("#FFEEDD".into()));
+        assert_eq!(
+            style.alignment.unwrap().horizontal,
+            HorizontalAlignment::Center
+        );
 
         let e = tmp("xlsx-into");
         std::fs::write(
@@ -1008,6 +1573,8 @@ mod tests {
         assert_eq!(defs[0].formats.get("B").map(String::as_str), Some("0.0"));
         assert_eq!(defs[0].widths.get("A"), Some(&200.0));
         assert_eq!(defs[0].freeze.rows, 1);
+        assert_eq!(defs[0].merges, vec!["A6:B6"]);
+        assert!(defs[0].styles.is_empty());
         assert!(SheetsCompiler.compile(&e, &manifest()).ok);
         assert_eq!(built(&e)["sheets"][0]["values"][3][1], "7.1");
 

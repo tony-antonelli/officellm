@@ -36,6 +36,9 @@ export const filesApi = {
   exportSlidesPdf: (path: string, dest: string) => invoke<void>('export_slides_pdf', { path, dest }),
   exportSheetsXlsx: (path: string, dest: string) => invoke<void>('export_sheets_xlsx', { path, dest }),
   importSheets: (path: string, src: string) => invoke<string[]>('import_sheets', { path, src }),
+  renameSheet: (path: string, index: number, name: string) => invoke<void>('rename_sheet', { path, index, name }),
+  sortSheetRows: (path: string, sheet: number, col: number, descending: boolean, headerRows: number) =>
+    invoke<void>('sort_sheet_rows', { path, sheet, col, descending, headerRows }),
   saveExport: (dest: string, data: string) => invoke<void>('save_export', { dest, data }),
   stat: (paths: string[]) => invoke<FileStat[]>('file_info', { paths }),
   inspectPaths: (path: string, inputs: string[]) => invoke<FileStat[]>('inspect_paths', { path, inputs }),

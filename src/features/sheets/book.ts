@@ -1,6 +1,15 @@
+import type { ChartData } from './Chart';
+import type { CellStyle } from './FormatBar';
+
+export type Span = [number, number, number, number];
+export type SheetStyle = CellStyle & { at: Span };
+export type StyleDef = CellStyle & { range: string };
+export type ChartDef = { type: 'bar' | 'line' | 'pie'; title: string; range: string; anchor?: string; width?: number; height?: number };
+
 export type BuiltSheet = {
   name: string; file: string; rows: number; cols: number;
   freeze: { rows: number; cols: number }; widths: Record<string, number>;
+  styles: SheetStyle[]; merges: Span[]; charts: ChartData[]; formats: Record<string, string>;
   values: string[][]; inputs: string[][]; kinds: string[];
 };
 export type BuiltBook = { title: string; sheets: BuiltSheet[] };
@@ -56,6 +65,7 @@ export function parseBook(bytes: ArrayBuffer): BuiltBook | null {
       sheets: raw.sheets.map((s: Partial<BuiltSheet>) => ({
         name: String(s.name || ''), file: String(s.file || ''), rows: Number(s.rows) || 0, cols: Number(s.cols) || 0,
         freeze: { rows: Math.max(0, Number(s.freeze?.rows) || 0), cols: Math.max(0, Number(s.freeze?.cols) || 0) },
+        styles: s.styles || [], merges: s.merges || [], charts: s.charts || [], formats: s.formats || {},
         widths: s.widths || {}, values: s.values || [], inputs: s.inputs || [], kinds: s.kinds || [],
       })),
     };
@@ -96,9 +106,9 @@ export function applyEdits(rows: string[][], edits: Edit[]): string[][] {
   return next;
 }
 
-export function parseClip(text: string): string[][] {
+export function parseClip(text: string, delimiter = '\t'): string[][] {
   const body = text.replace(/\r\n?/g, '\n').replace(/\n$/, '');
-  if (!body.includes('"')) return body.split('\n').map((l) => l.split('\t'));
+  if (!body.includes('"')) return body.split('\n').map((l) => l.split(delimiter));
   const rows: string[][] = [];
   let row: string[] = [];
   let cell = '';
@@ -109,7 +119,7 @@ export function parseClip(text: string): string[][] {
       if (ch !== '"') cell += ch;
       else if (body[i + 1] === '"') { cell += '"'; i += 1; } else quoted = false;
     } else if (ch === '"' && !cell) quoted = true;
-    else if (ch === '\t') { row.push(cell); cell = ''; } else if (ch === '\n') { row.push(cell); rows.push(row); row = []; cell = ''; } else cell += ch;
+    else if (ch === delimiter) { row.push(cell); cell = ''; } else if (ch === '\n') { row.push(cell); rows.push(row); row = []; cell = ''; } else cell += ch;
   }
   row.push(cell);
   rows.push(row);
@@ -124,18 +134,18 @@ const REF = /(\$?)([A-Za-z]{1,3})(\$?)(\d{1,7})/g;
 
 export function shiftFormula(formula: string, dr: number, dc: number): string {
   if (!formula.trimStart().startsWith('=') || (!dr && !dc)) return formula;
-  return formula.split('"').map((part, i) => {
+  return formula.split(/("(?:[^"]|"")*"|'(?:[^']|'')*')/g).map((part, i) => {
     if (i % 2) return part;
     return part.replace(REF, (all, absC: string, col: string, absR: string, row: string, at: number) => {
       const before = part[at - 1] || '';
       const after = part[at + all.length] || '';
-      if (/[A-Za-z0-9_.]/.test(before) || /[A-Za-z0-9_(]/.test(after)) return all;
+      if (/[A-Za-z0-9_.]/.test(before) || /[A-Za-z0-9_!]/.test(after) || part.slice(at + all.length).trimStart().startsWith('(')) return all;
       const c = absC ? colIndex(col) : colIndex(col) + dc;
       const r = absR ? Number(row) - 1 : Number(row) - 1 + dr;
       if (c < 0 || r < 0 || c >= MAX_COLS || r >= MAX_ROWS) return '#REF!';
       return `${absC}${colName(c)}${absR}${r + 1}`;
     });
-  }).join('"');
+  }).join('');
 }
 
 export function slugOf(name: string): string {
@@ -151,7 +161,7 @@ export function unique(base: string, taken: (s: string) => boolean, join: string
 
 export const BAD_NAME = /[\\/?*[\]:]/;
 
-export type RawSheet = { name?: string; file?: string; widths?: Record<string, number>; [k: string]: unknown };
+export type RawSheet = { name?: string; file?: string; widths?: Record<string, number>; styles?: StyleDef[]; formats?: Record<string, string>; merges?: string[]; charts?: ChartDef[]; freeze?: { rows: number; cols: number }; [k: string]: unknown };
 type RawEntry = string | RawSheet;
 export type RawBook = { title?: string; sheets?: RawEntry[]; [k: string]: unknown };
 
@@ -164,4 +174,29 @@ export function entryOf(book: RawBook, index: number): RawSheet | undefined {
     return made;
   }
   return e;
+}
+
+export const spanRange = ([r1, c1, r2, c2]: Span): Range => ({ r1, c1, r2, c2 });
+export const overlaps = (a: Range, b: Range) => a.r1 <= b.r2 && a.r2 >= b.r1 && a.c1 <= b.c2 && a.c2 >= b.c1;
+
+export function readRange(text: string): Range | null {
+  const parts = text.replace(/\$/g, '').toUpperCase().split(':');
+  const ends = parts.map((part) => /^([A-Z]+)(\d+)?$/.exec(part));
+  if (ends.some((end) => !end) || ends.length > 2) return null;
+  const a = ends[0]!;
+  const b = ends[1] || a;
+  return normal({ r1: a[2] ? Number(a[2]) - 1 : 0, c1: colIndex(a[1]), r2: b[2] ? Number(b[2]) - 1 : MAX_ROWS - 1, c2: colIndex(b[1]) });
+}
+
+export function styleAt(styles: SheetStyle[]) {
+  const cache = new Map<number, CellStyle>();
+  return (r: number, c: number): CellStyle => {
+    const key = r * MAX_COLS + c;
+    const found = cache.get(key);
+    if (found) return found;
+    const style: CellStyle = {};
+    for (const { at, ...patch } of styles) if (inRange(spanRange(at), r, c)) Object.assign(style, patch);
+    cache.set(key, style);
+    return style;
+  };
 }

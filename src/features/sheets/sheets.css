@@ -67,3 +67,16 @@
   --accent: #4cc284; --accent-hover: #6ad19b; --accent-soft: rgba(76, 194, 132, .15); --accent-line: rgba(76, 194, 132, .38);
   --row-active: rgba(76, 194, 132, .18);
 }
+
+.sh-cell { border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); background-color: var(--bg); }
+.sh-cell.sel, .sh-frozen .sh-cell.sel { background-image: linear-gradient(color-mix(in srgb, var(--accent) 16%, transparent), color-mix(in srgb, var(--accent) 16%, transparent)); }
+.sh-cell.merged { z-index: 1; }
+.sh-cell.on { z-index: 2; }
+.sh-fixed-cols { position: absolute; bottom: 0; z-index: 2; overflow: hidden; background-color: var(--bg); }
+.sh-fixed-cols > div { position: relative; will-change: transform; }
+.sh-col-edge { box-shadow: 1px 0 0 var(--line-2), 2px 0 4px rgba(16, 24, 40, .08); }
+.sh-fixed-heads { right: auto; z-index: 4; }
+.sh-filter-btn { position: absolute; right: 6px; top: 3px; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 4px; background: var(--bg-2); color: var(--muted); visibility: hidden; cursor: pointer; }
+.sh-head:hover .sh-filter-btn, .sh-filter-btn:focus-visible, .sh-filter-btn.active { visibility: visible; }
+.sh-filter-btn:hover, .sh-filter-btn.active { background: var(--accent-soft); color: var(--accent); }
+.sh-chart-at { position: absolute; z-index: 3; }
