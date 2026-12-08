@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import type { AppEnv } from '../env';
 import { requireUser } from '../sessions';
-import { SHARE_TOKEN, shareByToken, shareKey, shareUrl } from '../shares';
+import { BUILD_SANDBOX as SANDBOX, SHARE_TOKEN, shareByToken, shareKey, shareUrl } from '../shares';
 
 export const shared = new Hono<AppEnv>();
 
@@ -10,7 +10,6 @@ shared.use('*', async (c, next) => {
   c.res.headers.set('x-robots-tag', 'noindex, nofollow, noarchive');
 });
 
-const SANDBOX = "sandbox allow-scripts allow-popups; default-src 'none'; img-src data: blob:; media-src data: blob:; font-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'";
 
 shared.get('/:token', async (c) => {
   const token = c.req.param('token');

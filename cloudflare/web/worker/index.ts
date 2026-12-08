@@ -78,7 +78,9 @@ async function api(env: Env, req: Request, path: string, search: string) {
   const res = await upstream(env, `/${path}${search}`, { method: req.method, headers, body: hasBody ? req.body : undefined });
   const out = new Headers(res.headers);
   out.delete('set-cookie');
-  out.set('cache-control', 'no-store');
+  if (!out.has('etag')) out.set('cache-control', 'no-store');
+  out.append('content-security-policy', "frame-ancestors 'self'");
+  out.set('x-frame-options', 'SAMEORIGIN');
   if (res.status === 401) out.append('set-cookie', cookie(SESSION, '', '/app', 0));
   return new Response(res.body, { status: res.status, headers: out });
 }
@@ -122,7 +124,7 @@ export default {
     const res = await route(req, env);
     const headers = new Headers(res.headers);
     headers.set('x-robots-tag', 'noindex, nofollow');
-    headers.set('x-frame-options', 'DENY');
+    if (!headers.has('x-frame-options')) headers.set('x-frame-options', 'DENY');
     headers.set('x-content-type-options', 'nosniff');
     headers.set('referrer-policy', 'same-origin');
     return new Response(res.body, { status: res.status, statusText: res.statusText, headers });

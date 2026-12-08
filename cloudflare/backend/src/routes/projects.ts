@@ -4,7 +4,7 @@ import type { AppEnv, Bindings } from '../env';
 import { requireUser } from '../sessions';
 import { listEvents, recordEvents, versionEvents } from '../events';
 import { limitsFor, maxUpload } from '../limits';
-import { BUILD_TYPES, SHARE_PREFIX, describeShare, readShare, shareKey } from '../shares';
+import { BUILD_SANDBOX, BUILD_TYPES, SHARE_PREFIX, buildKey, describeBuild, describeShare, readBuild, readShare } from '../shares';
 import { deliver, parseMentions, plainBody, sendInviteMail, type Notice } from '../notify';
 
 export type Role = 'owner' | 'editor' | 'commenter' | 'viewer';
@@ -802,28 +802,59 @@ projects.delete('/:id/share', async (c) => {
   const a = await access(c, 'owner');
   if (a instanceof Response) return a;
   await c.env.DB.prepare('DELETE FROM project_shares WHERE project_id = ?').bind(a.project.id).run();
-  await c.env.BUCKET.delete(shareKey(a.project.id));
   await recordEvents(c.env, a.project.id, c.get('user'), [{ kind: 'link.disable' }]);
   return c.json(describeShare(c.env, null));
 });
 
-projects.put('/:id/share/build', async (c) => {
+async function putBuild(c: Ctx) {
   const a = await access(c, 'editor');
   if (a instanceof Response) return a;
   const kind = c.req.query('kind') ?? '';
   if (!BUILD_TYPES[kind]) return c.json({ error: 'invalid_kind' }, 400);
-  const s = await readShare(c.env, a.project.id);
-  if (!s) return c.json({ error: 'not_shared' }, 404);
   const body = await c.req.arrayBuffer();
   if (!body.byteLength) return c.json({ error: 'empty' }, 400);
   if (body.byteLength > maxUpload(c.env)) return c.json({ error: 'too_large', limit: maxUpload(c.env) }, 413);
   const hash = await sha256HexBytes(body);
-  if (hash !== s.build_hash) {
-    await c.env.BUCKET.put(shareKey(a.project.id), body, { httpMetadata: { contentType: BUILD_TYPES[kind] }, customMetadata: { kind, hash } });
-    await c.env.DB.prepare('UPDATE project_shares SET build_kind = ?, build_hash = ?, build_size = ?, built_at = ? WHERE project_id = ?')
-      .bind(kind, hash, body.byteLength, Date.now(), a.project.id).run();
+  const before = await readBuild(c.env, a.project.id);
+  if (before?.hash !== hash || before.kind !== kind) {
+    await c.env.BUCKET.put(buildKey(a.project.id), body, { httpMetadata: { contentType: BUILD_TYPES[kind] }, customMetadata: { kind, hash } });
+    await c.env.DB.prepare(
+      'INSERT INTO project_builds (project_id, kind, hash, size, built_at, built_by) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (project_id) DO UPDATE SET kind = excluded.kind, hash = excluded.hash, size = excluded.size, built_at = excluded.built_at, built_by = excluded.built_by',
+    ).bind(a.project.id, kind, hash, body.byteLength, Date.now(), c.get('user').id).run();
   }
-  return c.json(describeShare(c.env, await readShare(c.env, a.project.id)));
+  return c.json({ ...describeShare(c.env, await readShare(c.env, a.project.id)), current: describeBuild(await readBuild(c.env, a.project.id)) });
+}
+
+projects.put('/:id/build', putBuild);
+projects.put('/:id/share/build', putBuild);
+
+projects.get('/:id/build', async (c) => {
+  const a = await access(c, 'viewer');
+  if (a instanceof Response) return a;
+  c.header('cache-control', 'no-store');
+  return c.json({ build: describeBuild(await readBuild(c.env, a.project.id)) });
+});
+
+projects.get('/:id/build/file', async (c) => {
+  const a = await access(c, 'viewer');
+  if (a instanceof Response) return a;
+  const b = await readBuild(c.env, a.project.id);
+  if (!b) return c.json({ error: 'not_found' }, 404);
+  const etag = `"${b.hash}"`;
+  if (c.req.header('if-none-match') === etag) return new Response(null, { status: 304, headers: { etag } });
+  const obj = await c.env.BUCKET.get(buildKey(a.project.id));
+  if (!obj) return c.json({ error: 'not_found' }, 404);
+  const pdf = b.kind === 'pdf';
+  const headers: Record<string, string> = {
+    'content-type': BUILD_TYPES[b.kind] ?? 'application/octet-stream',
+    'content-length': String(obj.size),
+    'cache-control': 'private, no-cache',
+    etag,
+    'x-content-type-options': 'nosniff',
+  };
+  if (pdf) headers['content-disposition'] = `inline; filename="${encodeURIComponent(a.project.name || 'document')}.pdf"`;
+  else headers['content-security-policy'] = BUILD_SANDBOX;
+  return new Response(obj.body, { headers });
 });
 
 export const invites = new Hono<AppEnv>();

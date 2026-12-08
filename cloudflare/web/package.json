@@ -10,10 +10,12 @@
     "typecheck": "tsc -b",
     "preview": "npm run build && wrangler dev",
     "deploy:staging": "npm run build && wrangler deploy --env staging",
-    "deploy:production": "npm run build && wrangler deploy --env production"
+    "deploy:production": "npm run build && wrangler deploy --env production",
+    "dev:seed": "node scripts/dev-login.mjs --seed"
   },
   "dependencies": {
     "@tanstack/react-router": "^1.130.0",
+    "pdfjs-dist": "^4.10.38",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
   },

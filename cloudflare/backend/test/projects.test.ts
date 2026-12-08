@@ -490,6 +490,27 @@ describe('projects', () => {
   });
 });
 
+describe('project builds', () => {
+  it('keeps the latest build for members without a share link', async () => {
+    const a = await user('build-owner');
+    const b = await user('build-stranger');
+    const p = (await (await a.json('/v1/projects', 'POST', { name: 'Deck', kind: 'slides' })).json()) as { id: string };
+    expect(((await (await a.call(`/v1/projects/${p.id}/build`)).json()) as { build: unknown }).build).toBeNull();
+    expect((await a.call(`/v1/projects/${p.id}/build/file`)).status).toBe(404);
+    expect((await a.call(`/v1/projects/${p.id}/share/build?kind=html`, { method: 'PUT', body: bytes('<p>v1</p>') })).status).toBe(200);
+    const info = (await (await a.call(`/v1/projects/${p.id}/build`)).json()) as { build: { kind: string; size: number } };
+    expect(info.build).toMatchObject({ kind: 'html', size: 9 });
+    const file = await a.call(`/v1/projects/${p.id}/build/file`);
+    expect(await file.text()).toBe('<p>v1</p>');
+    expect(file.headers.get('content-security-policy')).toContain('sandbox');
+    expect((await b.call(`/v1/projects/${p.id}/build/file`)).status).toBe(404);
+    const on = (await (await a.call(`/v1/projects/${p.id}/share`, { method: 'POST' })).json()) as { token: string; build: { kind: string } };
+    expect(on.build.kind).toBe('html');
+    await a.call(`/v1/projects/${p.id}/share`, { method: 'DELETE' });
+    expect(await (await a.call(`/v1/projects/${p.id}/build/file`)).text()).toBe('<p>v1</p>');
+  });
+});
+
 describe('share links', () => {
   it('lets the owner share the latest build, serves it publicly and revokes it', async () => {
     const a = await user('chu');
