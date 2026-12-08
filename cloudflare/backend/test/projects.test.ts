@@ -587,7 +587,7 @@ describe('cloud agent', () => {
   });
 
   it('rejects the model proxy without a live run token', async () => {
-    const res = await app.request(`${BASE}/v1/agent/anthropic/v1/messages`, { method: 'POST', headers: { 'x-api-key': 'olm_run_aaaaaaaaaaaaaaaaaaaaaaaa' }, body: '{}' }, { ...env, ANTHROPIC_API_KEY: 'k' });
+    const res = await app.request(`${BASE}/v1/agent/anthropic/v1/messages`, { method: 'POST', headers: { 'x-api-key': 'olm_run_aaaaaaaaaaaaaaaaaaaaaaaa' }, body: '{}' }, { ...env, AGENT_API_KEY: 'k' });
     expect(res.status).toBe(401);
   });
 });

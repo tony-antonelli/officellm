@@ -998,7 +998,7 @@ projects.get('/:id/agent/conversations/:cid/log', async (c) => {
 projects.post('/:id/agent/conversations/:cid/turn', async (c) => {
   const a = await access(c, 'editor');
   if (a instanceof Response) return a;
-  if (!c.env.RUNTIME || !c.env.ANTHROPIC_API_KEY) return c.json({ error: 'agent_unavailable' }, 503);
+  if (!c.env.RUNTIME || !c.env.AGENT_API_KEY) return c.json({ error: 'agent_unavailable' }, 503);
   const cid = c.req.param('cid');
   const list = await conversations(c.env, a.project.id);
   const conv = list.find((x) => x.id === cid);
