@@ -253,7 +253,11 @@ fn fail(e: impl std::fmt::Display) -> AppError {
     AppError::msg(format!("edge-tts: {e}"))
 }
 
-pub fn synth(voice: &str, text: &str, rate: &str) -> AppResult<Vec<u8>> {
+type Socket = tungstenite::WebSocket<tungstenite::stream::MaybeTlsStream<std::net::TcpStream>>;
+
+const TRIES: u32 = 4;
+
+fn connect() -> AppResult<Socket> {
     let id = uuid::Uuid::new_v4().simple().to_string();
     let url = format!(
         "{WSS}?TrustedClientToken={TOKEN}&ConnectionId={id}&Sec-MS-GEC={}&Sec-MS-GEC-Version=2-{CHROMIUM}",
@@ -289,6 +293,34 @@ pub fn synth(voice: &str, text: &str, rate: &str) -> AppResult<Vec<u8>> {
         .into(),
     ))
     .map_err(fail)?;
+    Ok(ws)
+}
+
+pub fn synth(voice: &str, text: &str, rate: &str) -> AppResult<Vec<u8>> {
+    let mut last = None;
+    for attempt in 0..TRIES {
+        if attempt > 0 {
+            std::thread::sleep(Duration::from_secs(1 << attempt));
+        }
+        let mut ws = match connect() {
+            Ok(ws) => ws,
+            Err(e) => {
+                last = Some(e);
+                continue;
+            }
+        };
+        let r = turn(&mut ws, voice, text, rate);
+        let _ = ws.close(None);
+        let _ = ws.flush();
+        match r {
+            Ok(audio) => return Ok(audio),
+            Err(e) => last = Some(e),
+        }
+    }
+    Err(last.unwrap_or_else(|| fail("no connection")))
+}
+
+fn turn(ws: &mut Socket, voice: &str, text: &str, rate: &str) -> AppResult<Vec<u8>> {
     let ssml = format!(
         "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='en-US'><voice name='{voice}'><prosody pitch='+0Hz' rate='{rate}' volume='+0%'>{}</prosody></voice></speak>",
         escape(text)
@@ -323,11 +355,10 @@ pub fn synth(voice: &str, text: &str, rate: &str) -> AppResult<Vec<u8>> {
                     audio.extend_from_slice(&b[2 + n..]);
                 }
             }
-            Message::Close(_) => break,
+            Message::Close(_) => return Err(fail("connection closed")),
             _ => {}
         }
     }
-    let _ = ws.close(None);
     if audio.is_empty() {
         return Err(fail("no audio received"));
     }
@@ -348,6 +379,18 @@ mod tests {
             sec_ms_gec(1700000123),
             "0919602B5750900A-EC9DD394F23CB5635CF62A0E8E24136DCD32B26D10C543B10082E482D7516397"
         );
+    }
+
+    #[test]
+    #[ignore]
+    fn speaks_many_lines() {
+        let mut bad = Vec::new();
+        for i in 0..30 {
+            if let Err(e) = synth("vi-VN-HoaiMyNeural", &format!("Câu thử số {i}."), "+0%") {
+                bad.push(format!("{i}: {e}"));
+            }
+        }
+        assert!(bad.is_empty(), "{bad:?}");
     }
 
     #[test]

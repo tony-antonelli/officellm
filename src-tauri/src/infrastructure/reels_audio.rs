@@ -372,6 +372,11 @@ fn engine_for(b: &mut Browser, spec: &VoiceSpec, text: &str) -> AppResult<(Strin
     ))
 }
 
+fn tail(text: &str) -> String {
+    let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    lines[lines.len().saturating_sub(3)..].join(" | ")
+}
+
 fn to_wav48(ffmpeg: &Path, src: &Path, dst: &Path) -> AppResult<()> {
     ff(
         ffmpeg,
@@ -431,6 +436,7 @@ fn synth_voice(
         "kokoro" => Some(("tts_kokoro.py", TTS_KOKORO)),
         _ => None,
     };
+    let mut local_err = None;
     if let (false, Some((name, code)), Some(py)) = (todo.is_empty(), script, py.as_deref()) {
         let path = work.join(name);
         std::fs::write(&path, code).map_err(err)?;
@@ -440,12 +446,17 @@ fn synth_voice(
             .collect();
         let jf = work.join("tts-jobs.json");
         std::fs::write(&jf, serde_json::to_string(&jobs).map_err(err)?).map_err(err)?;
-        let _ = Command::new(py)
+        let run = Command::new(py)
             .arg(&path)
             .arg(&jf)
             .env("PYTHONIOENCODING", "utf-8")
             .env("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
             .output();
+        local_err = match run {
+            Err(e) => Some(e.to_string()),
+            Ok(o) if !o.status.success() => Some(tail(&String::from_utf8_lossy(&o.stderr))),
+            Ok(_) => None,
+        };
         for it in &todo {
             let raw = it.2.with_extension("raw.wav");
             if raw.is_file() {
@@ -478,7 +489,22 @@ fn synth_voice(
             }
         }
         let Some(bytes) = mp3 else {
-            return Err(last.unwrap_or_else(|| err("edge-tts")));
+            let edge = last.map(|e| e.to_string()).unwrap_or_else(|| "edge-tts".into());
+            return Err(match &local_err {
+                Some(local) => err(tr!(
+                    "giọng đọc {} trên máy bị lỗi ({}), giọng online Edge cũng lỗi ({})",
+                    "the local {} voice failed ({}), and the online Edge voice failed too ({})",
+                    engine,
+                    local,
+                    edge
+                )),
+                None => err(tr!(
+                    "giọng online Edge ({}) không tạo được âm: {}. Hãy chọn giọng VieNeu hoặc Kokoro chạy trên máy trong menu Âm thanh.",
+                    "the online Edge voice ({}) failed: {}. Pick a local VieNeu or Kokoro voice in the Audio menu.",
+                    ev,
+                    edge
+                )),
+            });
         };
         let file = it.2.with_extension("mp3");
         std::fs::write(&file, bytes).map_err(err)?;
