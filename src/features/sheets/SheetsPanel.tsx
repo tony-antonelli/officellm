@@ -20,6 +20,8 @@ import { distinct, visibleRows, type Filter } from './filter';
 import './sheets.css';
 
 type Menu = { x: number; y: number; index: number };
+type Step = ({ file: string; rows: string[][] } | { book: string }) & { id: number };
+const MERGE_ERROR = /^(.*): (?:vùng gộp ô|the merge range) "([^"]+)"/;
 type Clip = { text: string; inputs: string[][]; rows: number[]; r: number; c: number };
 
 const HISTORY = 50;
@@ -67,7 +69,10 @@ export default function SheetsPanel({ path, m, build, onAttach, onSource, readOn
   const [showErrors, setShowErrors] = useState(true);
   const drafts = useRef<Record<string, string[][]>>({});
   const writtenAt = useRef<Record<string, number>>({});
-  const history = useRef<{ file: string; rows: string[][] }[]>([]);
+  const history = useRef<Step[]>([]);
+  const stepId = useRef(0);
+  const cleanId = useRef(0);
+  const actedAt = useRef(0);
   const clip = useRef<Clip | null>(null);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const editRef = useRef<string | null>(null);
@@ -119,6 +124,7 @@ export default function SheetsPanel({ path, m, build, onAttach, onSource, readOn
   const finishedAt = build?.finishedAt ?? 0;
   useEffect(() => { if (build?.status !== 'building') void load(); }, [load, finishedAt, build?.status]);
   useEffect(() => { if (build?.status === 'error') setShowErrors(true); }, [finishedAt, build?.status]);
+  useEffect(() => { if (build?.status === 'ok' && startedAt >= actedAt.current) cleanId.current = stepId.current; }, [finishedAt, build?.status, startedAt]);
 
   useLayoutEffect(() => {
     const el = grid.current;
@@ -221,8 +227,7 @@ export default function SheetsPanel({ path, m, build, onAttach, onSource, readOn
     if (readOnly || !target || !edits.length) return;
     const before = rowsNow(target);
     const next = applyEdits(before, edits);
-    history.current.push({ file: target.file, rows: before });
-    if (history.current.length > HISTORY) history.current.shift();
+    remember({ file: target.file, rows: before });
     store(target.file, next, edits);
   };
 
@@ -238,13 +243,43 @@ export default function SheetsPanel({ path, m, build, onAttach, onSource, readOn
     queue.current = queue.current.then(() => filesApi.writeSource(path, target, text)).catch((e) => flash(String(e)));
   };
 
+  const remember = (step: { file: string; rows: string[][] } | { book: string }) => {
+    stepId.current += 1;
+    actedAt.current = Date.now();
+    history.current.push({ ...step, id: stepId.current });
+    if (history.current.length > HISTORY) history.current.shift();
+  };
+
   const undo = () => {
     if (readOnly) return;
     const last = history.current.pop();
     if (!last) return;
+    if ('book' in last) {
+      const text = last.book;
+      queue.current = queue.current.then(() => filesApi.writeSource(path, main, text)).catch((e) => flash(String(e)));
+      return;
+    }
     store(last.file, last.rows, null);
     const index = book?.sheets.findIndex((x) => x.file === last.file) ?? -1;
     if (index >= 0) setActive(index);
+  };
+
+  const culprits = () => (readOnly ? 0 : history.current.filter((x) => x.id > cleanId.current).length);
+
+  const badMerges = () => (build?.status === 'error' ? build.errors : []).flatMap((line) => {
+    const hit = MERGE_ERROR.exec(line);
+    const index = hit ? book?.sheets.findIndex((x) => x.name === hit[1]) ?? -1 : -1;
+    return hit && index >= 0 ? [{ index, range: hit[2] }] : [];
+  });
+
+  const dismiss = () => {
+    const n = culprits();
+    const bad = readOnly ? [] : badMerges();
+    if (!n && !bad.length) { setShowErrors(false); return; }
+    for (let i = 0; i < n; i += 1) undo();
+    if (!n) void persist((b) => { for (const x of bad) { const entry = entryOf(b, x.index); if (entry?.merges) entry.merges = entry.merges.filter((key) => key !== x.range); } });
+    flash(s.reverted);
+    focusGrid();
   };
 
   const commit = () => {
@@ -388,9 +423,13 @@ export default function SheetsPanel({ path, m, build, onAttach, onSource, readOn
   const persist = (change: (b: RawBook) => void) => {
     if (readOnly) return Promise.resolve();
     const task = queue.current.then(async () => {
-      const raw = JSON.parse(await filesApi.readSource(path, main)) as RawBook;
+      const before = await filesApi.readSource(path, main);
+      const raw = JSON.parse(before) as RawBook;
       change(raw);
-      await filesApi.writeSource(path, main, `${JSON.stringify(raw, null, 2)}\n`);
+      const next = `${JSON.stringify(raw, null, 2)}\n`;
+      if (next === before) return;
+      remember({ book: before });
+      await filesApi.writeSource(path, main, next);
     });
     queue.current = task.catch((e) => flash(String(e)));
     return queue.current;
@@ -433,7 +472,7 @@ export default function SheetsPanel({ path, m, build, onAttach, onSource, readOn
       await filesApi.sortSheetRows(path, active, col, descending, headerRows);
       await refreshInputs([file]);
       await buildApi.now(path);
-      history.current = history.current.filter((x) => x.file !== file);
+      history.current = history.current.filter((x) => !('file' in x) || x.file !== file);
     }).catch((e) => flash(String(e))).finally(() => setBusy(false));
   };
 
@@ -601,6 +640,16 @@ export default function SheetsPanel({ path, m, build, onAttach, onSource, readOn
   };
 
   const goError = (line: string) => {
+    const merge = MERGE_ERROR.exec(line);
+    const at = merge ? readRange(merge[2]) : null;
+    const sheetAt = merge ? book?.sheets.findIndex((x) => x.name === merge[1]) ?? -1 : -1;
+    if (at && sheetAt >= 0) {
+      setFilters((v) => ({ ...v, [book!.sheets[sheetAt].file]: {} }));
+      setActive(sheetAt);
+      setSel({ r1: at.r1, c1: at.c1, r2: at.r2, c2: at.c2 });
+      focusGrid();
+      return;
+    }
     const hitAt = /^(.*)!([A-Z]{1,3})(\d+):/.exec(line);
     const index = hitAt ? book?.sheets.findIndex((x) => x.name === hitAt[1]) ?? -1 : -1;
     if (!hitAt || index < 0) return;
@@ -678,7 +727,7 @@ export default function SheetsPanel({ path, m, build, onAttach, onSource, readOn
       <header className="pdf-toolbar" data-tauri-drag-region onMouseDown={(e) => {
         if ((e.target as Element).closest('button')) { e.preventDefault(); commit(); focusGrid(); }
       }}>
-        {(st === 'building' || st === 'error') && <span className={`pill ${st}`}><span className="pill-dot" />{s.status[st] || st}</span>}
+        {(st === 'building' || (st === 'error' && showErrors)) && <span className={`pill ${st}`}><span className="pill-dot" />{s.status[st] || st}</span>}
         <span className="muted ellipsis">{note || (readOnly ? s.readOnly : '')}</span>
         <span className="spacer" data-tauri-drag-region />
         <button className="btn sm" disabled={!sheet} onClick={attach} title={s.sendTip}><IChat size={13} /> {s.send}</button>
@@ -688,17 +737,29 @@ export default function SheetsPanel({ path, m, build, onAttach, onSource, readOn
       </header>
       {errors.length > 0 && showErrors && (
         <div className="build-errors sh-errors">
-          <button className="sh-errors-x" onClick={() => setShowErrors(false)} title={t.common.close}>×</button>
+          <button className="sh-errors-x" onClick={dismiss} title={culprits() > 0 || badMerges().length > 0 ? s.revertTip : t.common.close}>×</button>
           {errors.map((line, i) => <div key={i} className="sh-error" onClick={() => goError(line)}>{line}</div>)}
         </div>
       )}
       <FormatBar onClose={focusGrid} disabled={readOnly || !sheet} style={getStyle(sel.r1, sel.c1)} format={format} merged={merged} canMerge={!single && (area.r2 - area.r1 + 1) * (area.c2 - area.c1 + 1) <= 1000000}
         frozen={{ rows: frozen, cols: frozenCols }} at={{ row: sel.r1, col: sel.c1 }} onStyle={onStyle}
         onFormat={(value) => changeSheet((entry) => { const formats = entry.formats ||= {}; formats[range] = value || 'General'; })}
-        onMerge={() => changeSheet((entry) => {
-          entry.merges = (entry.merges || []).filter((key) => { const a = readRange(key); return !a || !overlaps(a, selection); });
-          if (!merged) entry.merges.push(range);
-        })}
+        onMerge={() => {
+          if (!merged && sheet) {
+            const rows = rowsNow(sheet);
+            const edits: Edit[] = [];
+            for (let r = selection.r1; r <= Math.min(selection.r2, rows.length - 1); r += 1) {
+              for (let c = selection.c1; c <= Math.min(selection.c2, (rows[r]?.length ?? 0) - 1); c += 1) {
+                if ((r !== selection.r1 || c !== selection.c1) && rows[r]?.[c]) edits.push({ r, c, text: '' });
+              }
+            }
+            write(edits);
+          }
+          changeSheet((entry) => {
+            entry.merges = (entry.merges || []).filter((key) => { const a = readRange(key); return !a || !overlaps(a, selection); });
+            if (!merged) entry.merges.push(range);
+          });
+        }}
         onFreeze={(rows, cols) => changeSheet((entry) => { entry.freeze = { ...entry.freeze, rows: clamp(rows, 0, MAX_FROZEN), cols: clamp(cols, 0, MAX_FROZEN) }; })}
         onChart={(type) => changeSheet((entry) => { (entry.charts ||= []).push({ type, title: '', range }); })} />
       <div className="sh-bar">

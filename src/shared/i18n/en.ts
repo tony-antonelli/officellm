@@ -614,6 +614,8 @@ export const en: Dict = {
     nameBad: 'A sheet name has at most 31 characters and cannot contain \\ / ? * [ ] :',
     nameTaken: 'Another sheet already has this name',
     tooBig: 'The pasted range is too large',
+    revertTip: 'Discard the change that caused this',
+    reverted: 'Discarded the change that caused the error',
     readOnly: 'View only',
     empty: 'This workbook has no sheets yet.',
     noBook: (file: string) => `The workbook could not be read. Check ${file}.`,

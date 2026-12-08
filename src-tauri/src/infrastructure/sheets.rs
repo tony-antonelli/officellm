@@ -486,6 +486,10 @@ fn valid_color(color: &str) -> bool {
         .is_some_and(|rgb| rgb.len() == 6 && rgb.bytes().all(|byte| byte.is_ascii_hexdigit()))
 }
 
+fn crosses(a: &[usize; 4], b: &[usize; 4]) -> bool {
+    a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3]
+}
+
 fn apply_layout(
     model: &mut Model<'static>,
     index: u32,
@@ -515,22 +519,30 @@ fn apply_layout(
             }
         }
     }
+    let mut taken: Vec<[usize; 4]> = vec![];
     for key in &def.merges {
-        let merged = layout_span(key).is_some_and(|[r1, c1, r2, c2]| {
-            model
-                .merge_cells(&Area {
-                    sheet: index,
-                    row: r1 as i32 + 1,
-                    column: c1 as i32 + 1,
-                    width: (c2 - c1 + 1) as i32,
-                    height: (r2 - r1 + 1) as i32,
-                })
-                .is_ok()
-        });
-        if !merged {
+        let Some(at) = layout_span(key).filter(|at| !taken.iter().any(|t| crosses(t, at))) else {
             errors.push(tr!(
                 "{}: vùng gộp ô \"{}\" không hợp lệ.",
                 "{}: the merge range \"{}\" is not valid.",
+                def.name,
+                key
+            ));
+            continue;
+        };
+        taken.push(at);
+        let [r1, c1, r2, c2] = at;
+        let merged = model.merge_cells(&Area {
+            sheet: index,
+            row: r1 as i32 + 1,
+            column: c1 as i32 + 1,
+            width: (c2 - c1 + 1) as i32,
+            height: (r2 - r1 + 1) as i32,
+        });
+        if merged.is_err() {
+            errors.push(tr!(
+                "{}: vùng gộp ô \"{}\" có hơn một ô chứa dữ liệu; chỉ giữ dữ liệu ở ô trên cùng bên trái rồi xoá các ô còn lại.",
+                "{}: the merge range \"{}\" has more than one cell with content; keep only the top-left cell and clear the others.",
                 def.name,
                 key
             ));
@@ -725,10 +737,12 @@ fn render(loaded: &Loaded) -> (String, Vec<String>) {
         let dim = worksheet
             .filter(|_| !sheet.rows.is_empty() || !sheet.styles.is_empty())
             .map(|w| w.dimension());
-        let merges: Vec<_> = worksheet
-            .into_iter()
-            .flat_map(|w| w.merged_cells.iter().map(merge_corners))
-            .collect();
+        let mut merges: Vec<[usize; 4]> = vec![];
+        for at in sheet.def.merges.iter().filter_map(|key| layout_span(key)) {
+            if !merges.iter().any(|t| crosses(t, &at)) {
+                merges.push(at);
+            }
+        }
         let rows = dim.as_ref().map_or(0, |d| d.max_row.max(0) as usize);
         let rows = rows
             .max(sheet.rows.len())
@@ -1516,6 +1530,27 @@ mod tests {
             seen += 1;
         }
         assert!(seen >= 1);
+    }
+
+    #[test]
+    fn merging_filled_cells_is_shown_and_reported() {
+        let d = tmp("merge-filled");
+        std::fs::write(
+            d.join("book.json"),
+            r#"{"sheets":[{"name":"A","file":"sheets/a.csv","merges":["A1:B1","A2:B2"]}]}"#,
+        )
+        .unwrap();
+        std::fs::write(d.join("sheets/a.csv"), "x,y\nz\n").unwrap();
+        let out = SheetsCompiler.compile(&d, &manifest());
+        assert_eq!(out.errors.len(), 1, "{:?}", out.errors);
+        assert!(out.errors[0].contains("A1:B1"), "{:?}", out.errors);
+        assert_eq!(
+            built(&d)["sheets"][0]["merges"],
+            serde_json::json!([[0, 0, 0, 1], [1, 0, 1, 1]])
+        );
+        std::fs::write(d.join("sheets/a.csv"), "x\nz\n").unwrap();
+        assert!(SheetsCompiler.compile(&d, &manifest()).ok);
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

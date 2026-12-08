@@ -610,6 +610,8 @@ export const vi = {
     nameBad: 'Tên trang tối đa 31 ký tự và không chứa \\ / ? * [ ] :',
     nameTaken: 'Đã có trang trùng tên',
     tooBig: 'Vùng dán quá lớn',
+    revertTip: 'Bỏ thay đổi vừa gây lỗi',
+    reverted: 'Đã bỏ thay đổi vừa gây lỗi',
     readOnly: 'Chỉ xem',
     empty: 'Bảng tính chưa có trang nào.',
     noBook: (file: string) => `Chưa đọc được bảng tính. Kiểm tra tệp ${file}.`,
