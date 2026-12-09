@@ -15,7 +15,7 @@ export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const m = PROJECT.exec(new URL(req.url).pathname);
     if (!m || req.method !== 'POST') return new Response('Not found', { status: 404 });
-    const box = getContainer(env.BOX, m[2]);
+    const box = getContainer(env.BOX, m[1] === "build" ? `build:${m[2]}` : m[2]);
     return box.fetch(new Request(`http://box/${m[1]}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: req.body }));
   },
 } satisfies ExportedHandler<Env>;
