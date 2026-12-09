@@ -6,6 +6,7 @@ import NotificationBell from '../features/notify/NotificationBell';
 import PluginMenus from '../features/plugins/PluginMenus';
 import { IS_WINDOWS, WinCaption, WinMenu } from './TitleBar';
 import type { Tab } from './useTabs';
+import { SINGLE_TAB } from '../shared/platform';
 
 export type TabInfo = { title: string; busy: 'run' | 'wait' | '' };
 
@@ -159,17 +160,17 @@ export default function TabBar(props: {
               <span className="tab-ic">{tab.project ? <IDoc size={14} /> : <IHome size={14} />}</span>
               <span className="tab-title">{title}</span>
               {busy && <span className={`tab-busy ${busy}`} title={busy === 'wait' ? t.tabs.waiting : t.tabs.working} />}
-              <button
+              {!SINGLE_TAB && <button
                 className="tab-x" title={t.tabs.close}
                 onPointerDown={(e) => e.stopPropagation()}
                 onClick={(e) => { e.stopPropagation(); props.onClose(tab.id); }}
               >
                 <IClose size={10} />
-              </button>
+              </button>}
             </div>
           );
         })}
-        <button className="tab-add" title={t.tabs.add} onClick={props.onAdd}><IPlus size={14} /></button>
+        {!SINGLE_TAB && <button className="tab-add" title={t.tabs.add} onClick={props.onAdd}><IPlus size={14} /></button>}
       </div>
       <div className="frame-drag" data-tauri-drag-region />
       <PluginMenus project={current?.project || undefined} />

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { track } from '@amplitude/unified';
+import { SINGLE_TAB } from '../shared/platform';
 
 export type Tab = { id: string; project: string | null };
 
@@ -7,12 +8,20 @@ const KEY = 'officellm.tabs';
 
 const newTab = (project: string | null = null): Tab => ({ id: crypto.randomUUID(), project });
 
-function load(): { tabs: Tab[]; active: string } {
+type State = { tabs: Tab[]; active: string };
+
+const single = (s: State): State => {
+  if (!SINGLE_TAB || s.tabs.length <= 1) return s;
+  const t = s.tabs.find((x) => x.id === s.active) ?? s.tabs[0];
+  return { tabs: [t], active: t.id };
+};
+
+function load(): State {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) || 'null');
     if (saved?.tabs?.length) {
       const active = saved.tabs.some((t: Tab) => t.id === saved.active) ? saved.active : saved.tabs[0].id;
-      return { tabs: saved.tabs, active };
+      return single({ tabs: saved.tabs, active });
     }
   } catch { }
   const legacy = sessionStorage.getItem('officellm.project');
@@ -21,7 +30,8 @@ function load(): { tabs: Tab[]; active: string } {
 }
 
 export function useTabs() {
-  const [state, setState] = useState(load);
+  const [state, setRaw] = useState(load);
+  const setState = useCallback((f: (s: State) => State) => setRaw((s) => single(f(s))), []);
 
   useEffect(() => { localStorage.setItem(KEY, JSON.stringify(state)); }, [state]);
 
