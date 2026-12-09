@@ -18,6 +18,7 @@ export function usePanel() {
   useEffect(() => { localStorage.setItem(KEY, JSON.stringify(state)); }, [state]);
 
   const toggle = useCallback(() => setState((s) => ({ ...s, open: !s.open })), []);
+  const hide = useCallback(() => setState((s) => (s.open ? { ...s, open: false } : s)), []);
   const show = useCallback(() => setState((s) => (s.open ? s : { ...s, open: true })), []);
 
   useEffect(() => {
@@ -49,5 +50,5 @@ export function usePanel() {
     window.addEventListener('mouseup', up);
   };
 
-  return { open: state.open, width: state.width, toggle, show, startResize };
+  return { open: state.open, width: state.width, toggle, show, hide, startResize };
 }

@@ -8,6 +8,7 @@ import { IHome, IReveal } from '../../shared/ui/Icons';
 import { RBook, RCap, RChat, REdit, RImage, RPuzzle, RSparkles, RUsers } from '../../shared/ui/RailIcons';
 import LlmStatus from '../../shared/ui/LlmStatus';
 import type { Mode } from './ProjectPanel';
+import { IS_WEB } from '../../shared/platform';
 
 export type Library = 'truth' | 'resources' | 'skills' | 'plugins';
 
@@ -37,7 +38,9 @@ export default function WorkspaceRail(props: {
   return (
     <>
       <RailGroup kind="top">
-        <RailPopover
+        {IS_WEB ? (
+          <button className="rail-tile" data-tip={t.rail.backHome} aria-label={t.rail.backHome} onClick={props.onHome}><IHome size={16} /></button>
+        ) : <RailPopover
           align="top"
           trigger={(open, toggle) => (
             <button className="rail-tile" data-tip={m.name} aria-expanded={open} onClick={toggle}>{initial}</button>
@@ -50,7 +53,7 @@ export default function WorkspaceRail(props: {
               <button onClick={() => { close(); props.onHome(); }}><IHome size={14} /> {t.rail.backHome}</button>
             </>
           )}
-        </RailPopover>
+        </RailPopover>}
       </RailGroup>
       <RailGroup kind="spaces">
         <RailSpace

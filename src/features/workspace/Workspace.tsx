@@ -41,6 +41,7 @@ import ReelsPanel from '../reels/ReelsPanel';
 import ProjectPanel, { type ConvPatch, type Mode } from './ProjectPanel';
 import { useFileDrop, type DropTarget } from './useFileDrop';
 import { usePanel } from './usePanel';
+import { useMobile } from '../../shared/platform';
 import { useChatFloat } from './useChatFloat';
 import { projectDocTypes, useDocTypes } from '../../shared/docTypes';
 import { useProject } from './useProject';
@@ -88,6 +89,8 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
   const [pending, setPending] = useState<Pending | null>(null);
   const { split, startDrag } = useSplit();
   const panel = usePanel();
+  const mobile = useMobile();
+  const [pane, setPane] = useState<'main' | 'doc'>('main');
   const float = useChatFloat();
   const docTypes = useDocTypes();
   const floatRef = useRef(float.state);
@@ -103,6 +106,7 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
   const onViewRef = useRef(onView);
   onViewRef.current = onView;
   useEffect(() => { onViewRef.current?.(view); }, [view]);
+  useEffect(() => { if (mobile) { panel.hide(); setPane('main'); } }, [mobile, view]);
   useEffect(() => {
     if (view.kind === 'source' && source.file && view.file !== source.file) setViewRaw({ ...view, file: source.file, line: undefined });
   }, [source.file]);
@@ -470,7 +474,14 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
           cover={!collabMain && collabPanel}
         />
       )}
-      <div className="work">
+      {mobile && panel.open && <div className="m-scrim" onClick={panel.hide} />}
+      <div className={`work ${mobile ? `m-${pane}` : ''}`}>
+        {mobile && (
+          <div className="m-switch" role="tablist">
+            <button role="tab" aria-selected={pane === 'main'} className={pane === 'main' ? 'on' : ''} onClick={() => setPane('main')}>{view.kind === 'chat' ? t.rail.chat : view.kind === 'source' ? t.rail.source : t.rail.chat}</button>
+            <button role="tab" aria-selected={pane === 'doc'} className={pane === 'doc' ? 'on' : ''} onClick={() => setPane('doc')}>{m.kind === 'slides' ? 'Slides' : m.kind === 'sheets' ? 'Sheets' : m.kind === 'reels' ? 'Video' : 'PDF'}</button>
+          </div>
+        )}
         {showCenter && <>
         <section className={`center ${chatDocked ? 'chat-vt' : ''}`} style={{ width: `${split}%` }}>
           {collabMain ? <div className="collab-main">{collabPanel}</div> : <>

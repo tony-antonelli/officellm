@@ -74,7 +74,17 @@ export class PdfPane {
     this.bus.on('pagesinit', relayout);
     this.bus.on('scalechanging', relayout);
     this.bus.on('pagesloaded', relayout);
-    new ResizeObserver(relayout).observe(this.container);
+    let shown = this.container.clientWidth > 0;
+    new ResizeObserver(() => {
+      const now = this.container.clientWidth > 0;
+      if (now && !shown && this.doc) {
+        const v = this.viewer.currentScaleValue;
+        this.viewer.currentScaleValue = v && Number.isNaN(Number(v)) ? v : 'page-width';
+        this.viewer.update();
+      }
+      shown = now;
+      relayout();
+    }).observe(this.container);
     this.bindZoom();
     this.bindSelection();
     this.bindRegion();
