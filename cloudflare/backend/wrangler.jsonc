@@ -59,8 +59,11 @@
         "SHARE_URL": "https://officellm.vn",
         "WEB_URL": "https://officellm.vn",
         "SESSION_DAYS": "90",
-        "MAX_UPLOAD_MB": "100"
+        "MAX_UPLOAD_MB": "100",
+        "AGENT_MODEL": "deepseek-chat",
+        "AGENT_API_URL": "https://api.deepseek.com/anthropic"
       },
+      "services": [{ "binding": "RUNTIME", "service": "officellm-runtime-staging" }],
       "d1_databases": [
         { "binding": "DB", "database_name": "officellm-production", "database_id": "3bfa5b16-821e-4139-971d-833820c8a03b", "migrations_dir": "migrations" }
       ],
