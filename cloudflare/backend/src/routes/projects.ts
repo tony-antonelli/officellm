@@ -806,6 +806,16 @@ projects.delete('/:id/share', async (c) => {
   return c.json(describeShare(c.env, null));
 });
 
+async function storeBuild(env: Bindings, projectId: string, userId: string, kind: string, body: ArrayBuffer) {
+  const hash = await sha256HexBytes(body);
+  const before = await readBuild(env, projectId);
+  if (before?.hash === hash && before.kind === kind) return;
+  await env.BUCKET.put(buildKey(projectId), body, { httpMetadata: { contentType: BUILD_TYPES[kind] }, customMetadata: { kind, hash } });
+  await env.DB.prepare(
+    'INSERT INTO project_builds (project_id, kind, hash, size, built_at, built_by) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (project_id) DO UPDATE SET kind = excluded.kind, hash = excluded.hash, size = excluded.size, built_at = excluded.built_at, built_by = excluded.built_by',
+  ).bind(projectId, kind, hash, body.byteLength, Date.now(), userId).run();
+}
+
 async function putBuild(c: Ctx) {
   const a = await access(c, 'editor');
   if (a instanceof Response) return a;
@@ -814,18 +824,31 @@ async function putBuild(c: Ctx) {
   const body = await c.req.arrayBuffer();
   if (!body.byteLength) return c.json({ error: 'empty' }, 400);
   if (body.byteLength > maxUpload(c.env)) return c.json({ error: 'too_large', limit: maxUpload(c.env) }, 413);
-  const hash = await sha256HexBytes(body);
-  const before = await readBuild(c.env, a.project.id);
-  if (before?.hash !== hash || before.kind !== kind) {
-    await c.env.BUCKET.put(buildKey(a.project.id), body, { httpMetadata: { contentType: BUILD_TYPES[kind] }, customMetadata: { kind, hash } });
-    await c.env.DB.prepare(
-      'INSERT INTO project_builds (project_id, kind, hash, size, built_at, built_by) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (project_id) DO UPDATE SET kind = excluded.kind, hash = excluded.hash, size = excluded.size, built_at = excluded.built_at, built_by = excluded.built_by',
-    ).bind(a.project.id, kind, hash, body.byteLength, Date.now(), c.get('user').id).run();
-  }
+  await storeBuild(c.env, a.project.id, c.get('user').id, kind, body);
   return c.json({ ...describeShare(c.env, await readShare(c.env, a.project.id)), current: describeBuild(await readBuild(c.env, a.project.id)) });
 }
 
 projects.put('/:id/build', putBuild);
+
+projects.post('/:id/compile', async (c) => {
+  const a = await access(c, 'editor');
+  if (a instanceof Response) return a;
+  if (!c.env.RUNTIME) return c.json({ error: 'build_unavailable' }, 503);
+  if (!a.project.head) return c.json({ error: 'empty' }, 400);
+  const head = await readVersion(c.env, a.project.id, a.project.head, true);
+  const files = await headPayload(c.env, a.project.id, (head?.files ?? {}) as Record<string, string>);
+  if (!files) return c.json({ error: 'project_too_large' }, 413);
+  const meta = (head?.meta ?? {}) as Record<string, unknown>;
+  const main = typeof meta.main === 'string' && meta.main ? meta.main : 'main.tex';
+  const res = await c.env.RUNTIME.fetch(`https://runtime/build/${a.project.id}`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ files, main }),
+  });
+  if (res.status === 409) return c.json({ error: 'busy' }, 409);
+  const out = await res.json<{ ok: boolean; errors: string[]; log: string; pdf: string | null }>().catch(() => null);
+  if (!out) return c.json({ error: 'build_failed' }, 502);
+  if (out.ok && out.pdf) await storeBuild(c.env, a.project.id, c.get("user").id, "pdf", fromBase64(out.pdf).buffer);
+  return c.json({ ok: out.ok, errors: out.errors, log: out.log, head: a.project.head, current: describeBuild(await readBuild(c.env, a.project.id)) });
+});
 projects.put('/:id/share/build', putBuild);
 
 projects.get('/:id/build', async (c) => {
@@ -953,6 +976,19 @@ const toBase64 = (bytes: Uint8Array) => {
 };
 const fromBase64 = (b64: string) => Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
 
+async function headPayload(env: Bindings, projectId: string, headFiles: Record<string, string>) {
+  const files: Record<string, string> = {};
+  let total = 0;
+  for (const [path, hash] of Object.entries(headFiles)) {
+    const bytes = await blobBytes(env, projectId, hash);
+    if (!bytes) continue;
+    total += bytes.length;
+    if (total > AGENT_MAX_BYTES) return null;
+    files[path] = toBase64(bytes);
+  }
+  return files;
+}
+
 function systemNote(name: string, kind: string, main: string) {
   return [
     `Bạn là trợ lý viết tài liệu của OfficeLLM, đang làm việc trên dự án "${name}" (loại ${kind}) trên cloud.`,
@@ -1009,16 +1045,8 @@ projects.post('/:id/agent/conversations/:cid/turn', async (c) => {
   const user = c.get('user');
   const projectId = a.project.id;
   const head = a.project.head ? await readVersion(c.env, projectId, a.project.head, true) : null;
-  const headFiles = (head?.files ?? {}) as Record<string, string>;
-  const files: Record<string, string> = {};
-  let total = 0;
-  for (const [path, hash] of Object.entries(headFiles)) {
-    const bytes = await blobBytes(c.env, projectId, hash);
-    if (!bytes) continue;
-    total += bytes.length;
-    if (total > AGENT_MAX_BYTES) return c.json({ error: 'project_too_large' }, 413);
-    files[path] = toBase64(bytes);
-  }
+  const files = await headPayload(c.env, projectId, (head?.files ?? {}) as Record<string, string>);
+  if (!files) return c.json({ error: 'project_too_large' }, 413);
   const meta = (head?.meta ?? {}) as Record<string, unknown>;
   const session = await readJson<{ id: string; log: string } | null>(c.env, agentKey(projectId, `${cid}.session.json`), null);
   const token = `${AGENT_RUN_PREFIX}${randomToken(24)}`;

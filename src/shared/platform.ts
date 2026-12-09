@@ -1,1 +1,2 @@
-export const SINGLE_TAB = import.meta.env.VITE_SINGLE_TAB === '1';
+export const IS_WEB = import.meta.env.VITE_WEB === '1';
+export const SINGLE_TAB = IS_WEB;

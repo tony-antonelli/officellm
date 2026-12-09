@@ -8,6 +8,9 @@ import { createInterface } from 'node:readline';
 import { Parser } from './parser.mjs';
 
 const WORK = '/work/project';
+const BUILD = '/work/build';
+const BUILD_MS = 5 * 60 * 1000;
+let building = false;
 const SESSIONS = join(homedir(), '.claude', 'projects', WORK.replace(/[^A-Za-z0-9]/g, '-'));
 const MAX_BODY = 200 * 1024 * 1024;
 const TURN_MS = 15 * 60 * 1000;
@@ -129,8 +132,55 @@ async function turn(body, write) {
   write({ done: { code, stderr: code === 0 ? '' : stderr, changed, deleted, session, sessionLog } });
 }
 
+function run(bin, argv, cwd, ms) {
+  return new Promise((done) => {
+    const child = spawn(bin, argv, { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    const keep = (d) => { out = (out + d.toString()).slice(-60000); };
+    child.stdout.on('data', keep);
+    child.stderr.on('data', keep);
+    const timer = setTimeout(() => child.kill('SIGKILL'), ms);
+    child.on('error', (e) => { clearTimeout(timer); done({ code: -1, out: String(e.message) }); });
+    child.on('close', (code) => { clearTimeout(timer); done({ code, out }); });
+  });
+}
+
+async function build(body) {
+  const main = typeof body.main === 'string' && safe(body.main) ? body.main : 'main.tex';
+  await rm(BUILD, { recursive: true, force: true });
+  await mkdir(BUILD, { recursive: true });
+  for (const [p, b64] of Object.entries(body.files ?? {})) {
+    if (!safe(p)) continue;
+    const dest = join(BUILD, p);
+    await mkdir(dirname(dest), { recursive: true });
+    await writeFile(dest, Buffer.from(String(b64), 'base64'));
+  }
+  const out = join(BUILD, '.out');
+  await mkdir(out, { recursive: true });
+  const r = await run('tectonic', ['-X', 'compile', main, '--outdir', '.out', '--keep-logs'], BUILD, BUILD_MS);
+  const errors = r.out.split('\n').filter((l) => l.startsWith('error') || l.startsWith('!')).slice(0, 20);
+  const pdf = join(out, `${main.replace(/^.*\//, '').replace(/\.[^.]+$/, '')}.pdf`);
+  const bytes = r.code === 0 ? await readFile(pdf).catch(() => null) : null;
+  return { ok: !!bytes, errors: bytes ? [] : (errors.length ? errors : ['build_failed']), log: r.out.slice(-8000), pdf: bytes ? bytes.toString('base64') : null };
+}
+
 createServer(async (req, res) => {
   if (req.method === 'GET' && req.url === '/health') { res.end('ok'); return; }
+  if (req.method === 'POST' && req.url === '/build') {
+    if (building) { res.statusCode = 409; res.end(JSON.stringify({ error: 'busy' })); return; }
+    building = true;
+    try {
+      const result = await build(await readBody(req));
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(result));
+    } catch (e) {
+      res.writeHead(500, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, errors: [String(e?.message ?? e)], log: '', pdf: null }));
+    } finally {
+      building = false;
+    }
+    return;
+  }
   if (req.method !== 'POST' || req.url !== '/turn') { res.statusCode = 404; res.end(); return; }
   if (busy) { res.statusCode = 409; res.end(JSON.stringify({ error: 'busy' })); return; }
   busy = true;

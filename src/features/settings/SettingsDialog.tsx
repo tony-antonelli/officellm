@@ -19,6 +19,7 @@ import AgentsSettings from '../agents/AgentsSettings';
 import SkillsManager from '../skills/SkillsManager';
 import PluginsManager from '../plugins/PluginsManager';
 import DeveloperPage from './DeveloperPage';
+import { IS_WEB } from '../../shared/platform';
 
 const LANGS: { id: Lang; name: string; native: string }[] = [
   { id: 'vi', name: 'Tiếng Việt', native: 'Vietnamese' },
@@ -56,6 +57,8 @@ const nav = (t: Dict): NavGroup[] => [
     ],
   },
 ];
+
+const WEB_HIDDEN = new Set(['llms', 'developer']);
 
 function ScopeBadge({ scope }: { scope: Scope }) {
   const s = useT().settings;
@@ -319,7 +322,7 @@ function AboutPage() {
         <Row icon={<ISpark size={16} />} label="OfficeLLM" hint={t.settings.aboutText} />
         <Row icon={<IInfo size={16} />} label={u.app} hint={appStatus || (app?.available ? u.appAvailable(app.available.version) : app && !app.enabled ? u.off : undefined)}>
           <span className="st-value mono">{version ? `v${version}` : '—'}</span>
-          {app?.available ? (
+          {IS_WEB ? null : app?.available ? (
             <button className="btn primary sm" disabled={!!appBusy} onClick={() => void installApp()}>{u.appInstall}</button>
           ) : (
             <button className="btn ghost sm" disabled={!!appBusy || !app?.enabled} title={app && !app.enabled ? u.off : undefined} onClick={() => void checkApp()}>
@@ -329,9 +332,9 @@ function AboutPage() {
         </Row>
         <Row icon={<IRefresh size={16} />} label={u.ui} hint={status || (staged ? u.nextLaunch(staged.version || u.builtin) : info ? `${u.channel}: ${info.channel}` : undefined)}>
           <span className="st-value mono">{ui}{info?.pending ? ` · ${u.pending}` : ''}</span>
-          <button className="btn ghost sm" disabled={checking || !info?.enabled} title={info && !info.enabled ? u.off : undefined} onClick={() => void check()}>
+          {!IS_WEB && <button className="btn ghost sm" disabled={checking || !info?.enabled} title={info && !info.enabled ? u.off : undefined} onClick={() => void check()}>
             {checking ? u.checking : u.check}
-          </button>
+          </button>}
         </Row>
       </Card>
     </Section>
@@ -355,7 +358,9 @@ export default function SettingsDialog({ llms, detecting, onRedetect, page, onPa
   const { account } = useAccount();
   const [query, setQuery] = useState('');
   const body = useRef<HTMLDivElement>(null);
-  const groups = nav(t);
+  const groups = nav(t)
+    .map((g) => ({ ...g, items: g.items.filter((i) => !IS_WEB || !WEB_HIDDEN.has(i.id)) }))
+    .filter((g) => g.items.length);
   const all = groups.flatMap((g) => g.items);
   const current = all.find((i) => i.id === page) ?? all[0];
   const description = DESCRIPTIONS(t)[current.id];

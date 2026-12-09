@@ -3,6 +3,7 @@ import { LlmIcon } from './LlmIcon';
 import { useT, type Dict } from '../i18n';
 import type { Llm } from '../types';
 import { RailButton, RailPopover } from './Frame';
+import { IS_WEB } from '../platform';
 
 function version(l: Llm, t: Dict) {
   if (!l.supported) return t.llm.soon;
@@ -10,7 +11,11 @@ function version(l: Llm, t: Dict) {
   return l.version.match(/\d+\.\d+(\.\d+)?/)?.[0] || t.llm.installed;
 }
 
-export default function LlmStatus({ llms, labeled, bar }: { llms: Llm[]; labeled?: boolean; bar?: boolean }) {
+export default function LlmStatus(props: { llms: Llm[]; labeled?: boolean; bar?: boolean }) {
+  return IS_WEB ? null : <Status {...props} />;
+}
+
+function Status({ llms, labeled, bar }: { llms: Llm[]; labeled?: boolean; bar?: boolean }) {
   const t = useT();
   const ready = llms.some((l) => l.available && l.supported);
   const count = llms.filter((l) => l.available && l.supported).length;
