@@ -836,8 +836,7 @@ projects.post('/:id/compile', async (c) => {
   if (!c.env.RUNTIME) return c.json({ error: 'build_unavailable' }, 503);
   if (!a.project.head) return c.json({ error: 'empty' }, 400);
   const head = await readVersion(c.env, a.project.id, a.project.head, true);
-  const files = await headPayload(c.env, a.project.id, (head?.files ?? {}) as Record<string, string>);
-  if (!files) return c.json({ error: 'project_too_large' }, 413);
+  const { files } = await headPayload(c.env, a.project.id, (head?.files ?? {}) as Record<string, string>, BUILD_LIMITS);
   const meta = (head?.meta ?? {}) as Record<string, unknown>;
   const main = typeof meta.main === 'string' && meta.main ? meta.main : 'main.tex';
   const res = await c.env.RUNTIME.fetch(`https://runtime/build/${a.project.id}`, {
@@ -939,7 +938,6 @@ invites.post('/accept', async (c) => {
 
 const AGENT_RUN_PREFIX = 'olm_run_';
 const AGENT_RUN_TTL = 3600;
-const AGENT_MAX_BYTES = 80 * 1024 * 1024;
 const AGENT_MAX_PROMPT = 40_000;
 const CONV_ID = /^[A-Za-z0-9_-]{6,64}$/;
 const agentKey = (projectId: string, rest: string) => `projects/${projectId}/agent/${rest}`;
@@ -976,25 +974,34 @@ const toBase64 = (bytes: Uint8Array) => {
 };
 const fromBase64 = (b64: string) => Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
 
-async function headPayload(env: Bindings, projectId: string, headFiles: Record<string, string>) {
+type Limits = { file: number; total: number };
+const AGENT_LIMITS: Limits = { file: 2 * 1024 * 1024, total: 40 * 1024 * 1024 };
+const BUILD_LIMITS: Limits = { file: 20 * 1024 * 1024, total: 60 * 1024 * 1024 };
+
+async function headPayload(env: Bindings, projectId: string, headFiles: Record<string, string>, limits: Limits) {
   const files: Record<string, string> = {};
+  const skipped: string[] = [];
   let total = 0;
   for (const [path, hash] of Object.entries(headFiles)) {
+    const meta = await env.BUCKET.head(blobKey(projectId, hash));
+    if (!meta) continue;
+    if (meta.size > limits.file || total + meta.size > limits.total) { skipped.push(path); continue; }
     const bytes = await blobBytes(env, projectId, hash);
     if (!bytes) continue;
+    if (bytes.length > limits.file || total + bytes.length > limits.total) { skipped.push(path); continue; }
     total += bytes.length;
-    if (total > AGENT_MAX_BYTES) return null;
     files[path] = toBase64(bytes);
   }
-  return files;
+  return { files, skipped };
 }
 
-function systemNote(name: string, kind: string, main: string) {
+function systemNote(name: string, kind: string, main: string, skipped: string[] = []) {
   return [
     `Bạn là trợ lý viết tài liệu của OfficeLLM, đang làm việc trên dự án "${name}" (loại ${kind}) trên cloud.`,
     main ? `Tệp chính: ${main}.` : '',
     'Thư mục hiện tại là toàn bộ dự án. Đọc và sửa tệp trực tiếp bằng công cụ có sẵn; không có shell và không có mạng.',
     'Khi xong, tóm tắt ngắn gọn những gì đã thay đổi. Trả lời bằng ngôn ngữ người dùng dùng.',
+    skipped.length ? `Các tệp sau có trong dự án nhưng quá lớn nên không có trong thư mục; vẫn có thể nhắc tới đường dẫn của chúng: ${skipped.slice(0, 200).join(', ')}.` : '',
   ].filter(Boolean).join('\n');
 }
 
@@ -1045,8 +1052,7 @@ projects.post('/:id/agent/conversations/:cid/turn', async (c) => {
   const user = c.get('user');
   const projectId = a.project.id;
   const head = a.project.head ? await readVersion(c.env, projectId, a.project.head, true) : null;
-  const files = await headPayload(c.env, projectId, (head?.files ?? {}) as Record<string, string>);
-  if (!files) return c.json({ error: 'project_too_large' }, 413);
+  const { files, skipped } = await headPayload(c.env, projectId, (head?.files ?? {}) as Record<string, string>, AGENT_LIMITS);
   const meta = (head?.meta ?? {}) as Record<string, unknown>;
   const session = await readJson<{ id: string; log: string } | null>(c.env, agentKey(projectId, `${cid}.session.json`), null);
   const token = `${AGENT_RUN_PREFIX}${randomToken(24)}`;
@@ -1058,7 +1064,7 @@ projects.post('/:id/agent/conversations/:cid/turn', async (c) => {
     body: JSON.stringify({
       files, prompt, apiBase, apiKey: token,
       session: session?.id ?? null, sessionLog: session?.log ?? null,
-      system: systemNote(String(meta.name ?? a.project.name), String(meta.kind ?? a.project.kind), String(meta.main ?? '')),
+      system: systemNote(String(meta.name ?? a.project.name), String(meta.kind ?? a.project.kind), String(meta.main ?? ''), skipped),
       model: typeof body?.model === 'string' && /^[a-z0-9.-]{1,40}$/.test(body.model) ? body.model : c.env.AGENT_MODEL,
     }),
   });
