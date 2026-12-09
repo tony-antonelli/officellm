@@ -12,6 +12,8 @@ const SESSIONS = join(homedir(), '.claude', 'projects', WORK.replace(/[^A-Za-z0-
 const MAX_BODY = 200 * 1024 * 1024;
 const TURN_MS = 15 * 60 * 1000;
 const SKIP = new Set(['.git', 'node_modules', '.claude']);
+const MAX_FILE = 50 * 1024 * 1024;
+const JUNK = /^(core(\.\d+)?|.*\.core)$/;
 let busy = false;
 
 const sha = (buf) => createHash('sha256').update(buf).digest('hex');
@@ -33,7 +35,7 @@ async function walk(dir, out = []) {
     if (SKIP.has(e.name)) continue;
     const p = join(dir, e.name);
     if (e.isDirectory()) await walk(p, out);
-    else if (e.isFile()) out.push(p);
+    else if (e.isFile() && !JUNK.test(e.name) && (await stat(p)).size <= MAX_FILE) out.push(p);
   }
   return out;
 }
@@ -80,7 +82,7 @@ async function turn(body, write) {
   const before = await snapshot();
   const parser = new Parser();
   let session = body.session ?? null;
-  const child = spawn('claude', args(body), {
+  const child = spawn('sh', ['-c', 'ulimit -c 0; exec claude "$@"', 'claude', ...args(body)], {
     cwd: WORK,
     env: {
       PATH: process.env.PATH,
