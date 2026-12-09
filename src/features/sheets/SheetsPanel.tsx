@@ -8,7 +8,7 @@ import type { BuildState, Manifest } from '../../shared/types';
 import { IChat, ICode, IDownload, IEdit, IExport, IPlus, IRefresh, ITrash } from '../../shared/ui/Icons';
 import type { SheetAttachment } from '../chat/attachments';
 import {
-  applyEdits, BAD_NAME, cellRef, COL_W, colName, entryOf, HEAD_H, HEAD_W, inRange, MAX_COLS, MAX_ROWS, MAX_W, MIN_COLS, MIN_ROWS, MIN_W,
+  applyEdits, BAD_NAME, cellRef, COL_W, colIndex, colName, entryOf, HEAD_H, HEAD_W, inRange, MAX_COLS, MAX_ROWS, MAX_W, MIN_COLS, MIN_ROWS, MIN_W,
   normal, overlaps, parseBook, parseClip, rangeRef, readRange, ROW_H, shiftFormula, slugOf, spanRange, SPARE_COLS, SPARE_ROWS, styleAt, toClip, toCsv, unique,
   type BuiltBook, type BuiltSheet, type Edit, type Range, type RawBook, type RawSheet,
 } from './book';
@@ -32,6 +32,15 @@ const OVERSCAN = 2;
 const ORIGIN: Range = { r1: 0, c1: 0, r2: 0, c2: 0 };
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
 const keyOf = (file: string, r: number, c: number) => `${file}|${r}|${c}`;
+
+function dataRange(rows: string[][]) {
+  let lastRow = 0;
+  let lastCol = 0;
+  rows.forEach((row, r) => row.forEach((value, c) => {
+    if (value) { lastRow = r; lastCol = Math.max(lastCol, c); }
+  }));
+  return `A1:${cellRef(lastRow, lastCol)}`;
+}
 
 function firstAfter(lefts: number[], x: number) {
   let lo = 0;
@@ -95,12 +104,21 @@ export default function SheetsPanel({ path, m, build, onAttach, onSource, readOn
   };
 
   const startedAt = build?.startedAt ?? 0;
-  const load = useCallback(() => filesApi.readPdf(path)
-    .then((bytes) => {
+  const load = useCallback(() => Promise.all([
+    filesApi.readPdf(path),
+    filesApi.readSource(path, main).then((text) => JSON.parse(text) as RawBook).catch(() => null),
+  ])
+    .then(([bytes, raw]) => {
       const next = parseBook(bytes);
       if (!next) return;
+      const defs = Array.isArray(raw?.sheets)
+        ? new Map(raw.sheets.flatMap((entry) => entry && typeof entry === 'object' ? [[entry.file, entry.filter]] : []))
+        : null;
       const fresh: string[] = [];
+      const nextFilters: Record<string, Filter> = {};
       for (const sh of next.sheets) {
+        if (defs) sh.filter = defs.get(sh.file);
+        nextFilters[sh.file] = Object.fromEntries(Object.entries(sh.filter?.hidden || {}).map(([col, values]) => [colIndex(col), values]));
         if ((writtenAt.current[sh.file] || 0) <= startedAt || !drafts.current[sh.file]) {
           drafts.current[sh.file] = sh.inputs;
           fresh.push(`${sh.file}|`);
@@ -111,6 +129,7 @@ export default function SheetsPanel({ path, m, build, onAttach, onSource, readOn
         return keys.length === Object.keys(p).length ? p : Object.fromEntries(keys.map((k) => [k, p[k]]));
       });
       setLive({});
+      setFilters(nextFilters);
       setBook(next);
       setActive((a) => {
         const wanted = wantSheet.current ? next.sheets.findIndex((x) => x.name === wantSheet.current) : -1;
@@ -119,7 +138,7 @@ export default function SheetsPanel({ path, m, build, onAttach, onSource, readOn
       });
     })
     .catch(() => {})
-    .finally(() => setLoaded(true)), [path, startedAt]);
+    .finally(() => setLoaded(true)), [path, main, startedAt]);
 
   const finishedAt = build?.finishedAt ?? 0;
   useEffect(() => { if (build?.status !== 'building') void load(); }, [load, finishedAt, build?.status]);
@@ -150,8 +169,18 @@ export default function SheetsPanel({ path, m, build, onAttach, onSource, readOn
   const frozen = sheet ? clamp(Math.floor(sheet.freeze.rows), 0, MAX_FROZEN) : 0;
   const frozenCols = sheet ? clamp(Math.floor(sheet.freeze.cols), 0, MAX_FROZEN) : 0;
   const headerRows = Math.max(frozen, 1);
+  const filterRange = useMemo(() => sheet?.filter?.range ? readRange(sheet.filter.range) : null, [sheet]);
+  const filterHeaderRows = (filterRange?.r1 ?? 0) + 1;
+  const filterSheet = useMemo(() => sheet && filterRange ? { ...sheet, rows: Math.min(sheet.rows, filterRange.r2 + 1) } : sheet, [sheet, filterRange]);
+  const filterable = (col: number) => !filterRange || (col >= filterRange.c1 && col <= filterRange.c2);
   const filter = useMemo(() => filters[file] || {}, [filters, file]);
-  const visible = useMemo(() => sheet ? visibleRows(sheet, headerRows, filter) : null, [sheet, headerRows, filter]);
+  const visible = useMemo(() => {
+    if (!sheet || !filterSheet || filterHeaderRows >= filterSheet.rows) return null;
+    const scoped = filterRange ? Object.fromEntries(Object.entries(filter).filter(([col]) => Number(col) >= filterRange.c1 && Number(col) <= filterRange.c2)) : filter;
+    const rows = visibleRows(filterSheet, filterHeaderRows, scoped);
+    if (rows) for (let r = filterSheet.rows; r < sheet.rows; r += 1) rows.push(r);
+    return rows;
+  }, [sheet, filterSheet, filterRange, filterHeaderRows, filter]);
   const pos = useCallback((r: number) => {
     if (!visible) return r;
     let lo = 0;
@@ -186,10 +215,10 @@ export default function SheetsPanel({ path, m, build, onAttach, onSource, readOn
   }, [nCols, sheet, live]);
 
   const frozenW = lefts[frozenCols] || 0;
-  const viewW = Math.max(0, size.w - HEAD_W - frozenW);
-  const viewH = Math.max(0, size.h - HEAD_H - frozen * ROW_H);
   const rowCount = visible ? visible.length : nRows;
-  const frozenCount = Math.min(frozen, rowCount);
+  const frozenCount = Math.min(pos(frozen), rowCount);
+  const viewW = Math.max(0, size.w - HEAD_W - frozenW);
+  const viewH = Math.max(0, size.h - HEAD_H - frozenCount * ROW_H);
   const row0 = clamp(frozenCount + Math.floor(scroll.y / ROW_H) - OVERSCAN, frozenCount, rowCount);
   const row1 = Math.min(rowCount, frozenCount + Math.ceil((scroll.y + viewH) / ROW_H) + OVERSCAN);
   const col0 = Math.max(frozenCols, firstAfter(lefts, scroll.x + frozenW) - OVERSCAN);
@@ -439,6 +468,38 @@ export default function SheetsPanel({ path, m, build, onAttach, onSource, readOn
     commit();
     focusGrid();
     void persist((b) => { const entry = entryOf(b, active); if (entry) change(entry); });
+  };
+  const saveFilter = (column?: number, values: string[] = []) => {
+    if (readOnly || !sheet) return;
+    commit();
+    focusGrid();
+    void persist((b) => {
+      const index = b.sheets?.findIndex((entry) => (typeof entry === 'string' ? entry : entry.file) === file) ?? -1;
+      const entry = index < 0 ? undefined : entryOf(b, index);
+      if (!entry) return;
+      const existingRange = entry.filter?.range;
+      const range = existingRange || dataRange(rowsNow(sheet));
+      const at = readRange(range);
+      const hidden: Record<string, string[]> = {};
+      if (column !== undefined && at) {
+        const updated = { ...entry.filter?.hidden, [colName(column)]: values };
+        for (const [name, excluded] of Object.entries(updated)) {
+          const c = colIndex(name);
+          if (c < at.c1 || c > at.c2 || !excluded.length) continue;
+          const missing = new Set(excluded);
+          const found: string[] = [];
+          for (let r = at.r1 + 1; r <= at.r2 && r < sheet.rows && missing.size; r += 1) {
+            const value = sheet.values[r]?.[c] ?? '';
+            if (missing.delete(value)) found.push(value);
+          }
+          if (found.length) hidden[name] = found;
+        }
+      }
+      if (Object.keys(hidden).length) entry.filter = { range, hidden };
+      else if (existingRange) entry.filter = { range: existingRange };
+      else delete entry.filter;
+    });
+    body.current?.scrollTo({ top: 0 });
   };
   const selectionMerge = mergeAt(sel.r1, sel.c1);
   const merged = !!selectionMerge && (single || (rangeRef(area) === rangeRef(selectionMerge)));
@@ -827,10 +888,11 @@ export default function SheetsPanel({ path, m, build, onAttach, onSource, readOn
               style={{ left: clamp(activeLeft, HEAD_W, Math.max(HEAD_W, size.w - 20)), top: clamp(activeTop, HEAD_H, Math.max(HEAD_H, size.h - ROW_H)), width: editW, height: editH }} />
           </div>
         )}
-      {filterMenu && sheet && <FilterMenu key={`${file}:${filterMenu.col}`} x={filterMenu.x} y={filterMenu.y}
-        buckets={distinct(sheet, filterMenu.col, headerRows)} hidden={filter[filterMenu.col] || []} canSort={!readOnly}
+      {filterMenu && filterSheet && <FilterMenu key={`${file}:${filterMenu.col}`} x={filterMenu.x} y={filterMenu.y}
+        buckets={distinct(filterSheet, filterMenu.col, filterHeaderRows)} hidden={filter[filterMenu.col] || []} canSort={!readOnly}
+        canApply={!readOnly && filterable(filterMenu.col)}
         onSort={(descending) => sort(filterMenu.col, descending)}
-        onApply={(hidden) => { setFilters((v) => ({ ...v, [file]: { ...v[file], [filterMenu.col]: hidden } })); body.current?.scrollTo({ top: 0 }); }}
+        onApply={(hidden) => saveFilter(filterMenu.col, hidden)}
         onClose={() => { setFilterMenu(null); focusGrid(); }} />}
       <footer className="sh-tabs" onMouseDown={(e) => {
         if ((e.target as Element).closest('button')) { e.preventDefault(); focusGrid(); }
@@ -847,8 +909,8 @@ export default function SheetsPanel({ path, m, build, onAttach, onSource, readOn
                 onContextMenu={(e) => { e.preventDefault(); setMenu({ x: e.clientX, y: Math.max(8, e.clientY - 110), index: i }); }}>{x.name}</button>
           ))}
         </div>
-        {visible && <><span className="sh-count muted">{s.filtered(Math.max(0, visible.length - headerRows), Math.max(0, sheet!.rows - headerRows))}</span>
-          <button className="btn sm" onMouseDown={(e) => e.preventDefault()} onClick={() => { commit(); setFilters((v) => ({ ...v, [file]: {} })); focusGrid(); }}>{s.filterClear}</button></>}
+        {visible && <><span className="sh-count muted">{s.filtered(Math.max(0, visible.length - filterHeaderRows), Math.max(0, sheet!.rows - filterHeaderRows))}</span>
+          <button className="btn sm" disabled={readOnly} onMouseDown={(e) => e.preventDefault()} onClick={() => saveFilter()}>{s.filterClear}</button></>}
         <span className="sh-count muted">{single ? '' : s.size(area.r2 - area.r1 + 1, area.c2 - area.c1 + 1)}</span>
       </footer>
       {menu && book?.sheets[menu.index] && (

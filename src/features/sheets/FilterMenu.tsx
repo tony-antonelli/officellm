@@ -6,10 +6,10 @@ import './format.css';
 
 const LIMIT = 500;
 
-export default function FilterMenu({ x, y, buckets, hidden, canSort, onSort, onApply, onClose }: {
+export default function FilterMenu({ x, y, buckets, hidden, canSort, canApply, onSort, onApply, onClose }: {
   x: number; y: number;
   buckets: Bucket[]; hidden: string[];
-  canSort: boolean;
+  canSort: boolean; canApply: boolean;
   onSort: (descending: boolean) => void;
   onApply: (hidden: string[]) => void;
   onClose: () => void;
@@ -80,7 +80,7 @@ export default function FilterMenu({ x, y, buckets, hidden, canSort, onSort, onA
     }
     return next;
   });
-  const apply = (values: string[]) => { onApply(values); onClose(); };
+  const apply = (values: string[]) => { if (canApply) { onApply(values); onClose(); } };
   const sort = (descending: boolean) => { onSort(descending); onClose(); };
 
   return createPortal(
@@ -100,13 +100,13 @@ export default function FilterMenu({ x, y, buckets, hidden, canSort, onSort, onA
       <input ref={search} className="sh-filter-search" type="search" placeholder={s.filterSearch} aria-label={s.filterSearch}
         value={query} onChange={(e) => { setQuery(e.target.value); if (list.current) list.current.scrollTop = 0; }} />
       <label className="sh-filter-item sh-filter-all">
-        <input ref={all} type="checkbox" checked={shown.length > 0 && checked === shown.length} disabled={!shown.length}
+        <input ref={all} type="checkbox" checked={shown.length > 0 && checked === shown.length} disabled={!canApply || !shown.length}
           onChange={(e) => toggle(shown, e.target.checked)} />
         <span>{s.filterAll}</span>
       </label>
       <div ref={list} className="sh-filter-list">
         {shown.map((bucket) => <label className="sh-filter-item" key={bucket.value}>
-          <input type="checkbox" checked={!draft.has(bucket.value)} onChange={(e) => toggle([bucket], e.target.checked)} />
+          <input type="checkbox" disabled={!canApply} checked={!draft.has(bucket.value)} onChange={(e) => toggle([bucket], e.target.checked)} />
           <span className="sh-filter-value" title={bucket.value || s.filterBlank}>{bucket.value || s.filterBlank}</span>
           <span className="sh-filter-count">{bucket.count.toLocaleString()}</span>
         </label>)}
@@ -115,8 +115,8 @@ export default function FilterMenu({ x, y, buckets, hidden, canSort, onSort, onA
         <span>{s.filterSearch}</span><span>{shown.length.toLocaleString()} / {matches.length.toLocaleString()}</span>
       </div>}
       <div className="sh-filter-foot">
-        <button type="button" className="btn sm" onClick={() => apply([])}>{s.filterClear}</button>
-        <button type="submit" className="btn sm primary">{s.apply}</button>
+        <button type="button" className="btn sm" disabled={!canApply} onClick={() => apply([])}>{s.filterClear}</button>
+        <button type="submit" className="btn sm primary" disabled={!canApply}>{s.apply}</button>
       </div>
     </form>, document.body,
   );

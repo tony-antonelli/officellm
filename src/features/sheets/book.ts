@@ -5,11 +5,13 @@ export type Span = [number, number, number, number];
 export type SheetStyle = CellStyle & { at: Span };
 export type StyleDef = CellStyle & { range: string };
 export type ChartDef = { type: 'bar' | 'line' | 'pie'; title: string; range: string; anchor?: string; width?: number; height?: number };
+export type FilterDef = { range: string; hidden?: Record<string, string[]> };
 
 export type BuiltSheet = {
   name: string; file: string; rows: number; cols: number;
   freeze: { rows: number; cols: number }; widths: Record<string, number>;
   styles: SheetStyle[]; merges: Span[]; charts: ChartData[]; formats: Record<string, string>;
+  filter?: FilterDef;
   values: string[][]; inputs: string[][]; kinds: string[];
 };
 export type BuiltBook = { title: string; sheets: BuiltSheet[] };
@@ -66,6 +68,7 @@ export function parseBook(bytes: ArrayBuffer): BuiltBook | null {
         name: String(s.name || ''), file: String(s.file || ''), rows: Number(s.rows) || 0, cols: Number(s.cols) || 0,
         freeze: { rows: Math.max(0, Number(s.freeze?.rows) || 0), cols: Math.max(0, Number(s.freeze?.cols) || 0) },
         styles: s.styles || [], merges: s.merges || [], charts: s.charts || [], formats: s.formats || {},
+        filter: s.filter,
         widths: s.widths || {}, values: s.values || [], inputs: s.inputs || [], kinds: s.kinds || [],
       })),
     };
@@ -161,7 +164,7 @@ export function unique(base: string, taken: (s: string) => boolean, join: string
 
 export const BAD_NAME = /[\\/?*[\]:]/;
 
-export type RawSheet = { name?: string; file?: string; widths?: Record<string, number>; styles?: StyleDef[]; formats?: Record<string, string>; merges?: string[]; charts?: ChartDef[]; freeze?: { rows: number; cols: number }; [k: string]: unknown };
+export type RawSheet = { name?: string; file?: string; widths?: Record<string, number>; styles?: StyleDef[]; formats?: Record<string, string>; merges?: string[]; charts?: ChartDef[]; freeze?: { rows: number; cols: number }; filter?: FilterDef; [k: string]: unknown };
 type RawEntry = string | RawSheet;
 export type RawBook = { title?: string; sheets?: RawEntry[]; [k: string]: unknown };
 

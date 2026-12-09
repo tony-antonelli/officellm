@@ -33,6 +33,8 @@ pub mod scan;
 pub mod search_index;
 pub mod sheets;
 pub mod sheets_rename;
+pub mod sheets_charts;
+pub mod sheets_filter;
 pub mod sheets_sort;
 pub mod slides;
 pub mod system;

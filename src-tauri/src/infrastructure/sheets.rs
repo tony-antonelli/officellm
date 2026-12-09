@@ -1,6 +1,6 @@
 use ironcalc::base::cell::CellValue;
 use ironcalc::base::expressions::types::Area;
-use ironcalc::base::types::{Cell, CellType, Color, HorizontalAlignment, MergedCell};
+use ironcalc::base::types::{Cell, CellType, Color, HorizontalAlignment, MergedCell, Style};
 use ironcalc::base::Model;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -53,11 +53,21 @@ pub struct SheetDef {
     pub styles: Vec<StyleDef>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub merges: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub filter: Option<FilterDef>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub charts: Vec<ChartDef>,
 }
 
-#[derive(Deserialize, Serialize, Default, Clone, Debug)]
+#[derive(Deserialize, Serialize, Default, Clone, Debug, PartialEq, Eq)]
+#[serde(default)]
+pub struct FilterDef {
+    pub range: String,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub hidden: BTreeMap<String, Vec<String>>,
+}
+
+#[derive(Deserialize, Serialize, Default, Clone, Debug, PartialEq, Eq)]
 #[serde(default)]
 pub struct StyleDef {
     pub range: String,
@@ -65,7 +75,7 @@ pub struct StyleDef {
     pub style: CellStyle,
 }
 
-#[derive(Deserialize, Serialize, Default, Clone, Debug)]
+#[derive(Deserialize, Serialize, Default, Clone, Debug, PartialEq, Eq)]
 pub struct CellStyle {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bold: Option<bool>,
@@ -313,12 +323,17 @@ fn layout_cell(key: &str) -> Option<(usize, usize)> {
     (row < MAX_ROWS).then_some((row, col))
 }
 
-fn layout_span(key: &str) -> Option<[usize; 4]> {
+fn layout_bounds(key: &str) -> Option<[usize; 4]> {
     let (a, b) = key.split_once(':').unwrap_or((key, key));
     layout_cell(a)?;
     layout_cell(b)?;
     let (r1, r2, c1, c2) = span(key, MAX_ROWS)?;
-    ((r2 - r1 + 1).checked_mul(c2 - c1 + 1)? <= MAX_CELLS).then_some([r1, c1, r2, c2])
+    Some([r1, c1, r2, c2])
+}
+
+fn layout_span(key: &str) -> Option<[usize; 4]> {
+    let at @ [r1, c1, r2, c2] = layout_bounds(key)?;
+    ((r2 - r1 + 1).checked_mul(c2 - c1 + 1)? <= MAX_CELLS).then_some(at)
 }
 
 pub(crate) fn safe_rel(rel: &str) -> bool {
@@ -497,6 +512,18 @@ fn apply_layout(
     errors: &mut Vec<String>,
 ) {
     let def = &sheet.def;
+    if let Some(filter) = def
+        .filter
+        .as_ref()
+        .filter(|filter| layout_bounds(&filter.range).is_none())
+    {
+        errors.push(tr!(
+            "{}: vùng lọc \"{}\" không hợp lệ.",
+            "{}: the filter range \"{}\" is not valid.",
+            def.name,
+            filter.range
+        ));
+    }
     for (key, format) in &def.formats {
         let Some((r1, r2, c1, c2)) = span(key, sheet.rows.len()) else {
             if corner(key.split(':').next().unwrap_or_default()).is_none() {
@@ -853,9 +880,26 @@ fn render(loaded: &Loaded) -> (String, Vec<String>) {
 
 pub fn export_xlsx(dir: &Path, m: &Manifest, dest: &Path) -> AppResult<()> {
     let loaded = load(dir, m).map_err(AppError::msg)?;
-    let file = std::fs::File::create(dest)?;
-    ironcalc::export::save_xlsx_to_writer(&loaded.model, std::io::BufWriter::new(file))
-        .map_err(|e| AppError::msg(e.to_string()))?;
+    let ranges: Vec<_> = loaded
+        .sheets
+        .iter()
+        .map(|sheet| layout_bounds(&sheet.def.filter.as_ref()?.range).map(cell_range))
+        .collect();
+    if ranges.iter().any(Option::is_some) {
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        ironcalc::export::save_xlsx_to_writer(&loaded.model, &mut bytes)
+            .map_err(|e| AppError::msg(e.to_string()))?;
+        let file = std::fs::File::create(dest)?;
+        super::sheets_filter::write_ranges(
+            bytes.get_ref(),
+            &ranges,
+            std::io::BufWriter::new(file),
+        )?;
+    } else {
+        let file = std::fs::File::create(dest)?;
+        ironcalc::export::save_xlsx_to_writer(&loaded.model, std::io::BufWriter::new(file))
+            .map_err(|e| AppError::msg(e.to_string()))?;
+    }
     Ok(())
 }
 
@@ -902,10 +946,50 @@ fn unique(base: &str, taken: impl Fn(&str) -> bool, join: &str) -> String {
         .unwrap_or_else(|| base.to_string())
 }
 
-fn shared_format(model: &Model<'_>, index: u32, col: usize, rows: usize) -> Option<String> {
-    let mut found: Option<String> = None;
-    for r in 0..rows {
-        let (row, column) = (r as i32 + 1, col as i32 + 1);
+fn cell_range([top, left, bottom, right]: [usize; 4]) -> String {
+    let start = format!("{}{}", column_name(left), top + 1);
+    if top == bottom && left == right {
+        start
+    } else {
+        format!("{start}:{}{}", column_name(right), bottom + 1)
+    }
+}
+
+fn imported_style(style: Style) -> CellStyle {
+    fn rgb(color: Color) -> Option<String> {
+        match color {
+            Color::Rgb(color) if valid_color(&color) => Some(color.to_ascii_uppercase()),
+            _ => None,
+        }
+    }
+
+    CellStyle {
+        bold: style.font.b.then_some(true),
+        italic: style.font.i.then_some(true),
+        color: rgb(style.font.color).filter(|color| color != "#000000"),
+        fill: rgb(style.fill.color),
+        align: style.alignment.and_then(|align| {
+            match align.horizontal {
+                HorizontalAlignment::Left => Some("left"),
+                HorizontalAlignment::Center => Some("center"),
+                HorizontalAlignment::Right => Some("right"),
+                _ => None,
+            }
+            .map(str::to_owned)
+        }),
+    }
+}
+
+fn import_formats(
+    model: &Model<'_>,
+    index: u32,
+    col: usize,
+    rows: usize,
+    formats: &mut BTreeMap<String, String>,
+) {
+    let mut runs: Vec<(usize, usize, String)> = vec![];
+    for offset in 0..rows {
+        let (row, column) = (offset as i32 + 1, col as i32 + 1);
         if model.is_empty_cell(index, row, column).unwrap_or(true)
             || !matches!(
                 model.get_cell_type(index, row, column),
@@ -914,17 +998,37 @@ fn shared_format(model: &Model<'_>, index: u32, col: usize, rows: usize) -> Opti
         {
             continue;
         }
-        let format = model.get_style_for_cell(index, row, column).ok()?.num_fmt;
-        match &found {
-            None => found = Some(format),
-            Some(f) if *f != format => return None,
-            _ => {}
+        let Ok(style) = model.get_style_for_cell(index, row, column) else {
+            continue;
+        };
+        if let Some((_, end, _)) = runs
+            .last_mut()
+            .filter(|(_, end, format)| *end + 1 == offset && *format == style.num_fmt)
+        {
+            *end = offset;
+        } else {
+            runs.push((offset, offset, style.num_fmt));
         }
     }
-    found.filter(|f| !f.eq_ignore_ascii_case(GENERAL))
+    let Some((_, _, first)) = runs.first() else {
+        return;
+    };
+    if runs.iter().all(|(_, _, format)| format == first) {
+        if !first.eq_ignore_ascii_case(GENERAL) {
+            formats.insert(column_name(col), first.clone());
+        }
+        return;
+    }
+    for (start, end, format) in runs {
+        if !format.eq_ignore_ascii_case(GENERAL) {
+            formats.insert(cell_range([start, col, end, col]), format);
+        }
+    }
 }
 
 fn workbook_sheets(bytes: &[u8]) -> AppResult<Vec<Sheet>> {
+    let mut charts = super::sheets_charts::charts(bytes);
+    let mut filters = super::sheets_filter::read_ranges(bytes).into_iter();
     let workbook = ironcalc::import::load_from_xlsx_bytes(bytes, "book", LOCALE, TIMEZONE)
         .map_err(|e| AppError::msg(e.to_string()))?;
     let model = Model::from_workbook(workbook, LOCALE)?;
@@ -934,9 +1038,7 @@ fn workbook_sheets(bytes: &[u8]) -> AppResult<Vec<Sheet>> {
         let index = i as u32;
         let sheet = model.workbook.worksheet(index)?;
         let dim = sheet.dimension();
-        let empty = model.is_empty_cell(index, 1, 1).unwrap_or(true)
-            && dim.max_row <= 1
-            && dim.max_column <= 1;
+        let empty = sheet.sheet_data.is_empty();
         let (rows, cols) = if empty {
             (0, 0)
         } else {
@@ -952,19 +1054,56 @@ fn workbook_sheets(bytes: &[u8]) -> AppResult<Vec<Sheet>> {
             .into());
         }
         let mut data = Vec::with_capacity(rows);
+        let mut rectangles: Vec<([usize; 4], CellStyle)> = vec![];
+        let mut previous: BTreeMap<(usize, usize), usize> = BTreeMap::new();
+        let plain = CellStyle::default();
         for r in 0..rows {
             let mut line = Vec::with_capacity(cols);
+            let mut styles = Vec::with_capacity(cols);
             for c in 0..cols {
+                let (row, column) = (r as i32 + 1, c as i32 + 1);
                 line.push(
                     model
-                        .get_localized_cell_content(index, r as i32 + 1, c as i32 + 1)
+                        .get_localized_cell_content(index, row, column)
+                        .unwrap_or_default(),
+                );
+                styles.push(
+                    model
+                        .get_style_for_cell(index, row, column)
+                        .map(imported_style)
                         .unwrap_or_default(),
                 );
             }
             data.push(line);
+            let mut current = BTreeMap::new();
+            let mut left = 0;
+            for run in styles.chunk_by(|first, second| first == second) {
+                let right = left + run.len() - 1;
+                let style = &run[0];
+                if *style != plain {
+                    let range = (left, right);
+                    let slot = if let Some(&slot) = previous
+                        .get(&range)
+                        .filter(|&&slot| rectangles[slot].1 == *style)
+                    {
+                        rectangles[slot].0[2] = r;
+                        slot
+                    } else {
+                        rectangles.push(([r, left, r, right], style.clone()));
+                        rectangles.len() - 1
+                    };
+                    current.insert(range, slot);
+                }
+                left = right + 1;
+            }
+            previous = current;
         }
         let mut def = SheetDef {
             name: props.name,
+            filter: filters.next().flatten().map(|range| FilterDef {
+                range,
+                ..Default::default()
+            }),
             freeze: Freeze {
                 rows: model.get_frozen_rows_count(index).unwrap_or(0),
                 cols: model.get_frozen_columns_count(index).unwrap_or(0),
@@ -983,6 +1122,13 @@ fn workbook_sheets(bytes: &[u8]) -> AppResult<Vec<Sheet>> {
                     )
                 })
                 .collect(),
+            styles: rectangles
+                .into_iter()
+                .map(|(at, style)| StyleDef {
+                    range: cell_range(at),
+                    style,
+                })
+                .collect(),
             ..Default::default()
         };
         for c in 0..cols {
@@ -992,10 +1138,9 @@ fn workbook_sheets(bytes: &[u8]) -> AppResult<Vec<Sheet>> {
             if (width - DEFAULT_WIDTH).abs() >= 1.0 {
                 def.widths.insert(column_name(c), width.round());
             }
-            if let Some(format) = shared_format(&model, index, c, rows) {
-                def.formats.insert(column_name(c), format);
-            }
+            import_formats(&model, index, c, rows, &mut def.formats);
         }
+        def.charts = charts.get_mut(i).map(std::mem::take).unwrap_or_default();
         sheets.push(Sheet {
             def,
             rows: data,
@@ -1171,6 +1316,8 @@ Structure:
 - `{main}`: `{{"title": "...", "sheets": [{{"name": "Budget", "file": "{SHEETS_DIR}/budget.csv"}}, ...]}}`. The order in `sheets` is the tab order; add, remove, rename or reorder sheets by editing this list. Sheet names must be unique and may not contain `\ / ? * [ ] :`.
 - `{SHEETS_DIR}/name.csv`: one sheet per file, comma-separated, UTF-8, no blank line at the top. Row 1 of the file is row 1 of the sheet and the first field is column A, so the cell in line 4, third field is `C4`. Quote a field with `"` when it contains a comma, a quote (doubled as `""`) or a line break.
 - Optional keys on a sheet entry: `"formats": {{"B": "#,##0", "C2:C50": "0.0%", "D": "dd/mm/yyyy"}}` (Excel number formats for a column, a cell or a range), `"widths": {{"A": 220}}` (column width in pixels, default {DEFAULT_WIDTH}), `"freeze": {{"rows": 1, "cols": 0}}` (header rows and columns that stay in place). Use `"styles": [{{"range": "A1:D1", "bold": true, "fill": "#fef3c7"}}]` for emphasis on header rows and totals; optional properties include `italic`, `color` and `align` (`left`, `center` or `right`). Use `"merges": ["A1:D1"]` for titles only, never inside a data table. Use `"charts": [{{"type": "bar", "title": "Monthly totals", "range": "A2:C8"}}]` to show comparisons (`bar`), trends (`line`) or shares (`pie`); the first column holds labels and the first row holds series names. Set `anchor`, `width` or `height` to override the chart placement or size.
+
+- Use the optional `"filter": {{"range": "A1:D50", "hidden": {{"B": ["Đi lại", "Nhà cửa"]}}}}` to filter an A1 range whose first row is the header, with optional hidden display values grouped by column letter.
 
 Cells:
 - A field starting with `=` is a formula, written the Excel way in English: function names in English, `,` between arguments, `.` as the decimal point, e.g. `=SUM(B2:B10)`, `=IF(C2>=5,"Đạt","Chưa đạt")`, `=VLOOKUP(A2,Prices!A:B,2,FALSE)`. Refer to another sheet as `Name!A1`, or `'Name with spaces'!A1`.
@@ -1554,6 +1701,92 @@ mod tests {
     }
 
     #[test]
+    fn xlsx_filter_round_trip() {
+        use std::io::{Cursor, Read};
+
+        fn worksheet(bytes: &[u8], path: &str) -> String {
+            let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+            let mut xml = String::new();
+            archive
+                .by_name(path)
+                .unwrap()
+                .read_to_string(&mut xml)
+                .unwrap();
+            xml
+        }
+
+        let dir = tmp("xlsx-filter");
+        std::fs::write(
+            dir.join("book.json"),
+            r#"{"sheets":[{"name":"Unfiltered","file":"sheets/plain.csv"},{"name":"Filtered","file":"sheets/filtered.csv",
+                "merges":["A5:B5"],"filter":{"range":"A1:D4","hidden":{"B":["Đi lại","Nhà cửa"]}}}]}"#,
+        )
+        .unwrap();
+        std::fs::write(dir.join("sheets/plain.csv"), "Other\n1\n").unwrap();
+        std::fs::write(
+            dir.join("sheets/filtered.csv"),
+            "Name,Category\nBus,Đi lại\n",
+        )
+        .unwrap();
+        let manifest = manifest();
+        let (_, defs) = read_book(&dir, &manifest).unwrap();
+        let filter = serde_json::to_value(&defs[1]).unwrap();
+        assert_eq!(filter["filter"]["hidden"]["B"][1], "Nhà cửa");
+
+        let mut plain = Cursor::new(Vec::new());
+        ironcalc::export::save_xlsx_to_writer(&load(&dir, &manifest).unwrap().model, &mut plain)
+            .unwrap();
+        let file = dir.join("out.xlsx");
+        export_xlsx(&dir, &manifest, &file).unwrap();
+        let bytes = std::fs::read(&file).unwrap();
+        let unfiltered = "xl/worksheets/sheet1.xml";
+        assert_eq!(
+            worksheet(&bytes, unfiltered),
+            worksheet(plain.get_ref(), unfiltered)
+        );
+        let xml = worksheet(&bytes, "xl/worksheets/sheet2.xml");
+        let auto_filter = xml.find(r#"<autoFilter ref="A1:D4"/>"#).unwrap();
+        assert!(xml.find("</sheetData>").unwrap() < auto_filter);
+        assert!(auto_filter < xml.find("<mergeCells").unwrap());
+        assert!(!xml.contains("filterColumn"));
+        assert!(!xml.contains("hidden="));
+        ironcalc::import::load_from_xlsx_bytes(&bytes, "book", LOCALE, TIMEZONE).unwrap();
+
+        let imported = tmp("xlsx-filter-into");
+        import(&imported, &manifest, &file).unwrap();
+        let (_, defs) = read_book(&imported, &manifest).unwrap();
+        assert!(defs[0].filter.is_none());
+        let filter = defs[1].filter.as_ref().unwrap();
+        assert_eq!(filter.range, "A1:D4");
+        assert!(filter.hidden.is_empty());
+        let json = serde_json::to_value(&defs).unwrap();
+        assert!(json[0].get("filter").is_none());
+        assert!(json[1]["filter"].get("hidden").is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&imported);
+    }
+
+    #[test]
+    fn reports_invalid_filter_range() {
+        let dir = tmp("invalid-filter");
+        std::fs::write(
+            dir.join("book.json"),
+            r#"{"sheets":[{"name":"Filtered","file":"sheets/filtered.csv","filter":{"range":"A1:XFE2"}}]}"#,
+        )
+        .unwrap();
+        std::fs::write(dir.join("sheets/filtered.csv"), "Name\nBus\n").unwrap();
+        let result = SheetsCompiler.compile(&dir, &manifest());
+        assert!(!result.ok);
+        assert!(result.errors.contains(&tr!(
+            "{}: vùng lọc \"{}\" không hợp lệ.",
+            "{}: the filter range \"{}\" is not valid.",
+            "Filtered",
+            "A1:XFE2"
+        )));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn exports_and_imports_xlsx() {
         let d = tmp("xlsx");
         std::fs::write(
@@ -1561,7 +1794,8 @@ mod tests {
             r##"{"title":"T","sheets":[{"name":"Điểm số","file":"sheets/diem.csv","formats":{"B":"0.0"},"widths":{"A":200},"freeze":{"rows":1},
                 "merges":["A6:B6"],
                 "styles":[{"range":"A6:B6","bold":true,"italic":true,"color":"#112233","fill":"#FFEEDD","align":"center"},
-                          {"range":"A6","italic":false}]}]}"##,
+                          {"range":"A6","italic":false},
+                          {"range":"C1:D2","fill":"#AABBCC"}]}]}"##,
         )
         .unwrap();
         std::fs::write(
@@ -1609,7 +1843,36 @@ mod tests {
         assert_eq!(defs[0].widths.get("A"), Some(&200.0));
         assert_eq!(defs[0].freeze.rows, 1);
         assert_eq!(defs[0].merges, vec!["A6:B6"]);
-        assert!(defs[0].styles.is_empty());
+        let heading = CellStyle {
+            bold: Some(true),
+            color: Some("#112233".into()),
+            fill: Some("#FFEEDD".into()),
+            align: Some("center".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            defs[0].styles,
+            vec![
+                StyleDef {
+                    range: "C1:D2".into(),
+                    style: CellStyle {
+                        fill: Some("#AABBCC".into()),
+                        ..Default::default()
+                    },
+                },
+                StyleDef {
+                    range: "A6".into(),
+                    style: heading.clone(),
+                },
+                StyleDef {
+                    range: "B6".into(),
+                    style: CellStyle {
+                        italic: Some(true),
+                        ..heading
+                    },
+                },
+            ]
+        );
         assert!(SheetsCompiler.compile(&e, &manifest()).ok);
         assert_eq!(built(&e)["sheets"][0]["values"][3][1], "7.1");
 
@@ -1622,5 +1885,30 @@ mod tests {
         assert!(import(&e, &manifest(), &d.join("book.json")).is_err());
         let _ = std::fs::remove_dir_all(&d);
         let _ = std::fs::remove_dir_all(&e);
+    }
+
+    #[test]
+    fn imports_mixed_xlsx_number_formats() {
+        let dir = tmp("xlsx-mixed-formats");
+        std::fs::write(
+            dir.join("book.json"),
+            r#"{"sheets":[{"name":"Mixed","file":"sheets/mixed.csv","formats":{"A2:A3":"0.00","A4":"0%","A6":"0.00","A8":"0.00"}}]}"#,
+        )
+        .unwrap();
+        std::fs::write(dir.join("sheets/mixed.csv"), "Value\n1.2\n3.4\n0.5\n6\n7\n\n8\n")
+            .unwrap();
+        let file = dir.join("out.xlsx");
+        export_xlsx(&dir, &manifest(), &file).unwrap();
+        let sheets = workbook_sheets(&std::fs::read(file).unwrap()).unwrap();
+        assert_eq!(
+            sheets[0].def.formats,
+            BTreeMap::from([
+                ("A2:A3".into(), "0.00".into()),
+                ("A4".into(), "0%".into()),
+                ("A6".into(), "0.00".into()),
+                ("A8".into(), "0.00".into()),
+            ])
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

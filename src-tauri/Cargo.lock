@@ -3405,6 +3405,7 @@ dependencies = [
  "objc2-app-kit",
  "objc2-foundation",
  "pdf_oxide",
+ "quick-xml",
  "serde",
  "serde_json",
  "sha2 0.10.9",
