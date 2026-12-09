@@ -12,7 +12,7 @@
     "staging": {
       "name": "officellm-runtime-staging",
       "workers_dev": false,
-      "containers": [{ "class_name": "Box", "image": "./box/Dockerfile", "max_instances": 3, "instance_type": "standard" }],
+      "containers": [{ "class_name": "Box", "image": "./box/Dockerfile", "max_instances": 20, "instance_type": "standard" }],
       "durable_objects": { "bindings": [{ "name": "BOX", "class_name": "Box" }] },
       "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Box"] }]
     },

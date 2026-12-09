@@ -843,6 +843,7 @@ projects.post('/:id/compile', async (c) => {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ files, main }),
   });
   if (res.status === 409) return c.json({ error: 'busy' }, 409);
+  if (res.status === 503) return c.json({ error: 'capacity' }, 503);
   const out = await res.json<{ ok: boolean; errors: string[]; log: string; pdf: string | null }>().catch(() => null);
   if (!out) return c.json({ error: 'build_failed' }, 502);
   if (out.ok && out.pdf) await storeBuild(c.env, a.project.id, c.get("user").id, "pdf", fromBase64(out.pdf).buffer);
@@ -1069,6 +1070,7 @@ projects.post('/:id/agent/conversations/:cid/turn', async (c) => {
     }),
   });
   if (upstream.status === 409) { await c.env.KV.delete(runKey(token)); return c.json({ error: 'busy' }, 409); }
+  if (upstream.status === 503) { await c.env.KV.delete(runKey(token)); const e = await upstream.json<{ error?: string }>().catch(() => null); return c.json({ error: e?.error === 'capacity' ? 'capacity' : 'agent_failed' }, 503); }
   if (!upstream.ok || !upstream.body) { await c.env.KV.delete(runKey(token)); return c.json({ error: 'agent_failed' }, 502); }
 
   const now = Date.now();
