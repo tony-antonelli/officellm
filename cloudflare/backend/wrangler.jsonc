@@ -29,7 +29,7 @@
         "PUBLIC_URL": "https://officellm-api-staging.ltanh-2604-47f.workers.dev",
         "SHARE_URL": "https://officellm-share-staging.ltanh-2604-47f.workers.dev",
         "WEB_URL": "https://officellm-web-staging.ltanh-2604-47f.workers.dev",
-        "WEB_DEV_ORIGINS": "http://localhost:5173",
+        "WEB_DEV_ORIGINS": "http://localhost:5173,http://localhost:2384",
         "AGENT_MODEL": "deepseek-chat",
         "AGENT_API_URL": "https://api.deepseek.com/anthropic",
         "SESSION_DAYS": "30",
