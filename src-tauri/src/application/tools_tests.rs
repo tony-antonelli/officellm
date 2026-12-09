@@ -98,12 +98,13 @@ fn assistant_tools_manage_projects() {
         return;
     }
     let (root, tools, ui) = setup();
-    let names: Vec<String> = tools
-        .tools()
-        .iter()
-        .map(|t| t["name"].as_str().unwrap().to_string())
-        .collect();
-    assert!(names.contains(&"create_project".into()) && names.contains(&"delete_project".into()));
+    let defs = tools.tools();
+    let create = defs.iter().find(|t| t["name"] == "create_project").unwrap();
+    assert_eq!(
+        create["inputSchema"]["properties"]["kind"]["enum"],
+        json!(["docs", "slides", "reels", "sheets"])
+    );
+    assert!(defs.iter().any(|t| t["name"] == "delete_project"));
 
     let made = tools
         .call(

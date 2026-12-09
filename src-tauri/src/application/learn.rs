@@ -194,6 +194,40 @@ pub fn headings(sources: &[SourceFile]) -> Vec<String> {
         .collect()
 }
 
+pub fn sheets_outline(store: &dyn ProjectStore, dir: &Path, main: &str) -> Vec<String> {
+    let Ok(text) = store.read_source(dir, main) else {
+        return vec![];
+    };
+    let Ok(book) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return vec![];
+    };
+    let Some(sheets) = book["sheets"].as_array() else {
+        return vec![];
+    };
+    sheets
+        .iter()
+        .take(MAX_HEADINGS)
+        .filter_map(|s| {
+            let file = s.as_str().or_else(|| s["file"].as_str())?;
+            let path = Path::new(file);
+            if !path.starts_with("sheets") {
+                return None;
+            }
+            let name = s["name"]
+                .as_str()
+                .filter(|n| !n.trim().is_empty())
+                .or_else(|| path.file_stem()?.to_str())?;
+            let csv = store.read_source(dir, file).ok()?;
+            let header = csv.trim_start_matches('\u{feff}').lines().next().unwrap_or("");
+            Some(if header.is_empty() {
+                name.to_string()
+            } else {
+                format!("{name}: {header}")
+            })
+        })
+        .collect()
+}
+
 pub fn knowledge_outline(store: &dyn ProjectStore, dir: &Path) -> Vec<String> {
     let Ok(m) = store.load(dir) else {
         return vec![];
@@ -274,10 +308,10 @@ pub fn source_list(store: &dyn ProjectStore, dir: &Path, own: &[SourceFile]) -> 
 }
 
 pub fn questions_prompt(kind: &str, own: &[String], knowledge: &[String], lang: &str) -> String {
-    let what = if kind == "slides" {
-        "slide deck"
-    } else {
-        "document"
+    let what = match kind {
+        "slides" => "slide deck",
+        "sheets" => "spreadsheet",
+        _ => "document",
     };
     let language = if lang == "en" {
         "English"
@@ -360,6 +394,13 @@ mod tests {
             text: "\\chapter{Tổng quan}\n\\section*{Bối cảnh \\emph{AI}}\ntext\n# Ghi chú\n".into(),
         };
         assert_eq!(headings(&[f]), vec!["Tổng quan", "Bối cảnh AI", "Ghi chú"]);
+    }
+
+    #[test]
+    fn asks_about_the_spreadsheet_outline() {
+        let prompt = questions_prompt("sheets", &["Chi: Khoản,Số tiền".into()], &[], "en");
+        assert!(prompt.contains("studying a spreadsheet"));
+        assert!(prompt.contains("Outline of the spreadsheet:\n- Chi: Khoản,Số tiền\n"));
     }
 
     #[test]

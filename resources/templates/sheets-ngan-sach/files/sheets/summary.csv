@@ -1,0 +1,8 @@
+Khoản mục,Số tiền (VND)
+Nhà ở,"=SUMIF('Chi tiêu'!$B$2:$B$7,A2,'Chi tiêu'!$D$2:$D$7)"
+Ăn uống,"=SUMIF('Chi tiêu'!$B$2:$B$7,A3,'Chi tiêu'!$D$2:$D$7)"
+Đi lại,"=SUMIF('Chi tiêu'!$B$2:$B$7,A4,'Chi tiêu'!$D$2:$D$7)"
+Điện nước,"=SUMIF('Chi tiêu'!$B$2:$B$7,A5,'Chi tiêu'!$D$2:$D$7)"
+Tổng thu,=SUM('Thu nhập'!C2:C6)
+Tổng chi,=SUM('Chi tiêu'!D2:D7)
+Số dư,=B6-B7

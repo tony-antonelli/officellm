@@ -7,7 +7,7 @@ import { queuePrompt } from '../../shared/pendingPrompt';
 import { LlmIcon } from '../../shared/ui/LlmIcon';
 import { useT } from '../../shared/i18n';
 import type { Llm, Recent, Template } from '../../shared/types';
-import { IArrowRight, ICheck, IClose, IDoc, IFolder, IPlus, ISlides } from '../../shared/ui/Icons';
+import { IArrowRight, ICheck, IClose, IDoc, IFolder, IPlus, ISheet, ISlides } from '../../shared/ui/Icons';
 import Select from '../../shared/ui/Select';
 import TemplateCard from './TemplateCard';
 import { getSettings, useSettings } from '../../shared/settings';
@@ -49,6 +49,8 @@ export default function NewProjectDialog({ kind, llms, onClose, onCreated }: {
   const f = t.newFlow;
   const { lang } = useSettings();
   const slides = kind === 'slides' || kind === 'reels';
+  const sheets = kind === 'sheets';
+  const prompted = slides || sheets;
   const allTypes = useDocTypes();
   const types = allTypes.filter((d) => d.kind === kind);
   const [step, setStep] = useState<Step>(kind === 'reels' ? 'template' : 'type');
@@ -71,7 +73,7 @@ export default function NewProjectDialog({ kind, llms, onClose, onCreated }: {
   const [from, setFrom] = useState('');
   const [origin, setOrigin] = useState<'new' | 'word'>('new');
   const [word, setWord] = useState('');
-  const steps = STEPS.filter((s) => !(kind === 'reels' && s === 'type') && !(slides && s === 'origin') && !(!slides && origin === 'word' && s === 'template'));
+  const steps = STEPS.filter((s) => !(kind === 'reels' && s === 'type') && !(prompted && s === 'origin') && !(!prompted && origin === 'word' && s === 'template'));
   const base = (p: string) => p.split(/[\\/]/).pop() || p;
 
   const loadTemplates = () => {
@@ -115,7 +117,7 @@ export default function NewProjectDialog({ kind, llms, onClose, onCreated }: {
     if (!name.trim()) setName(base(p).replace(/\.docx$/i, ''));
     return true;
   };
-  const title = kind === 'reels' ? t.newProject.titleReels : slides ? t.newProject.titleSlides : t.newProject.title;
+  const title = kind === 'reels' ? t.newProject.titleReels : sheets ? t.newProject.titleSheets : slides ? t.newProject.titleSlides : t.newProject.title;
 
   const pick = async () => {
     const d = await open({ directory: true, title: t.newProject.chooseTitle, defaultPath: parent });
@@ -126,14 +128,14 @@ export default function NewProjectDialog({ kind, llms, onClose, onCreated }: {
     if (!ready) return;
     setBusy(true); setError('');
     try {
-      const r = await projectsApi.create({ name, parent, llm, template, kind, docType, description: (slides ? brief : about).trim() });
+      const r = await projectsApi.create({ name, parent, llm, template, kind, docType, description: (prompted ? brief : about).trim() });
       if (from) await projectsApi.apply(r.path, { op: 'addTruth', paths: [from], description: '' }).catch(() => {});
-      if (!slides && origin === 'word' && word) {
+      if (!prompted && origin === 'word' && word) {
         const done = await projectsApi.importWord(r.path, word);
         await projectsApi.apply(r.path, { op: 'addTruth', paths: [word], description: '' }).catch(() => {});
         queuePrompt(r.path, f.convertPrompt(base(word), done.file, done.checks));
       }
-      if (slides) queuePrompt(r.path, brief);
+      if (prompted) queuePrompt(r.path, brief);
       onCreated(r.path);
     } catch (e) { setError(String(e)); setBusy(false); }
   };
@@ -174,7 +176,7 @@ export default function NewProjectDialog({ kind, llms, onClose, onCreated }: {
               <div className="ob-step" key={step}>
                 {step === 'type' && (
                   <>
-                    <div className="ob-heading"><h1>{f.typeTitle(slides)}</h1><p>{f.typeSub}</p></div>
+                    <div className="ob-heading"><h1>{sheets ? f.typeTitleSheets : f.typeTitle(slides)}</h1><p>{f.typeSub}</p></div>
                     <div className="ob-options" role="radiogroup" aria-label={f.stepType}>
                       {types.length === 0 && <Loading text={f.loading} />}
                       {types.map((d) => (
@@ -182,7 +184,7 @@ export default function NewProjectDialog({ kind, llms, onClose, onCreated }: {
                       ))}
                     </div>
                     <div className="ob-foot">
-                      <button className="btn primary lg" disabled={!docType} onClick={() => setStep(slides ? 'template' : 'origin')}>{f.next} <IArrowRight size={14} /></button>
+                      <button className="btn primary lg" disabled={!docType} onClick={() => setStep(prompted ? 'template' : 'origin')}>{f.next} <IArrowRight size={14} /></button>
                     </div>
                   </>
                 )}
@@ -224,7 +226,7 @@ export default function NewProjectDialog({ kind, llms, onClose, onCreated }: {
                       {templates === null && <Loading text={f.loading} />}
                       {shown.map((tp) => (
                         <Option
-                          key={tp.id} on={template === tp.id} icon={slides ? <ISlides size={17} /> : <IDoc size={17} />}
+                          key={tp.id} on={template === tp.id} icon={sheets ? <ISheet size={17} /> : slides ? <ISlides size={17} /> : <IDoc size={17} />}
                           title={tp.name} sub={tp.description} tags={(tp.docTypes ?? []).map(typeName)}
                           onClick={() => setTemplate(tp.id)}
                         />
@@ -253,17 +255,17 @@ export default function NewProjectDialog({ kind, llms, onClose, onCreated }: {
                       <label className="np-field">
                         <span>{t.newProject.name}</span>
                         <input className="ob-input" autoFocus value={name} onChange={(e) => setName(e.target.value)}
-                          placeholder={kind === 'reels' ? t.newProject.namePlaceholderReels : slides ? t.newProject.namePlaceholderSlides : t.newProject.namePlaceholder}
-                          onKeyDown={(e) => { if (e.key === 'Enter' && !slides) void create(); }} />
+                          placeholder={kind === 'reels' ? t.newProject.namePlaceholderReels : sheets ? t.newProject.namePlaceholderSheets : slides ? t.newProject.namePlaceholderSlides : t.newProject.namePlaceholder}
+                          onKeyDown={(e) => { if (e.key === 'Enter' && !prompted) void create(); }} />
                       </label>
-                      {slides && (
+                      {prompted && (
                         <label className="np-field">
-                          <span>{kind === 'reels' ? t.newProject.briefReels : t.newProject.brief}</span>
-                          <textarea className="ob-input np-brief" rows={3} value={brief} onChange={(e) => setBrief(e.target.value)} placeholder={kind === 'reels' ? t.newProject.briefPlaceholderReels : t.newProject.briefPlaceholder} />
-                          <em>{kind === 'reels' ? t.newProject.briefHintReels : t.newProject.briefHint}</em>
+                          <span>{kind === 'reels' ? t.newProject.briefReels : sheets ? t.newProject.briefSheets : t.newProject.brief}</span>
+                          <textarea className="ob-input np-brief" rows={3} value={brief} onChange={(e) => setBrief(e.target.value)} placeholder={kind === 'reels' ? t.newProject.briefPlaceholderReels : sheets ? t.newProject.briefPlaceholderSheets : t.newProject.briefPlaceholder} />
+                          <em>{kind === 'reels' ? t.newProject.briefHintReels : sheets ? t.newProject.briefHintSheets : t.newProject.briefHint}</em>
                         </label>
                       )}
-                      {!slides && (
+                      {!prompted && (
                         <label className="np-field">
                           <span>{t.newProject.about}</span>
                           <textarea className="ob-input np-brief" rows={3} value={about} onChange={(e) => setAbout(e.target.value)} placeholder={t.newProject.aboutPlaceholder} />

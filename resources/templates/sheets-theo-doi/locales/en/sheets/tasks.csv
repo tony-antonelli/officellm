@@ -1,0 +1,7 @@
+Task,Owner,Status,Start,Due,Days left
+Finalize workshop agenda,Linh,Done,2026-12-01,2026-12-04,"=IF(C2=""Done"","""",E2-TODAY())"
+Book meeting room,An,Done,2026-12-02,2026-12-05,"=IF(C3=""Done"","""",E3-TODAY())"
+Send invitations,Hà,In progress,2026-12-05,2026-12-08,"=IF(C4=""Done"","""",E4-TODAY())"
+Draft handouts,Bảo,In progress,2026-12-07,2026-12-12,"=IF(C5=""Done"","""",E5-TODAY())"
+Print handouts,Nam,Not started,2026-12-13,2026-12-14,"=IF(C6=""Done"","""",E6-TODAY())"
+Test equipment,An,Not started,2026-12-14,2026-12-15,"=IF(C7=""Done"","""",E7-TODAY())"

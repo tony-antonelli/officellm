@@ -16,7 +16,11 @@ export type SlideAttachment = {
 export type ReelAttachment = {
   id: string; type: 'reel'; scene: number; file: string; t: number; local: number; duration: number; text: string;
 };
-export type Attachment = PdfAttachment | FileAttachment | SlideAttachment | ReelAttachment;
+export type SheetAttachment = {
+  id: string; type: 'sheet'; sheet: string; file: string; range: string; firstLine: number; lastLine: number;
+  text: string; cells: string[]; more: number;
+};
+export type Attachment = PdfAttachment | FileAttachment | SlideAttachment | ReelAttachment | SheetAttachment;
 
 export type Display = {
   text: string;
@@ -76,9 +80,24 @@ function slidePart(a: SlideAttachment, i: number) {
   return out.join('\n');
 }
 const isFile = (a: Attachment): a is FileAttachment => a.type === 'file';
+const isSheet = (a: Attachment): a is SheetAttachment => a.type === 'sheet';
+
+export function sheetWhere(a: SheetAttachment) {
+  return `${a.sheet} · ${a.range}`;
+}
+
+function sheetPart(a: SheetAttachment, i: number) {
+  const lines = a.firstLine === a.lastLine ? `line ${a.firstLine}` : `lines ${a.firstLine}–${a.lastLine}`;
+  const out = [`[Range selected in the spreadsheet #${i + 1}]`];
+  out.push(`- Sheet "${a.sheet}", range ${a.range} (file ${a.file}, ${lines})`);
+  if (a.cells.length) out.push('- Cells (address: what the cell contains → what it shows):', ...a.cells.map((c) => `  ${c.replace(/\n/g, ' ')}`));
+  else out.push('- The range is empty.');
+  if (a.more) out.push(`- …and ${a.more} more filled cells in the range; read the file for the rest.`);
+  return out.join('\n');
+}
 
 export function composePrompt(text: string, atts: Attachment[]) {
-  const slides = [...atts.filter(isSlide).map(slidePart), ...atts.filter(isReel).map(reelPart)];
+  const slides = [...atts.filter(isSlide).map(slidePart), ...atts.filter(isReel).map(reelPart), ...atts.filter(isSheet).map(sheetPart)];
   const parts = atts.filter(isPdf).map((a, i) => {
     const out = [`[${a.type === 'region' ? 'Region marked on the PDF' : 'Text selected on the PDF'} #${i + 1}]`];
     out.push(`- Page: printed page number "${a.label}" (page ${a.page} of the PDF)`);
@@ -103,6 +122,7 @@ export function packMessage(text: string, atts: Attachment[]): { prompt: string;
       attachments: [
         ...atts.filter(isSlide).map((a) => ({ where: slideWhere(a), text: a.text || a.selector, url: null })),
         ...atts.filter(isReel).map((a) => ({ where: reelWhere(a), text: a.text, url: null })),
+        ...atts.filter(isSheet).map((a) => ({ where: sheetWhere(a), text: a.text, url: null })),
         ...atts.filter(isPdf).map((a) => ({ where: whereText(a), text: a.text, url: a.path || null })),
         ...files.filter((f) => !f.isImage).map((f) => ({ kind: 'file' as const, name: f.name, url: f.path })),
       ],

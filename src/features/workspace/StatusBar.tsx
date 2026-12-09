@@ -4,7 +4,7 @@ import { buildApi } from '../../shared/api/client';
 import { fmtSize, timeAgo } from '../../shared/format';
 import { useT } from '../../shared/i18n';
 import type { BuildState, Llm, SyncStatus } from '../../shared/types';
-import { ICheck, ICloud, IClose, IDoc, IInfo, IRefresh, ISlides } from '../../shared/ui/Icons';
+import { ICheck, ICloud, IClose, IDoc, IInfo, IRefresh, ISheet, ISlides } from '../../shared/ui/Icons';
 import { useTransfer } from '../sync/Transfer';
 
 const TICK = 30_000;
@@ -16,6 +16,7 @@ export default function StatusBar({ path, kind, build, sync, slot, llms, joining
 }) {
   const t = useT();
   const s = t.statusbar;
+  const w = kind === 'sheets' ? s.sheets : s;
   const transfer = useTransfer(path);
   const [, setNow] = useState(0);
   useEffect(() => {
@@ -37,28 +38,28 @@ export default function StatusBar({ path, kind, build, sync, slot, llms, joining
   return (
     <footer className="statusbar" aria-label={s.label}>
       <span className="sb-item" title={s.kindTip}>
-        {kind === 'slides' ? <ISlides size={12} /> : <IDoc size={12} />}
-        {kind === 'reels' ? 'Reels' : kind === 'slides' ? 'Slides' : 'Docs'}
+        {kind === 'slides' ? <ISlides size={12} /> : kind === 'sheets' ? <ISheet size={12} /> : <IDoc size={12} />}
+        {kind === 'reels' ? 'Reels' : kind === 'slides' ? 'Slides' : kind === 'sheets' ? 'Sheets' : 'Docs'}
       </span>
 
       <button
         type="button"
         className={`sb-item sb-btn ${status === 'error' ? 'err' : ''}`}
-        title={joining ? s.waitJoin : status === 'error' ? s.showErrors : s.buildNow}
+        title={joining ? s.waitJoin : status === 'error' ? s.showErrors : w.buildNow}
         disabled={status === 'building' || joining}
         onClick={() => (status === 'error' ? setErrOpen((v) => !v) : void buildApi.now(path).catch(() => {}))}
       >
         {status === 'building' ? <span className="spinner xs" /> : status === 'error' ? <IClose size={11} /> : status === 'ok' ? <ICheck size={12} /> : <IRefresh size={11} />}
-        {joining && status !== 'building' ? s.waitJoin : status === 'building' ? s.building : status === 'error' ? s.failed(errors) : status === 'ok' ? s.built : s.notBuilt}
+        {joining && status !== 'building' ? s.waitJoin : status === 'building' ? w.building : status === 'error' ? w.failed(errors) : status === 'ok' ? w.built : w.notBuilt}
         {status === 'ok' && built > 0 ? <span className="sb-dim" title={`${new Date(built).toLocaleString(t.locale)}${build?.durationMs ? ` · ${seconds(build.durationMs)}` : ''}`}>{timeAgo(built)}</span> : null}
       </button>
 
       {errOpen && status === 'error' && (
-        <div className="sb-errors" role="dialog" aria-label={s.errorTitle}>
+        <div className="sb-errors" role="dialog" aria-label={w.errorTitle}>
           <div className="sb-errors-head">
-            <b>{s.errorTitle}</b>
+            <b>{w.errorTitle}</b>
             <span className="sb-fill" />
-            <button className="btn sm" onClick={() => { setErrOpen(false); void buildApi.now(path).catch(() => {}); }}><IRefresh size={11} /> {s.rebuild}</button>
+            <button className="btn sm" onClick={() => { setErrOpen(false); void buildApi.now(path).catch(() => {}); }}><IRefresh size={11} /> {w.rebuild}</button>
             <button className="icon-btn sm" onClick={() => setErrOpen(false)} aria-label={t.common.close}><IClose size={12} /></button>
           </div>
           <pre>{[...(build?.errors ?? []), build?.log ? `\n${build.log}` : ''].filter(Boolean).join('\n')}</pre>

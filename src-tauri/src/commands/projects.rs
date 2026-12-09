@@ -360,6 +360,73 @@ pub async fn export_slides_pdf(
 }
 
 #[tauri::command]
+pub async fn export_sheets_xlsx(
+    s: State<'_, AppState>,
+    path: String,
+    dest: String,
+) -> AppResult<()> {
+    let s = s.inner().clone();
+    super::off_ui(move || {
+        let dir = Path::new(&path);
+        let m = s.projects.manifest(dir)?;
+        crate::infrastructure::sheets::export_xlsx(dir, &m, Path::new(&dest))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn import_sheets(
+    s: State<'_, AppState>,
+    path: String,
+    src: String,
+) -> AppResult<Vec<String>> {
+    let s = s.inner().clone();
+    super::off_ui(move || {
+        let dir = Path::new(&path);
+        s.sync.ensure_ready(dir)?;
+        let m = s.projects.manifest(dir)?;
+        crate::infrastructure::sheets::import(dir, &m, Path::new(&src))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn rename_sheet(
+    s: State<'_, AppState>,
+    path: String,
+    index: usize,
+    name: String,
+) -> AppResult<()> {
+    let s = s.inner().clone();
+    super::off_ui(move || {
+        let dir = Path::new(&path);
+        s.sync.ensure_ready(dir)?;
+        let m = s.projects.manifest(dir)?;
+        crate::infrastructure::sheets_rename::rename_sheet(dir, &m, index, &name)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn sort_sheet_rows(
+    s: State<'_, AppState>,
+    path: String,
+    sheet: usize,
+    col: usize,
+    descending: bool,
+    header_rows: usize,
+) -> AppResult<()> {
+    let s = s.inner().clone();
+    super::off_ui(move || {
+        let dir = Path::new(&path);
+        s.sync.ensure_ready(dir)?;
+        let m = s.projects.manifest(dir)?;
+        crate::infrastructure::sheets_sort::sort_rows(dir, &m, sheet, col, descending, header_rows)
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn save_export(dest: String, data: String) -> AppResult<()> {
     let dest = PathBuf::from(dest);
     let ok = dest.is_absolute()

@@ -1,0 +1,8 @@
+Item,Amount (VND)
+Housing,"=SUMIF(Expenses!$B$2:$B$7,A2,Expenses!$D$2:$D$7)"
+Food,"=SUMIF(Expenses!$B$2:$B$7,A3,Expenses!$D$2:$D$7)"
+Transport,"=SUMIF(Expenses!$B$2:$B$7,A4,Expenses!$D$2:$D$7)"
+Utilities,"=SUMIF(Expenses!$B$2:$B$7,A5,Expenses!$D$2:$D$7)"
+Total income,=SUM(Income!C2:C6)
+Total expenses,=SUM(Expenses!D2:D7)
+Balance,=B6-B7

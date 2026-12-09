@@ -234,7 +234,11 @@ impl ChatService {
 
     pub fn learn_questions(&self, dir: &Path) -> AppResult<Vec<String>> {
         let m = self.store.load(dir)?;
-        let own = super::learn::headings(&self.store.source_files(dir, &["tex", "md", "typ"]));
+        let own = if m.kind() == "sheets" {
+            super::learn::sheets_outline(self.store.as_ref(), dir, m.main_file())
+        } else {
+            super::learn::headings(&self.store.source_files(dir, &["tex", "md", "typ"]))
+        };
         let knowledge = super::learn::knowledge_outline(self.store.as_ref(), dir);
         if own.is_empty() && knowledge.is_empty() {
             return Ok(vec![]);
@@ -377,7 +381,7 @@ impl ChatService {
             .start(&mut session, runtime.id(), host.id())?;
 
         let assistant = m.kind() == ASSISTANT_KIND;
-        let learn = c.learn && !assistant && matches!(m.kind(), "docs" | "slides");
+        let learn = c.learn && !assistant && matches!(m.kind(), "docs" | "slides" | "sheets");
         let mut options = options;
         if learn {
             options.access = Some(Access::Plan);
@@ -390,7 +394,11 @@ impl ChatService {
         let mut text = prompt;
         if !assistant && session.is_fresh() {
             let purpose = if c.purpose.is_empty() {
-                DEFAULT_PURPOSE
+                if m.kind() == "sheets" {
+                    "discuss the spreadsheet"
+                } else {
+                    DEFAULT_PURPOSE
+                }
             } else {
                 &c.purpose
             };

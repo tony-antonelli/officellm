@@ -35,6 +35,7 @@ import TruthView from '../library/TruthView';
 import UnsharedNotice from '../library/UnsharedNotice';
 import PdfPanel, { type PdfHandle } from '../pdf/PdfPanel';
 import Guide, { guideSeen } from '../onboarding/Guide';
+import SheetsPanel from '../sheets/SheetsPanel';
 import SlidesPanel from '../slides/SlidesPanel';
 import ReelsPanel from '../reels/ReelsPanel';
 import ProjectPanel, { type ConvPatch, type Mode } from './ProjectPanel';
@@ -68,7 +69,7 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
   const [view, setViewRaw] = useState<View>(() => (restore?.wake ? restore.view : { kind: 'chat', conv: keptConv }));
   const [mode, setMode] = useRetained<Mode>(`mode:${path}`, 'chat');
   const [learnOn, setLearnOn] = useRetained(`learn:${path}`, false);
-  const canLearn = m?.kind === 'docs' || m?.kind === 'slides';
+  const canLearn = m?.kind === 'docs' || m?.kind === 'slides' || m?.kind === 'sheets';
   const learn = learnOn && canLearn;
   const learnRef = useRef(learn);
   learnRef.current = learn;
@@ -352,6 +353,11 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
     if (!c?.found || !m) return;
     const local = inProject(c);
     const outside = () => projectsApi.openCitation(path, { src: h.src, loc: h.loc, quote: h.quote }).catch((e) => setError(String(e)));
+    if (m.kind === 'sheets') {
+      if (local && c.rel) openSource(c.rel, c.line ?? undefined);
+      else if (external) void outside();
+      return;
+    }
     if (m.kind === 'slides') {
       const n = Number(/\d+/.exec(h.loc)?.[0] ?? 0);
       if (local && n > 0) setSlideGo({ page: n, nonce: Date.now() });
@@ -398,10 +404,11 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
   };
   const exportDoc = async () => {
     const slides = m.kind === 'slides';
-    const ext = slides ? 'html' : 'pdf';
-    const dest = await save({ title: slides ? t.slides.exportTitle : t.pdf.exportTitle, defaultPath: `${m.name}.${ext}`, filters: [{ name: ext.toUpperCase(), extensions: [ext] }] });
+    const sheets = m.kind === 'sheets';
+    const ext = sheets ? 'xlsx' : slides ? 'html' : 'pdf';
+    const dest = await save({ title: sheets ? t.sheets.exportTitle : slides ? t.slides.exportTitle : t.pdf.exportTitle, defaultPath: `${m.name}.${ext}`, filters: [{ name: ext.toUpperCase(), extensions: [ext] }] });
     if (!dest) return;
-    try { await filesApi.exportPdf(path, dest); await revealItemInDir(dest); } catch (e) { setError(String(e)); }
+    try { await (sheets ? filesApi.exportSheetsXlsx(path, dest) : filesApi.exportPdf(path, dest)); await revealItemInDir(dest); } catch (e) { setError(String(e)); }
   };
   menuRef.current = (action) => {
     if (action === 'save_as') void saveAsPackage(path, m.name, t);
@@ -498,6 +505,8 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
         </>}
         {m.kind === 'reels'
           ? <ReelsPanel path={path} m={m} build={build} onAttach={attachFromPdf} onPlugins={() => setView({ kind: 'plugins' })} statusSlot={statusSlot} />
+          : m.kind === 'sheets'
+          ? <SheetsPanel path={path} m={m} build={build} onAttach={attachFromPdf} onSource={openSource} readOnly={joining || learn} />
           : m.kind === 'slides'
           ? <SlidesPanel path={path} m={m} build={build} onAttach={attachFromPdf} onSource={openSource}
             canComment={shared && !joining} notes={notes} onChanged={() => setCommentRev((n) => n + 1)}

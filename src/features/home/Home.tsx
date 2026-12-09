@@ -13,7 +13,7 @@ import { LlmIcon } from '../../shared/ui/LlmIcon';
 import type { CloudProject, Llm, Recent } from '../../shared/types';
 import HelpMenu from '../../shared/ui/HelpMenu';
 import { AppFrame, RailButton, RailGroup, RailSpace, SettingsButton } from '../../shared/ui/Frame';
-import { ICloud, IDoc, IDownload, IPlay, IPlus, ISearch, ISlides, ITrash, IUser } from '../../shared/ui/Icons';
+import { ICloud, IDoc, IDownload, IPlay, IPlus, ISearch, ISheet, ISlides, ITrash, IUser } from '../../shared/ui/Icons';
 import { useOpenSettings } from '../../shared/ui/SettingsContext';
 import LlmStatus from '../../shared/ui/LlmStatus';
 import { useTabActive } from '../../shared/ui/TabContext';
@@ -29,10 +29,11 @@ function greeting(t: Dict) {
   return h < 11 ? t.home.morning : h < 14 ? t.home.noon : h < 18 ? t.home.afternoon : t.home.evening;
 }
 
-const artOf = (kind: string) => (kind === 'slides' ? 'slides' : 'docs');
+const artOf = (kind: string) => (kind === 'slides' ? 'slides' : kind === 'sheets' ? 'sheets' : 'docs');
 
 function Paper({ kind }: { kind: string }) {
   if (kind === 'reels') return <div className="paper reels"><IPlay size={34} /></div>;
+  if (kind === 'sheets') return <div className="paper sheets"><div className="grid">{Array.from({ length: 16 }, (_, i) => <i key={i} className={i < 4 ? 't' : ''} />)}</div></div>;
   return artOf(kind) === 'slides' ? (
     <div className="paper slides"><div className="deck"><i className="t" /><i /><i className="s" /></div><div className="deck back" /></div>
   ) : (
@@ -44,7 +45,7 @@ function Thumb({ project, has, kind }: { project: string; has: boolean; kind: st
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
     if (kind === 'reels') reelsApi.cover(project).then((f) => setUrl(f ? convertFileSrc(f) : null)).catch(() => setUrl(null));
-    else if (has) import('../pdf/thumbs').then((m) => m.thumbnail(project)).then(setUrl).catch(() => setUrl(null));
+    else if (has && kind !== 'sheets') import('../pdf/thumbs').then((m) => m.thumbnail(project)).then(setUrl).catch(() => setUrl(null));
   }, [project, has, kind]);
   return <div className={`thumb ${kind === 'reels' ? 'reels' : artOf(kind)}`}>{url ? <img src={url} alt="" /> : <Paper kind={kind} />}</div>;
 }
@@ -227,7 +228,7 @@ export default function Home({ llms, onOpen, intent, onIntentDone }: {
                     <Thumb project={r.path} has={r.hasPdf} kind={r.kind} />
                     {!r.exists && <span className="gone-chip">{t.home.missingFolder}</span>}
                     <div className="recent-meta">
-                      <div className="recent-name"><span className={`kind-dot ${r.kind === 'reels' ? 'reels' : artOf(r.kind)}`}>{r.kind === 'reels' ? <IPlay size={12} /> : artOf(r.kind) === 'slides' ? <ISlides size={12} /> : <IDoc size={12} />}</span><span className="ellipsis">{r.name}</span></div>
+                      <div className="recent-name"><span className={`kind-dot ${r.kind === 'reels' ? 'reels' : artOf(r.kind)}`}>{r.kind === 'reels' ? <IPlay size={12} /> : artOf(r.kind) === 'slides' ? <ISlides size={12} /> : r.kind === 'sheets' ? <ISheet size={12} /> : <IDoc size={12} />}</span><span className="ellipsis">{r.name}</span></div>
                       <div className="recent-sub"><LlmIcon id={r.llm} size={11} /> {llmName(r.llm, llms)} · {timeAgo(r.opened)}</div>
                     </div>
                     <button className="card-x" title={t.home.removeRecent} onClick={(e) => { e.stopPropagation(); projectsApi.removeRecent(r.path).then(reload); }}><ITrash size={14} /></button>
