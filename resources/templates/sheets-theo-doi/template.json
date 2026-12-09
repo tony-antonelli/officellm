@@ -1,0 +1,15 @@
+{
+  "id": "sheets-theo-doi",
+  "name": "Theo dõi công việc",
+  "description": "Theo dõi người phụ trách, hạn chót và tiến độ của nhóm.",
+  "kind": "sheets",
+  "main": "book.json",
+  "docTypes": ["tracker"],
+  "version": "1.0.0",
+  "i18n": {
+    "en": {
+      "name": "Task tracker",
+      "description": "Track task owners, deadlines and team progress."
+    }
+  }
+}

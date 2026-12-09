@@ -1,0 +1,39 @@
+:root {
+  --chart-1: #2563ae;
+  --chart-2: #177957;
+  --chart-3: #aa5419;
+  --chart-4: #744ba5;
+  --chart-5: #b03961;
+  --chart-6: #167183;
+  --chart-7: #8a6717;
+  --chart-8: #505d8a;
+}
+
+:root[data-theme="dark"] {
+  --chart-1: #76aeff;
+  --chart-2: #58c392;
+  --chart-3: #ffa868;
+  --chart-4: #c4a0fa;
+  --chart-5: #fa8fac;
+  --chart-6: #5cc5d6;
+  --chart-7: #e4c05f;
+  --chart-8: #a5afd8;
+}
+
+.sh-chart { box-sizing: border-box; display: flex; flex: none; flex-direction: column; overflow: hidden; background: var(--bg); border: 1px solid var(--line-2); border-radius: var(--radius); box-shadow: var(--shadow); color: var(--text); cursor: default; user-select: none; }
+.sh-chart-head { box-sizing: border-box; display: flex; flex: 0 0 32px; align-items: center; gap: 6px; padding: 0 8px 0 12px; background: var(--bg-2); border-bottom: 1px solid var(--line); }
+.sh-chart-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 12px var(--ui); }
+.sh-chart-remove { visibility: hidden; flex: 0 0 22px; height: 22px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--muted); font-size: 17px; line-height: 1; cursor: pointer; }
+.sh-chart:hover .sh-chart-remove { visibility: visible; }
+.sh-chart-remove:hover { background: var(--err-soft); color: var(--err); }
+.sh-chart-plot { display: block; flex: 1 1 0; width: 100%; min-height: 0; color: var(--muted); font: 11px var(--mono); }
+.sh-chart-plot text { fill: currentColor; }
+.sh-chart-grid { stroke: var(--line); }
+.sh-chart-zero { stroke: var(--faint); }
+.sh-chart-line { fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.sh-chart-percent { color: var(--bg); font-weight: 700; pointer-events: none; }
+.sh-chart-empty { display: grid; flex: 1 1 0; min-height: 0; place-items: center; padding: 0 10px; color: var(--muted); font: 12px var(--ui); text-align: center; }
+.sh-chart-legend { box-sizing: border-box; display: flex; flex: none; flex-wrap: wrap; align-content: flex-start; gap: 4px 12px; padding: 4px 10px; overflow: auto; overscroll-behavior: contain; color: var(--text-2); font: 11px/16px var(--ui); }
+.sh-chart-item { display: flex; align-items: center; gap: 5px; max-width: 100%; min-width: 0; }
+.sh-chart-swatch { width: 8px; height: 8px; flex: none; border-radius: 2px; }
+.sh-chart-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

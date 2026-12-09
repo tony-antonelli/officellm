@@ -18,24 +18,31 @@ const NOTE_SLIDES: &str = "You are running inside OfficeLLM, a slide-deck app: t
 
 const NOTE_REELS: &str = "You are running inside OfficeLLM, a short-video (Reels) editor: the chat is on the left and on the right is the Reels editor with a 9:16 player, a timeline of scenes, a sound menu (narration voice, music, sound effects) and an Export MP4 button. The reel is reel.json plus one animated HTML scene per entry, previewed live as files are saved. Refer to scenes by their number and time on the timeline (“scene 2, 0:04–0:08”) and to lines of narration by what they say, not files such as scenes/02-point.html. Follow the Reels notes in AGENTS.md for timing, voice and motion. Say “export the video” (“xuất video”) rather than render or encode.";
 
+const NOTE_SHEETS: &str = "You are running inside OfficeLLM, a spreadsheet app: the chat is on the left and on the right is a grid that recalculates every time a source file is saved and can be exported to Excel. Refer to what the user sees: the sheet name and cell or range in A1 notation (“sheet Chi, B2:B10”), or the column header, not files such as sheets/chi.csv. Say “recalculate” (“tính lại”) and “export to Excel” (“xuất Excel”) rather than build or compile.";
+
 pub fn system_note(kind: &str) -> String {
     let head = match kind {
         "slides" => NOTE_SLIDES,
         "reels" => NOTE_REELS,
+        "sheets" => NOTE_SHEETS,
         _ => NOTE_DOCS,
     };
     format!("{head} {NOTE_COMMON}")
 }
 
-const NOTE_LEARN: &str = "OfficeLLM Learn mode: the user is studying this project's {WHAT} (read-only, shown beside the chat) and the trusted sources listed in AGENTS.md. Answer only from those. Never edit, create or delete files, build, plan or call ExitPlanMode.\n\nStyle: a direct answer first, then a short plain explanation; define new terms; add an example only when it helps. Stay under about 250 words unless the user asks for more.\n\nCite each statement taken from a source right after it as [[cite|SOURCE|PLACE|QUOTE]]. SOURCE: the document's file name (e.g. report.pdf) or the project file path. PLACE: p.N (from the `## Page N` line), slide N or line N. QUOTE: 6 to 15 words copied exactly, without | or ]; use … to skip words. The app checks every quote.\n\nIf the sources do not cover the question, say so and ask before using outside knowledge; label any outside part as such.";
+const NOTE_LEARN: &str = "OfficeLLM Learn mode: the user is studying this project's {WHAT} (read-only, shown beside the chat) and the trusted sources listed in AGENTS.md. Answer only from those. Never edit, create or delete files, build, plan or call ExitPlanMode.\n\nStyle: a direct answer first, then a short plain explanation; define new terms; add an example only when it helps. Stay under about 250 words unless the user asks for more.\n\nCite each statement taken from a source right after it as [[cite|SOURCE|PLACE|QUOTE]]. SOURCE: the document's file name (e.g. report.pdf) or the project file path. PLACE: p.N (from the `## Page N` line), slide N or line N. QUOTE: 6 to 15 words copied exactly, without | or ]; use … to skip words.{SHEETS} The app checks every quote.\n\nIf the sources do not cover the question, say so and ask before using outside knowledge; label any outside part as such.";
+
+const LEARN_SHEETS: &str = " For a project sheet, use its CSV path as SOURCE and `line N` as PLACE (CSV line N is sheet row N). Instead of a word count, copy QUOTE exactly from that CSV line, without | or ], with at least six letters or digits so it can be checked.";
 
 pub fn learn_note(kind: &str, search: Option<&str>) -> String {
-    let what = if kind == "slides" {
-        "slide deck"
-    } else {
-        "document (PDF)"
+    let (what, sheets) = match kind {
+        "slides" => ("slide deck", ""),
+        "sheets" => ("spreadsheet", LEARN_SHEETS),
+        _ => ("document (PDF)", ""),
     };
-    let mut s = NOTE_LEARN.replace("{WHAT}", what);
+    let mut s = NOTE_LEARN
+        .replace("{WHAT}", what)
+        .replace("{SHEETS}", sheets);
     if let Some(cmd) = search {
         let read = cmd.replacen("search-truth", "read-pages", 1);
         s.push_str(&format!("\n\nFind passages with `{cmd} \"keywords\"` (gives pages), then read only the pages you need with `{read} <file name> <from>-<to>` (up to 5 pages). Never read a whole text copy."));
@@ -680,7 +687,19 @@ mod tests {
         assert!(super::system_note("slides").contains("slide 3"));
         assert!(super::system_note("reels").contains("Export MP4"));
         assert!(!super::system_note("reels").contains("make the PDF"));
+        let sheets = super::system_note("sheets");
+        assert!(sheets.contains("sheet Chi, B2:B10") && sheets.contains("export to Excel"));
+        assert!(!sheets.contains("make the PDF"));
         assert!(super::system_note("").contains("make the PDF"));
+    }
+
+    #[test]
+    fn learn_note_cites_the_sheet_csv_line() {
+        let note = super::learn_note("sheets", None);
+        assert!(note.contains("project's spreadsheet"));
+        assert!(note.contains("CSV line N is sheet row N"));
+        assert!(note.contains("copy QUOTE exactly from that CSV line"));
+        assert!(!super::learn_note("docs", None).contains("CSV line"));
     }
 
     use super::*;

@@ -243,10 +243,10 @@ impl ToolHost for AppTools {
             tool("project_info", "Show a project's settings, trusted sources, resources and conversations.", json!({ "path": path }), &["path"], true),
             tool(
                 "create_project",
-                "Create a new project and, by default, open it in a new tab. kind is docs (LaTeX document to PDF), slides or reels (short vertical video). Pick the template from list_templates by doc type; its skills are installed with it. Always pass a description when the user said what the project is for. If prompt is given it is sent as the first chat message in the new project.",
+                "Create a new project and, by default, open it in a new tab. kind is docs (LaTeX document to PDF), slides, reels (short vertical video), or sheets (spreadsheet workbook). Pick the template from list_templates by kind and doc type; its skills are installed with it. Always pass a description when the user said what the project is for. If prompt is given it is sent as the first chat message in the new project.",
                 json!({
                     "name": { "type": "string" },
-                    "kind": { "type": "string", "enum": ["docs", "slides", "reels"] },
+                    "kind": { "type": "string", "enum": ["docs", "slides", "reels", "sheets"] },
                     "template": { "type": "string", "description": "Template id from list_templates." },
                     "doc_type": { "type": "string", "description": "Document type id from list_templates, such as thesis, report or defense." },
                     "description": { "type": "string", "description": "What the project is for, in one or two sentences. Stored in the project and shown to every agent." },

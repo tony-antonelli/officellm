@@ -1,0 +1,6 @@
+Trạng thái,Số việc
+Chưa bắt đầu,"=COUNTIF('Công việc'!$C:$C,A2)"
+Đang làm,"=COUNTIF('Công việc'!$C:$C,A3)"
+Hoàn thành,"=COUNTIF('Công việc'!$C:$C,A4)"
+Tổng số việc,"=MAX(COUNTA('Công việc'!A:A)-1,0)"
+Tỷ lệ hoàn thành,"=IFERROR(B4/B5,0)"

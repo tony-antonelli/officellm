@@ -14,7 +14,9 @@ use crate::domain::agent::{SessionStatus, ENV_SESSION};
 use crate::domain::build::{BuildState, BuildStatus};
 use crate::domain::catalog::{Access, LlmInfo, StudyStatus, TurnOptions};
 use crate::domain::chat::ChatEvent;
+use crate::domain::cite::CiteRequest;
 use crate::domain::history::Origin;
+use crate::domain::project::Manifest;
 use crate::domain::skill::MarketSkill;
 use crate::error::AppResult;
 use crate::infrastructure::catalog::{BundledCatalog, JsonRecentStore};
@@ -27,7 +29,7 @@ use crate::infrastructure::system::which;
 use crate::infrastructure::tectonic::TectonicCompiler;
 use crate::infrastructure::watcher::NotifyWatcher;
 use crate::ports::{AgentRuntime, EventSink, TurnHandle, TurnRequest, TurnSink};
-use crate::ports::{SkillArchive, SkillMarket};
+use crate::ports::{ProjectStore, SkillArchive, SkillMarket};
 use crate::shared::now_ms;
 
 #[derive(Default)]
@@ -422,6 +424,76 @@ fn create_build_and_chat() {
     assert!(llm.seen.lock().unwrap()[3].ends_with("Make a study guide"));
     chats.study_delete(&dir, &item.id).unwrap();
     assert!(chats.study_list(&dir).is_empty());
+
+    let sheets = root.join("budget");
+    store.ensure_layout(&sheets).unwrap();
+    store
+        .save(
+            &sheets,
+            &Manifest {
+                name: "Ngân sách".into(),
+                kind: "sheets".into(),
+                main: "book.json".into(),
+                llm: "fake".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    store
+        .write_source(
+            &sheets,
+            "book.json",
+            r#"{"sheets":[{"name":"Chi","file":"sheets/chi.csv"},"sheets/thu.csv"]}"#,
+        )
+        .unwrap();
+    store
+        .write_source(&sheets, "sheets/chi.csv", "Khoản,Số tiền\nThuê nhà,5000000\n")
+        .unwrap();
+    store
+        .write_source(&sheets, "sheets/thu.csv", "Nguồn,Thu nhập\n")
+        .unwrap();
+    chats.learn_questions(&sheets).unwrap();
+    let prompt = llm.seen.lock().unwrap()[3].clone();
+    assert!(prompt.contains(
+        "Outline of the spreadsheet:\n- Chi: Khoản,Số tiền\n- thu: Nguồn,Thu nhập\n"
+    ));
+    assert!(!prompt.contains("Thuê nhà,5000000"));
+
+    let study = projects
+        .create_conversation(&sheets, "fake".into(), "ôn bảng tính".into(), true)
+        .unwrap();
+    chats
+        .send(SendTurn {
+            dir: sheets.clone(),
+            conv: study.id,
+            prompt: "Chi phí thuê nhà là bao nhiêu?".into(),
+            files: vec![],
+            display: json!({ "text": "Chi phí thuê nhà là bao nhiêu?" }),
+            options: TurnOptions {
+                access: Some(Access::Edit),
+                ..Default::default()
+            },
+        })
+        .unwrap();
+    wait_until("lượt học bảng tính kết thúc", Duration::from_secs(5), || {
+        chats.running().is_empty()
+    });
+    assert_eq!(llm.options.lock().unwrap()[4].access, Some(Access::Plan));
+    assert!(llm.notes.lock().unwrap()[4].contains("project's spreadsheet"));
+
+    let cites = projects.verify_citations(
+        &sheets,
+        &[CiteRequest {
+            src: "sheets/chi.csv".into(),
+            loc: "line 2".into(),
+            quote: "Thuê nhà,5000000".into(),
+        }],
+    );
+    assert!(cites[0].ok);
+    assert_eq!(
+        (cites[0].rel.as_str(), cites[0].line),
+        ("sheets/chi.csv", Some(2))
+    );
 
     projects
         .apply(

@@ -35,9 +35,11 @@ diesel_migrations = { version = "2.4", features = ["sqlite"] }
 libsqlite3-sys = { version = "*", features = ["bundled"] }
 ureq = { version = "3", features = ["json"] }
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+quick-xml = { version = "0.42", features = ["serialize"] }
 pdf_oxide = { version = "0.3", default-features = false, features = ["legacy-crypto"] }
 tungstenite = { version = "0.30.0", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"] }
 tauri-plugin-updater = "2"
+ironcalc = "0.9"
 
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
 tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }

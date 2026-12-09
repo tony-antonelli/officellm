@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { projectsApi } from './api/client';
 import type { Lang } from './settings';
 import type { DocType, Manifest } from './types';
-import { IDoc, IFiles, IPen, ISlides, ITruth, IUsers } from './ui/Icons';
+import { IDoc, IFiles, IPen, ISheet, ISlides, ITruth, IUsers } from './ui/Icons';
 
 let cache: DocType[] | null = null;
 let pending: Promise<DocType[]> | null = null;
@@ -31,11 +31,11 @@ const ICONS: Record<string, (size: number) => ReactNode> = {
   talk: (s) => <IUsers size={s} />,
 };
 
-export const docIcon = (d: DocType, size = 16) => (ICONS[d.id] ?? ((s: number) => (d.kind === 'slides' ? <ISlides size={s} /> : <IDoc size={s} />)))(size);
+export const docIcon = (d: DocType, size = 16) => (ICONS[d.id] ?? ((s: number) => (d.kind === 'slides' ? <ISlides size={s} /> : d.kind === 'sheets' ? <ISheet size={s} /> : <IDoc size={s} />)))(size);
 
 export function projectDocTypes(m: Pick<Manifest, 'kind' | 'docTypes'>, all: DocType[]): string[] {
   if (m.docTypes?.length) return m.docTypes;
-  const kind = m.kind === 'slides' ? 'slides' : 'docs';
+  const kind = m.kind === 'slides' || m.kind === 'sheets' ? m.kind : 'docs';
   return all.filter((d) => d.kind === kind).map((d) => d.id);
 }
 

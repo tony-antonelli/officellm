@@ -6,7 +6,7 @@ import { baseName, fmtSize, timeAgo } from '../../shared/format';
 import { useT } from '../../shared/i18n';
 import type { Manifest, Recent, Truth } from '../../shared/types';
 import EditableText from '../../shared/ui/EditableText';
-import { IClose, IDoc, IFile, IFolder, IInfo, ILink, IRefresh, IReveal, ISlides, ITrash, ITruth } from '../../shared/ui/Icons';
+import { IClose, IDoc, IFile, IFolder, IInfo, ILink, IRefresh, IReveal, ISheet, ISlides, ITrash, ITruth } from '../../shared/ui/Icons';
 import { DOC_KINDS } from '../home/docKinds';
 import AddDialog, { type Pending } from './AddDialog';
 import PathsDialog from './PathsDialog';
@@ -33,7 +33,7 @@ export default function TruthView({ path, m, setM, pending, setPending }: { path
   useEffect(() => { projectsApi.listRecent().then(setRecent).catch(() => {}); }, [m.truth.length, linking]);
   const known = (p: string) => recent.find((r) => r.path === p);
   const kindName = (k: string) => DOC_KINDS.find((d) => d.id === (k || 'docs'))?.name || k;
-  const kindIcon = (k: string) => ((k || 'docs') === 'slides' ? <ISlides /> : <IDoc />);
+  const kindIcon = (k: string) => ((k || 'docs') === 'slides' ? <ISlides /> : k === 'sheets' ? <ISheet /> : <IDoc />);
   const linkable = recent.filter((r) => r.exists && r.path !== path);
   const linkProject = async (r: Recent) => {
     setM(await projectsApi.apply(path, { op: 'addTruth', paths: [r.path], description: '' }));

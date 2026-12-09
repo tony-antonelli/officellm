@@ -35,6 +35,7 @@ infrastructure/  concrete implementations of the ports: file system, Tectonic, L
 | `infrastructure/fs_store.rs` | `officellm.json`, `.officellm/conversations/*.jsonl`, `.officellm/attachments/`, `resources/` |
 | `infrastructure/tectonic.rs` | the `docs` kind: LaTeX compiled with Tectonic |
 | `infrastructure/slides.rs`, `reels.rs` | the `slides` and `reels` kinds: HTML decks and short videos |
+| `infrastructure/sheets.rs` | the `sheets` kind: CSV workbooks calculated with IronCalc |
 | `infrastructure/llm/` | `claude.rs`, `codex.rs`, `copilot.rs`, `gemini.rs`: pure parsers (JSON lines in, `Step` out) + `process.rs`, which runs the process |
 | `lib.rs` | composition root: `compose` wires the implementations into the services |
 

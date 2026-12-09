@@ -1,0 +1,15 @@
+{
+  "id": "sheets-bang-diem",
+  "name": "Bảng điểm lớp học",
+  "description": "Tính điểm theo trọng số, xét đạt và xem thống kê của lớp.",
+  "kind": "sheets",
+  "main": "book.json",
+  "docTypes": ["gradebook"],
+  "version": "1.0.0",
+  "i18n": {
+    "en": {
+      "name": "Class gradebook",
+      "description": "Calculate weighted grades, check who passed and see class statistics."
+    }
+  }
+}

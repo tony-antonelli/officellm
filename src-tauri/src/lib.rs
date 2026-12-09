@@ -48,6 +48,7 @@ use infrastructure::market_catalog::MarketCatalog;
 use infrastructure::opener::BrowserOpener;
 use infrastructure::reels::ReelsCompiler;
 use infrastructure::run_host::LocalRunHost;
+use infrastructure::sheets::SheetsCompiler;
 use infrastructure::slides::SlidesCompiler;
 use infrastructure::system::{default_projects_dir, fix_path_env, local_time_label};
 use infrastructure::tauri_events::TauriEvents;
@@ -74,7 +75,8 @@ fn compose(app: &tauri::AppHandle) -> AppState {
     let compilers = Compilers::default()
         .with(Arc::new(TectonicCompiler))
         .with(Arc::new(SlidesCompiler))
-        .with(Arc::new(ReelsCompiler));
+        .with(Arc::new(ReelsCompiler))
+        .with(Arc::new(SheetsCompiler));
     let data_dir = app
         .path()
         .app_data_dir()
@@ -386,6 +388,10 @@ pub fn run() {
             commands::projects::export_pdf,
             commands::projects::save_export,
             commands::projects::export_slides_pdf,
+            commands::projects::export_sheets_xlsx,
+            commands::projects::import_sheets,
+            commands::projects::rename_sheet,
+            commands::projects::sort_sheet_rows,
             commands::projects::file_info,
             commands::projects::inspect_paths,
             commands::build::watch_project,

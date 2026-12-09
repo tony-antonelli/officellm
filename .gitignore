@@ -9,7 +9,8 @@ dist-bundle.zip
 src-tauri/binaries
 resources/skills/
 resources/plugins/
-resources/templates/
+resources/templates/*
+!resources/templates/sheets-*/
 cloudflare/backend/market/
 cloudflare/backend/scripts/market-*.json
 cloudflare/backend/scripts/*-runtime.mjs

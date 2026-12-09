@@ -1,0 +1,8 @@
+{
+  "title": "{{TEN_DU_AN}}",
+  "sheets": [
+    { "name": "Thu nhập", "file": "sheets/income.csv", "formats": { "A": "yyyy-mm-dd", "C": "#,##0" }, "widths": { "A": 110, "B": 200, "C": 140 }, "freeze": { "rows": 1 } },
+    { "name": "Chi tiêu", "file": "sheets/expenses.csv", "formats": { "A": "yyyy-mm-dd", "D": "#,##0" }, "widths": { "A": 110, "B": 145, "C": 220, "D": 140 }, "freeze": { "rows": 1 } },
+    { "name": "Tổng hợp", "file": "sheets/summary.csv", "formats": { "B": "#,##0" }, "widths": { "A": 180, "B": 140 }, "freeze": { "rows": 1 } }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "id": "sheets-trong",
+  "name": "Bảng tính trống",
+  "description": "Một trang tính trống để nhập dữ liệu từ đầu.",
+  "kind": "sheets",
+  "main": "book.json",
+  "docTypes": ["data"],
+  "version": "1.0.0",
+  "i18n": {
+    "en": {
+      "name": "Blank workbook",
+      "description": "One empty sheet to start entering your own data."
+    }
+  }
+}

@@ -1,0 +1,11 @@
+Student,Homework,Midterm,Final exam,Weighted grade,Result
+Weights / Pass mark,0.2,0.3,0.5,5,
+Nguyễn Minh An,8,7.5,8.5,"=ROUND(SUMPRODUCT(B3:D3,$B$2:$D$2),1)","=IF(E3>=$E$2,""Pass"",""Fail"")"
+Trần Hà Linh,9,8,9,"=ROUND(SUMPRODUCT(B4:D4,$B$2:$D$2),1)","=IF(E4>=$E$2,""Pass"",""Fail"")"
+Lê Quốc Bảo,6,5.5,6.5,"=ROUND(SUMPRODUCT(B5:D5,$B$2:$D$2),1)","=IF(E5>=$E$2,""Pass"",""Fail"")"
+Phạm Thu Hà,7.5,8,7,"=ROUND(SUMPRODUCT(B6:D6,$B$2:$D$2),1)","=IF(E6>=$E$2,""Pass"",""Fail"")"
+Võ Đức Nam,5,4.5,4,"=ROUND(SUMPRODUCT(B7:D7,$B$2:$D$2),1)","=IF(E7>=$E$2,""Pass"",""Fail"")"
+,,,,,
+Class average,,,,"=IFERROR(AVERAGE(E3:E7),"""")",
+Highest grade,,,,"=IFERROR(MAX(E3:E7),"""")",
+Lowest grade,,,,"=IFERROR(MIN(E3:E7),"""")",

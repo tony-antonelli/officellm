@@ -1,0 +1,6 @@
+{
+  "title": "{{TEN_DU_AN}}",
+  "sheets": [
+    { "name": "Grades", "file": "sheets/grades.csv", "formats": { "B2:D2": "0.0%", "E2:E11": "0.0" }, "widths": { "A": 225, "B": 100, "C": 100, "D": 100, "E": 135, "F": 115 }, "freeze": { "rows": 1 } }
+  ]
+}
