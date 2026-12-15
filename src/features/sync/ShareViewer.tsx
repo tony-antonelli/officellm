@@ -11,6 +11,7 @@ import { JoinScreen, useFetchProgress } from '../home/Fetching';
 type View = { name: string; pdf: string | null; html: string | null };
 
 const WEB = 'https://officellm.vn/s/';
+const IS_WINDOWS = /windows/i.test(navigator.userAgent);
 
 const pulls = new Map<string, Promise<string>>();
 
@@ -92,11 +93,11 @@ export default function ShareViewer({ token, onOpen, onClose }: { token: string;
   const note = !account ? s.shareSignInHint : checkFailed ? s.shareCheckFailed : access && access.role !== 'owner' && access.role !== 'editor' ? s.shareNoEdit : '';
   const member = access?.role ? access.projectId : null;
   return (
-    <div className="share-viewer" role="dialog" aria-modal="true">
-      <div className="share-viewer-head">
-        <span className="title ellipsis">{view?.name || access?.name || 'OfficeLLM'}</span>
+    <div className={`share-viewer ${IS_WINDOWS ? 'win' : ''}`} role="dialog" aria-modal="true">
+      <div className="share-viewer-head" data-tauri-drag-region>
+        <span className="title ellipsis" data-tauri-drag-region>{view?.name || access?.name || 'OfficeLLM'}</span>
         <span className="share-viewer-tag">{s.shareReadOnly}</span>
-        {note && <span className="share-viewer-note">{note}</span>}
+        {note && <span className="share-viewer-note" title={note} data-tauri-drag-region>{note}</span>}
         {!account && <button className="btn primary sm" onClick={() => openSettings('account')}>{s.shareSignIn}</button>}
         {member && <button className="btn primary sm" onClick={() => void get(member)}>{s.shareGet}</button>}
         <button className="btn sm" onClick={() => void openUrl(WEB + encodeURIComponent(token))}><IOutward size={12} /> {s.shareOpenWeb}</button>
