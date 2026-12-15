@@ -11,6 +11,7 @@ use crate::domain::sync::{
     Page, Peer, Role, SharePreview, SyncStatus,
 };
 use crate::error::{AppError, AppResult};
+use crate::infrastructure::packages::PackageHub;
 
 async fn blocking<T: Send + 'static>(
     s: &State<'_, AppState>,
@@ -118,17 +119,24 @@ pub async fn sync_fork(s: State<'_, AppState>, path: String) -> AppResult<PathBu
     blocking(&s, move |svc| svc.fork(Path::new(&path))).await
 }
 
+fn join(s: &AppState, hub: &Arc<PackageHub>, dir: PathBuf) -> PathBuf {
+    let work = super::packages::adopt(s, hub, &dir).unwrap_or(dir);
+    s.sync.join_in_background(work.clone());
+    work
+}
+
 #[tauri::command]
 pub async fn sync_clone(
     s: State<'_, AppState>,
+    hub: State<'_, Arc<PackageHub>>,
     id: String,
     parent: String,
     key: String,
 ) -> AppResult<PathBuf> {
-    blocking(&s, move |svc| {
-        let dir = svc.begin_clone(&id, Path::new(&parent), &key)?;
-        svc.join_in_background(dir.clone());
-        Ok(dir)
+    let (s, hub) = (s.inner().clone(), hub.inner().clone());
+    super::off_ui(move || {
+        let dir = s.sync.begin_clone(&id, Path::new(&parent), &key)?;
+        Ok(join(&s, &hub, dir))
     })
     .await
 }
@@ -136,14 +144,15 @@ pub async fn sync_clone(
 #[tauri::command]
 pub async fn sync_accept(
     s: State<'_, AppState>,
+    hub: State<'_, Arc<PackageHub>>,
     token: String,
     parent: String,
     key: String,
 ) -> AppResult<PathBuf> {
-    blocking(&s, move |svc| {
-        let dir = svc.begin_accept(&token, Path::new(&parent), &key)?;
-        svc.join_in_background(dir.clone());
-        Ok(dir)
+    let (s, hub) = (s.inner().clone(), hub.inner().clone());
+    super::off_ui(move || {
+        let dir = s.sync.begin_accept(&token, Path::new(&parent), &key)?;
+        Ok(join(&s, &hub, dir))
     })
     .await
 }

@@ -66,6 +66,25 @@ pub async fn package_source(hub: Hub<'_>, path: String) -> AppResult<Option<Stri
     .map_err(|e| AppError::msg(e.to_string()))
 }
 
+pub(super) fn adopt(s: &super::AppState, hub: &Arc<PackageHub>, dir: &Path) -> AppResult<PathBuf> {
+    if hub.is_work(dir) || !dir.join("officellm.json").is_file() {
+        return Ok(dir.to_path_buf());
+    }
+    let m = s.projects.manifest(dir)?;
+    if m.kind() == crate::domain::project::ASSISTANT_KIND {
+        return Ok(dir.to_path_buf());
+    }
+    let parent = dir.parent().unwrap_or(Path::new(".")).to_path_buf();
+    let dest = crate::application::projects::document_path(&parent, &m.name);
+    let work = hub.pack(dir, &dest, &m.name)?;
+    let _ = s.projects.rebase(&work, Some(dir));
+    let _ = s.sessions.retarget(dir, &work);
+    s.projects.remove_recent(&dir.to_string_lossy());
+    let _ = s.projects.open(&work);
+    crate::infrastructure::app_ui::trash_path(dir);
+    Ok(work)
+}
+
 #[tauri::command]
 pub async fn package_adopt(
     s: State<'_, super::AppState>,
@@ -75,23 +94,7 @@ pub async fn package_adopt(
     let s = s.inner().clone();
     let hub = hub.inner().clone();
     super::off_ui(move || {
-        let dir = PathBuf::from(&path);
-        if hub.is_work(&dir) || !dir.join("officellm.json").is_file() {
-            return Ok(path);
-        }
-        let m = s.projects.manifest(&dir)?;
-        if m.kind() == crate::domain::project::ASSISTANT_KIND {
-            return Ok(path);
-        }
-        let parent = dir.parent().unwrap_or(Path::new(".")).to_path_buf();
-        let dest = crate::application::projects::document_path(&parent, &m.name);
-        let work = hub.pack(&dir, &dest, &m.name)?;
-        let _ = s.projects.rebase(&work, Some(&dir));
-        let _ = s.sessions.retarget(&dir, &work);
-        s.projects.remove_recent(&path);
-        let _ = s.projects.open(&work);
-        crate::infrastructure::app_ui::trash_path(&dir);
-        Ok(work.to_string_lossy().to_string())
+        adopt(&s, &hub, Path::new(&path)).map(|p| p.to_string_lossy().to_string())
     })
     .await
 }
