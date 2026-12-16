@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
-import type { Account, AccountState, CiteCheck, CiteRequest, LearnSource, StudyItem, ErrorEntry, Suggestion, AppDownload, AppRelease, AppUpdateInfo, Agent, AgentDraft, DocType, AgentSession, AuthProvider, BuildState, BlameRange, ChangedFile, CloudProject, CloudVersionInfo, Comment, Page, TimelineEntry, Conversation, FileDiff, FileRef, FileStat, InstalledPlugin, InstalledSkill, EmailInvite, Invite, InviteInfo, Invitee, InvitePreview, MarketPlugin, PluginContributions, PluginOutcome, PluginScope, Llm, LogEntry, Manifest, MarketSkill, Members, Peer, ProjectCommand, Recent, RuntimeChoices, SetupItem, SharePreview, SkillScope, SourceFile, SyncRole, SyncStatus, Template, TemplatePreview, TurnOptions, PackageOpened, UiInfo, UiOutcome, VersionSummary, EventPage, Notices, NotifyPrefs, RuntimeStatus, ApiProtocol, ApiProvider, ApiProviders, OllamaSetup } from '../types';
+import type { Account, AccountState, CiteCheck, CiteRequest, LearnSource, StudyItem, ErrorEntry, Suggestion, AppDownload, AppRelease, AppUpdateInfo, Agent, AgentDraft, DocType, AgentSession, AuthProvider, BuildState, BlameRange, ChangedFile, CloudProject, CloudVersionInfo, Comment, Page, TimelineEntry, Conversation, FileDiff, FileRef, FileStat, InstalledPlugin, InstalledSkill, EmailInvite, Invite, InviteInfo, Invitee, InvitePreview, MarketPlugin, PluginContributions, PluginOutcome, PluginScope, Llm, LogEntry, Manifest, MarketSkill, Members, Peer, ProjectCommand, Recent, RuntimeChoices, SetupItem, SharePreview, SkillScope, SourceFile, SyncRole, SyncStatus, Template, TemplatePreview, TurnOptions, PackageOpened, UiInfo, UiOutcome, VersionSummary, EventPage, Notices, NotifyPrefs, RuntimeStatus, ApiProtocol, ApiProvider, ApiProviders, OllamaSetup, MemoryUsage } from '../types';
 
 export const projectsApi = {
   listRecent: () => invoke<Recent[]>('list_recent'),
@@ -239,6 +239,11 @@ export const packagesApi = {
   source: (path: string) => invoke<string | null>('package_source', { path }),
   pending: () => invoke<string[]>('package_pending'),
   adopt: (path: string) => invoke<string>('package_adopt', { path }),
+};
+
+export const memoryApi = {
+  usage: () => invoke<MemoryUsage | null>('memory_usage'),
+  collect: () => invoke<void>('memory_collect'),
 };
 
 export const devApi = {

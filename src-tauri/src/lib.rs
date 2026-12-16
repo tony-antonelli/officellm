@@ -360,6 +360,8 @@ pub fn run() {
             commands::settings::dev_clear_errors,
             commands::settings::dev_report_error,
             commands::settings::dev_error_file,
+            commands::memory::memory_usage,
+            commands::memory::memory_collect,
             commands::projects::list_recent,
             commands::projects::import_word,
             commands::projects::remove_recent,

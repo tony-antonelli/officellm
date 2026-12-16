@@ -619,12 +619,14 @@ fn mix(
         let g = m
             .gain
             .unwrap_or(if vlabels.is_empty() { -6.0 } else { -12.0 });
-        chains.push(format!("[{k}:a]{FMT},volume={g}dB,apad,atrim=0:{d}[mus]"));
+        chains.push(format!(
+            "[{k}:a]{FMT},volume={g}dB,apad=whole_dur={d},atrim=0:{d}[mus]"
+        ));
         if vlabels.is_empty() {
             labels.push("[mus]".into());
         } else {
             chains.push(format!(
-                "{}amix=inputs={}:normalize=0:duration=longest,apad,atrim=0:{d},asplit=2[vbus][vkey]",
+                "{}amix=inputs={}:normalize=0:duration=longest,apad=whole_dur={d},atrim=0:{d},asplit=2[vbus][vkey]",
                 vlabels.join(""),
                 vlabels.len()
             ));
@@ -658,7 +660,7 @@ fn mix(
         return Err(err("audio: no music, sfx or voice"));
     }
     chains.push(format!(
-        "{}amix=inputs={}:normalize=0:duration=longest,apad,atrim=0:{d}[out]",
+        "{}amix=inputs={}:normalize=0:duration=longest,apad=whole_dur={d},atrim=0:{d}[out]",
         labels.join(""),
         labels.len()
     ));

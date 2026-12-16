@@ -12,6 +12,7 @@ import {
   normal, overlaps, parseBook, parseClip, rangeRef, readRange, ROW_H, shiftFormula, slugOf, spanRange, SPARE_COLS, SPARE_ROWS, styleAt, toClip, toCsv, unique,
   type BuiltBook, type BuiltSheet, type Edit, type Range, type RawBook, type RawSheet,
 } from './book';
+import { useTabHold } from '../../shared/tabHold';
 import Chart from './Chart';
 import ChartBox from './ChartBox';
 import FilterMenu from './FilterMenu';
@@ -66,6 +67,7 @@ export default function SheetsPanel({ path, m, build, onAttach, onSource, readOn
   const [active, setActive] = useState(0);
   const [sel, setSel] = useState<Range>(ORIGIN);
   const [edit, setEditState] = useState<string | null>(null);
+  useTabHold(edit !== null);
   const [pending, setPending] = useState<Record<string, string>>({});
   const [scroll, setScroll] = useState({ x: 0, y: 0 });
   const [size, setSize] = useState({ w: 800, h: 500 });

@@ -5,6 +5,7 @@ import { useAgents } from '../../shared/agents';
 import { signalApp } from '../../shared/appActions';
 import { useT } from '../../shared/i18n';
 import { tint } from '../../shared/people';
+import { useTabHold } from '../../shared/tabHold';
 import type { Comment, Mention, SyncRole } from '../../shared/types';
 
 export const REACTIONS = ['👍', '❤️', '😄', '🎉', '👀', '✅', '🙏', '🔥'];
@@ -73,6 +74,7 @@ export function MentionBox({ path, placeholder, rows = 2, autoFocus, busy, submi
   const [query, setQuery] = useState<{ at: number; q: string } | null>(null);
   const [hi, setHi] = useState(0);
   const box = useRef<HTMLTextAreaElement>(null);
+  useTabHold(text.trim() !== initial.trim());
 
   const matches = useMemo(() => {
     if (!query) return [];

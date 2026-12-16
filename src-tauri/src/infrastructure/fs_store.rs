@@ -347,6 +347,17 @@ impl ProjectStore for FsProjectStore {
             .collect()
     }
 
+    fn changed_after(&self, dir: &Path, at_ms: u64, wanted: &dyn Fn(&Path) -> bool) -> bool {
+        super::scan::project_files(dir).iter().any(|(p, _)| {
+            p.strip_prefix(dir).is_ok_and(wanted)
+                && fs::metadata(p)
+                    .and_then(|m| m.modified())
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .is_some_and(|d| d.as_millis() as u64 > at_ms)
+        })
+    }
+
     fn read_source(&self, dir: &Path, rel: &str) -> AppResult<String> {
         Ok(fs::read_to_string(safe_rel(dir, rel)?)?)
     }
@@ -651,6 +662,26 @@ mod tests {
         )
         .unwrap();
         z.finish().unwrap();
+    }
+
+    #[test]
+    fn changed_after_looks_only_at_wanted_files() {
+        let dir = tmp("changed");
+        fs::create_dir_all(dir.join("build")).unwrap();
+        fs::write(dir.join("main.tex"), "a").unwrap();
+        fs::write(dir.join("notes.txt"), "a").unwrap();
+        fs::write(dir.join("build/main.tex"), "a").unwrap();
+        let store = FsProjectStore::default();
+        let tex = |p: &Path| p.extension().is_some_and(|e| e == "tex");
+        let at = now_ms();
+        assert!(store.changed_after(&dir, at - 60_000, &tex));
+        assert!(!store.changed_after(&dir, at + 60_000, &tex));
+        assert!(!store.changed_after(&dir, at - 60_000, &|p| p
+            .extension()
+            .is_some_and(|e| e == "png")));
+        fs::remove_file(dir.join("main.tex")).unwrap();
+        assert!(!store.changed_after(&dir, at - 60_000, &tex));
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

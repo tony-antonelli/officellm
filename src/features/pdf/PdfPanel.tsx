@@ -11,8 +11,7 @@ import { IS_WEB } from '../../shared/platform';
 import MarginComments, { type MarginDraft, type MarginLayout } from '../collab/MarginComments';
 import { IChevron, IClose, IExport, IMinus, IPlus, IPointer, IRefresh, IRegion, ISearch } from '../../shared/ui/Icons';
 import { useTabActive, useTabActiveRef } from '../../shared/ui/TabContext';
-
-const SLEEP_MS = 2 * 60_000;
+import { memoryPolicy, onMemoryRelease, useAway } from '../../shared/memory';
 
 export type PdfComment = { file: string | null; line: number; quote: string; page: number; y: number };
 
@@ -32,6 +31,7 @@ export default forwardRef<PdfHandle, {
   const pane = useRef<PdfPane | null>(null);
   const live = useTabActiveRef();
   const visible = useTabActive();
+  const away = useAway();
   const [scale, setScale] = useState(100);
   const [page, setPage] = useState('');
   const [region, setRegion] = useState(false);
@@ -156,14 +156,19 @@ export default forwardRef<PdfHandle, {
   openFindRef.current = openFind;
   const step = (previous: boolean) => { if (query.trim()) void pane.current?.find(query, { again: true, previous }); };
   useEffect(() => {
-    if (visible) {
+    if (visible && !away) {
       void pane.current?.wake();
       requestAnimationFrame(() => pane.current?.refit());
       return;
     }
-    const id = setTimeout(() => void pane.current?.sleep(), SLEEP_MS);
+    if (away) { void pane.current?.sleep(); return; }
+    const id = setTimeout(() => void pane.current?.sleep(), memoryPolicy().pdfSleepMs);
     return () => clearTimeout(id);
-  }, [visible]);
+  }, [visible, away]);
+  useEffect(() => onMemoryRelease(() => {
+    if (live.current) pane.current?.trim(1);
+    else void pane.current?.sleep();
+  }), []);
   useEffect(() => {
     if (!region) return;
     const out = (e: PointerEvent) => { if (!side.current?.contains(e.target as Node)) setRegion(false); };

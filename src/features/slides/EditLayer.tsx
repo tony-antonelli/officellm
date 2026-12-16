@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
+import { useTabHold } from '../../shared/tabHold';
 import { applyPins, atPath, freezePins, frozen, isBlock, pathOf, px, translateOf, unresolve, type Edit, type Pin } from './canvas';
 
 type Box = { x: number; y: number; w: number; h: number };
@@ -73,6 +74,7 @@ export default function EditLayer({ doc, tick, scale, dir, live, onEdit, onUndo 
 
   useEffect(() => { refresh(); }, [tick, doc, sel]);
   useEffect(() => () => { const el = element(); if (el) el.contentEditable = 'inherit'; }, []);
+  useTabHold(editing);
 
   const local = (e: { clientX: number; clientY: number }) => {
     const r = layer.current!.getBoundingClientRect();

@@ -19,7 +19,7 @@ import { queuePrompt } from '../shared/pendingPrompt';
 import { updateSettings } from '../shared/settings';
 import type { Llm } from '../shared/types';
 import { OpenSettings, type SettingsPage } from '../shared/ui/SettingsContext';
-import { TabActive } from '../shared/ui/TabContext';
+import { TabActive, TabId } from '../shared/ui/TabContext';
 import type { OnboardingIntent } from '../features/onboarding/Onboarding';
 import Home from '../features/home/Home';
 import type { TabMeta } from '../features/workspace/Workspace';
@@ -281,6 +281,7 @@ export default function App() {
         const back = wake && (!moved || wake.token > moved.token) ? wake : moved;
         return (
           <div key={t.id} className="frame-page" hidden={!on}>
+            <TabId.Provider value={t.id}>
             <TabActive.Provider value={on}>
               {t.project
                 ? (
@@ -296,6 +297,7 @@ export default function App() {
                 )
                 : <>{on && <Ready />}<Home llms={llms} onOpen={(p) => tabs.openProject(t.id, p)} intent={on ? intent : null} onIntentDone={clearIntent} /></>}
             </TabActive.Provider>
+            </TabId.Provider>
           </div>
         );
       })}

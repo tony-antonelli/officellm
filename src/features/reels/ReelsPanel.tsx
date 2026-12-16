@@ -16,6 +16,7 @@ import StylePicker from './StylePicker';
 import { queuePrompt } from '../../shared/pendingPrompt';
 import { signalApp } from '../../shared/appActions';
 import type { ReelStyle } from '../../shared/api/client';
+import { useTabHold } from '../../shared/tabHold';
 import './reels.css';
 
 type Info = { duration: number; width: number; height: number; fps: number; scenes: { start: number; duration: number; file: string }[] };
@@ -42,6 +43,7 @@ export default function ReelsPanel({ path, m, build, onAttach, onPlugins, status
   const [fail, setFail] = useState<{ title: string; detail: string } | null>(null);
   const [failOpen, setFailOpen] = useState(false);
   const report = useCallback((title: string, e: unknown) => { setFail({ title, detail: String(e) }); setNote(''); }, []);
+  useTabHold(!!busy || playing);
   const timeRef = useRef(0);
   const ready = !!tools?.ffmpeg && !!tools?.chrome;
   const sound = useRef<HTMLAudioElement>(null);

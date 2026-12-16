@@ -10,7 +10,7 @@ import { resetSettings, updateSettings, useSettings, type Lang, type Theme } fro
 import type { AppUpdateInfo, Llm, UiInfo } from '../../shared/types';
 import { appUpdateApi, uiApi } from '../../shared/api/client';
 import {
-  ICheck, IClose, ICpu, IDatabase, IFolder, IGlobe, IInfo, IKey, ILaptop, IMail, ISearch, IServer, ISignOut, ISkill, IPlug,
+  ICheck, IClose, ICpu, IDatabase, IFolder, IGlobe, IInfo, IKey, ILaptop, IMail, IMemory, ISearch, IServer, ISignOut, ISkill, IPlug,
   IMoon, IRefresh, IRestore, ISpark, ISun, ITerminal, IUser,
 } from '../../shared/ui/Icons';
 import type { SettingsPage } from '../../shared/ui/SettingsContext';
@@ -19,6 +19,8 @@ import AgentsSettings from '../agents/AgentsSettings';
 import SkillsManager from '../skills/SkillsManager';
 import PluginsManager from '../plugins/PluginsManager';
 import DeveloperPage from './DeveloperPage';
+import MemoryPage from './MemoryPage';
+import { Card, RadioMark, Row, Section } from './parts';
 import { IS_WEB } from '../../shared/platform';
 
 const LANGS: { id: Lang; name: string; native: string }[] = [
@@ -51,6 +53,7 @@ const nav = (t: Dict): NavGroup[] => [
     items: [
       { id: 'appearance', label: t.settings.pageAppearance, icon: <ISun size={16} />, keywords: 'theme dark light giao diện tối sáng appearance', scope: 'device' },
       { id: 'language', label: t.settings.pageLanguage, icon: <IGlobe size={16} />, keywords: 'language ngôn ngữ tiếng việt english', scope: 'device' },
+      { id: 'memory', label: t.settings.pageMemory, icon: <IMemory size={16} />, keywords: 'memory ram bộ nhớ giải phóng tiết kiệm giới hạn tab ngủ', scope: 'device' },
       { id: 'data', label: t.settings.pageData, icon: <IDatabase size={16} />, keywords: 'data storage dữ liệu lưu trữ', scope: 'device' },
       { id: 'about', label: t.settings.pageAbout, icon: <IInfo size={16} />, keywords: 'about version phiên bản giới thiệu', scope: 'device' },
       { id: 'developer', label: t.settings.pageDeveloper, icon: <ITerminal size={16} />, keywords: 'developer debug error exception log lỗi nhật ký', scope: 'device' },
@@ -58,7 +61,7 @@ const nav = (t: Dict): NavGroup[] => [
   },
 ];
 
-const WEB_HIDDEN = new Set(['llms', 'developer']);
+const WEB_HIDDEN = new Set(['llms', 'memory', 'developer']);
 
 function ScopeBadge({ scope }: { scope: Scope }) {
   const s = useT().settings;
@@ -66,47 +69,6 @@ function ScopeBadge({ scope }: { scope: Scope }) {
   const label = scope === 'account' ? s.scopeAccount : scope === 'all' ? s.scopeAll : s.scopeDevice;
   return <span className="st-scope">{icon}{label}</span>;
 }
-
-function Section({ title, description, action, children }: { title?: ReactNode; description?: ReactNode; action?: ReactNode; children: ReactNode }) {
-  return (
-    <section className="st-section">
-      {(title || description || action) && (
-        <div className="st-section-head">
-          <div>
-            {title && <h3>{title}</h3>}
-            {description && <p>{description}</p>}
-          </div>
-          {action}
-        </div>
-      )}
-      {children}
-    </section>
-  );
-}
-
-function Card({ children }: { children: ReactNode }) {
-  return <div className="st-card">{children}</div>;
-}
-
-function Row({ icon, label, hint, children, onClick, on }: {
-  icon?: ReactNode; label: ReactNode; hint?: ReactNode; children?: ReactNode; onClick?: () => void; on?: boolean;
-}) {
-  const body = (
-    <>
-      {icon && <span className="st-row-ic">{icon}</span>}
-      <span className="st-row-main">
-        <span className="st-row-label">{label}</span>
-        {hint && <span className="st-row-hint">{hint}</span>}
-      </span>
-      {children !== undefined && <span className="st-row-side">{children}</span>}
-    </>
-  );
-  return onClick
-    ? <button type="button" role="radio" aria-checked={!!on} className={`st-row clickable ${on ? 'on' : ''}`} onClick={onClick}>{body}</button>
-    : <div className="st-row">{body}</div>;
-}
-
-const RadioMark = ({ on }: { on: boolean }) => <span className={`st-radio ${on ? 'on' : ''}`} aria-hidden="true" />;
 
 function AccountPage() {
   const t = useT();
@@ -344,6 +306,7 @@ function AboutPage() {
 const DESCRIPTIONS = (t: Dict): Partial<Record<SettingsPage, string>> => ({
   account: t.settings.descAccount,
   llms: t.settings.descLlms,
+  memory: t.settings.descMemory,
   data: t.settings.descData,
   about: t.settings.descAbout,
   developer: t.settings.descDeveloper,
@@ -449,6 +412,7 @@ export default function SettingsDialog({ llms, detecting, onRedetect, page, onPa
               {current.id === 'llms' && <LlmsPage llms={llms} detecting={detecting} onRedetect={onRedetect} />}
               {current.id === 'appearance' && <AppearancePage />}
               {current.id === 'language' && <LanguagePage />}
+              {current.id === 'memory' && <MemoryPage />}
               {current.id === 'data' && <DataPage onReset={onClose} />}
               {current.id === 'about' && <AboutPage />}
               {current.id === 'developer' && <DeveloperPage />}

@@ -17,6 +17,7 @@ import EditLayer from './EditLayer';
 import Presenter from './Presenter';
 import MarginComments, { type MarginDraft, type MarginLayout } from '../collab/MarginComments';
 import SlideFrame from './SlideFrame';
+import { useTabHold } from '../../shared/tabHold';
 import { useWheelStep } from './useWheelStep';
 
 type Tool = 'none' | 'select' | 'region' | 'edit';
@@ -118,6 +119,7 @@ export default function SlidesPanel({ path, m, build, onAttach, onSource, canCom
   const [busy, setBusy] = useState(false);
   const [exportAt, setExportAt] = useState<{ x: number; y: number } | null>(null);
   const visible = useTabActive();
+  useTabHold(busy || presenting);
 
   const flash = (text: string) => { setNote(text); window.setTimeout(() => setNote(''), 3500); };
 

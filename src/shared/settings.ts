@@ -1,9 +1,10 @@
 import { invoke } from '@tauri-apps/api/core';
 import { useSyncExternalStore } from 'react';
+import type { MemoryMode } from './memoryPolicy';
 
 export type Lang = 'vi' | 'en';
 export type Theme = 'system' | 'light' | 'dark';
-export type Settings = { lang: Lang; theme?: Theme; llm?: string; useCases?: string[]; useOther?: string };
+export type Settings = { lang: Lang; theme?: Theme; llm?: string; useCases?: string[]; useOther?: string; memory?: MemoryMode; memoryLimit?: number };
 
 const KEY = 'officellm.settings';
 const DEFAULTS: Settings = { lang: 'vi' };

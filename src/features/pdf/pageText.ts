@@ -1,10 +1,12 @@
 import * as pdfjsLib from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.mjs?url';
 import { filesApi } from '../../shared/api/client';
+import { onMemoryRelease } from '../../shared/memory';
 import { normWord, plainWords } from './locate';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
 const cache = new Map<string, Promise<string[]>>();
+onMemoryRelease(() => cache.clear());
 
 export function pageTexts(project: string, key: number): Promise<string[]> {
   const id = `${project}#${key}`;

@@ -51,14 +51,23 @@ export class Minimap {
     this.bindDrag();
   }
 
-  destroy() { this.resize.disconnect(); cancelAnimationFrame(this.raf); }
+  destroy() {
+    this.resize.disconnect();
+    cancelAnimationFrame(this.raf);
+    this.setDocument(null);
+  }
 
   setDocument(doc) {
     this.doc = doc;
     this.job++;
     this.root.hidden = !doc;
     this.marks = this.marks.filter((m) => m.at > performance.now() - MARK_TTL);
-    if (!doc) { this.chip.hidden = true; return; }
+    if (!doc) {
+      this.chip.hidden = true;
+      this.thumbs.clear();
+      this.pages.replaceChildren();
+      return;
+    }
     const old = this.thumbs;
     this.thumbs = new Map();
     this.pages.replaceChildren();
