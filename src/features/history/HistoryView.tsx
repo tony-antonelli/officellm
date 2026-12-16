@@ -1,5 +1,6 @@
 import { ask } from '@tauri-apps/plugin-dialog';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useTabHold } from '../../shared/tabHold';
 import { historyApi, syncApi } from '../../shared/api/client';
 import { getT, useT, type Dict } from '../../shared/i18n';
 import type { BuildState, ChangedFile, CloudVersionInfo, FileDiff, Manifest, Origin, VersionSummary } from '../../shared/types';
@@ -44,6 +45,7 @@ export default function HistoryView({ path, m, build, busy, cloud, onError }: {
   const [selected, setSelected] = useState<string | null>(null);
   const [naming, setNaming] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
+  useTabHold(!!naming?.trim() || working);
   const nameInput = useRef<HTMLInputElement>(null);
 
   const refresh = () => historyApi.list(path).then(setVersions).catch((e) => onError(errText(e)));

@@ -17,6 +17,7 @@ import { commentMarks, markComments, scrollToLine } from './commentMarks';
 import { SelectionBubble, type Picked } from './selectionBubble';
 import { buildIndex, type Heading, type ProjectIndex } from './latex';
 import Select from '../../shared/ui/Select';
+import { useTabHold } from '../../shared/tabHold';
 import { languageFor, outlineFor } from './languages';
 
 type Status = 'saved' | 'saving' | 'unsaved' | 'error';
@@ -68,6 +69,7 @@ export default function SourceView({ path, m, build, target, showSwitcher, share
   const [error, setError] = useState('');
   const [conflict, setConflict] = useState<string | null>(null);
   const [note, setNote] = useState('');
+  useTabHold(status !== 'saved' || conflict !== null);
   const [pos, setPos] = useState({ line: 1, col: 1 });
   const [text, setText] = useState('');
   const [ready, setReady] = useState(0);

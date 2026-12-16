@@ -44,6 +44,9 @@ pub trait ProjectStore: Send + Sync {
         0
     }
     fn source_files(&self, dir: &Path, extensions: &[&str]) -> Vec<SourceFile>;
+    fn changed_after(&self, _dir: &Path, _at_ms: u64, _wanted: &dyn Fn(&Path) -> bool) -> bool {
+        false
+    }
     fn read_source(&self, dir: &Path, rel: &str) -> AppResult<String>;
     fn write_source(&self, dir: &Path, rel: &str, text: &str) -> AppResult<()>;
     fn stat(&self, paths: &[String]) -> Vec<FileStat>;

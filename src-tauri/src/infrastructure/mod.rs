@@ -20,6 +20,7 @@ pub mod llm;
 pub mod loopback;
 pub mod market_catalog;
 pub mod mcp_http;
+pub mod memory;
 pub mod menu;
 pub mod oflm;
 pub mod opener;

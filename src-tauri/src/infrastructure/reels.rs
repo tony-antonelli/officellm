@@ -505,7 +505,10 @@ fn audio_key(dir: &Path, m: &Manifest) -> String {
     format!("{:016x}", h.finish())
 }
 
+static PREVIEW: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 pub fn preview_audio(dir: &Path, m: &Manifest) -> AppResult<Option<PathBuf>> {
+    let _one_at_a_time = PREVIEW.lock().unwrap_or_else(|e| e.into_inner());
     let key = audio_key(dir, m);
     let track = track_path(dir);
     if std::fs::read_to_string(key_path(dir)).ok().as_deref() == Some(key.as_str()) {

@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { filesApi } from '../../shared/api/client';
 import { baseName, fmtSize } from '../../shared/format';
 import { useT } from '../../shared/i18n';
+import { useTabHold } from '../../shared/tabHold';
 import type { FileStat } from '../../shared/types';
 import { ICheck, IClose, IFile, IFolder, IInfo, ILink, IPen, ITruth } from '../../shared/ui/Icons';
 
@@ -19,6 +20,7 @@ export default function PathsDialog({ project, onCancel, onDone }: {
   const [checking, setChecking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  useTabHold(true);
   const inputs = useMemo(() => lines(text), [text]);
 
   useEffect(() => {

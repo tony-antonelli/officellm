@@ -140,6 +140,8 @@ impl BuildService {
         let dir = PathBuf::from(project);
         let m = self.store.load(&dir)?;
         let compiler = self.compilers.for_kind(m.kind())?;
+        let sources = compiler.clone();
+        let mut resumed = false;
         {
             let mut watches = self.watches.lock().unwrap();
             if !watches.contains_key(project) {
@@ -151,6 +153,7 @@ impl BuildService {
                     }),
                 )?;
                 watches.insert(project.to_string(), guard);
+                resumed = true;
                 let me = self.me.clone();
                 let project = project.to_string();
                 let dir = dir.clone();
@@ -184,6 +187,12 @@ impl BuildService {
         let st = self.queue(project).lock().unwrap().state.clone();
         if !st.has_run() {
             self.request(project, &tr!("mở dự án", "project opened"));
+        } else if resumed
+            && self
+                .store
+                .changed_after(&dir, st.started_at, &|rel| sources.is_source(rel))
+        {
+            self.request(project, &tr!("đổi khi tab ngủ", "changed while asleep"));
         }
         let status = if st.has_run() {
             st.status

@@ -862,6 +862,10 @@ button.rail-tile:hover, .rail-tile[aria-expanded="true"] { box-shadow: 0 0 0 3px
 .st-radio { position: relative; width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--line-strong); box-sizing: border-box; transition: border-color .12s; }
 .st-radio.on { border-color: var(--ink); }
 .st-radio.on::after { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--ink); }
+.st-mem-total { font-size: 24px; font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.st-mem-track { display: block; height: 4px; margin-top: 6px; border-radius: 99px; background: var(--z-muted); overflow: hidden; }
+.st-mem-track > span { display: block; height: 100%; border-radius: 99px; background: var(--accent); transition: width .3s; }
+.st-select { height: 30px; padding: 0 8px; border: 1px solid var(--z-line-2); border-radius: 8px; background: var(--card); color: var(--ink); font-size: 13px; }
 .st-profile { display: flex; align-items: center; gap: 16px; }
 .st-profile-name { font-size: 20px; font-weight: 600; letter-spacing: -.01em; }
 .st-profile-sub { display: flex; align-items: center; gap: 6px; margin-top: 3px; font-size: 13px; color: var(--ink-muted); }

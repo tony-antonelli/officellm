@@ -8,6 +8,7 @@ import { IArrowLeft, IArrowRight, ICheck, IClose, ICopy, IDoc, IHelp, IHistory, 
 import { CitePopover, useCitations, type CiteHit } from '../chat/Citations';
 import { customPrompt, STUDY_TOOLS, toolPrompt, type StudyTool } from '../chat/study';
 import { hydrateStudy } from '../chat/studyWidgets';
+import { useTabHold } from '../../shared/tabHold';
 import { md } from '../chat/thread.js';
 
 const PROMPTS_KEY = 'officellm.learnPrompts';
@@ -143,6 +144,7 @@ function StudyMaker({ path, onMake }: { path: string; onMake: (req: { tool: stri
   const [source, setSource] = useState('');
   const [prompts, setPrompts] = useState<string[]>(() => loadPrompts(s.defaultPrompts));
   const [draft, setDraft] = useState('');
+  useTabHold(!!draft.trim());
   const [fired, setFired] = useState('');
 
   useEffect(() => {

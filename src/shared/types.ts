@@ -242,3 +242,6 @@ export type ErrorEntry = {
   version: string;
   os: string;
 };
+
+export type MemoryPart = 'app' | 'view' | 'graphics' | 'ai' | 'build' | 'other';
+export type MemoryUsage = { total: number; parts: { part: MemoryPart; bytes: number; count: number }[] };

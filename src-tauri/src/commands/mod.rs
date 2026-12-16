@@ -3,6 +3,7 @@ pub mod agents;
 pub mod build;
 pub mod chat;
 pub mod history;
+pub mod memory;
 pub mod packages;
 pub mod plugins;
 pub mod projects;

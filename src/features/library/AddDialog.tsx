@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { baseName } from '../../shared/format';
 import { useT } from '../../shared/i18n';
 import { IFile } from '../../shared/ui/Icons';
+import { useTabHold } from '../../shared/tabHold';
 
 export type Pending = { mode: 'truth' | 'res-files' | 'res-link'; paths: string[] };
 
@@ -10,6 +11,7 @@ export default function AddDialog({ pending, onCancel, onDone }: { pending: Pend
   const [title, setTitle] = useState(pending.paths.length === 1 ? baseName(pending.paths[0]).replace(/\.[^.]+$/, '') : '');
   const [desc, setDesc] = useState('');
   const [url, setUrl] = useState('');
+  useTabHold(true);
   const isTruth = pending.mode === 'truth';
   const isLink = pending.mode === 'res-link';
   const ok = isLink ? /^https?:\/\//.test(url.trim()) : true;

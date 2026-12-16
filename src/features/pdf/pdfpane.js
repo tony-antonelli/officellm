@@ -7,6 +7,8 @@ import { toBase64 } from '../../shared/format';
 import { getT } from '../../shared/i18n';
 import { locate } from './locate';
 import { Minimap } from './minimap.js';
+import { farPages } from './pageBudget';
+import { memoryPolicy } from '../../shared/memory';
 
 globalThis.pdfjsLib = pdfjsLib;
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
@@ -15,6 +17,7 @@ const viewerMod = import('pdfjs-dist/web/pdf_viewer.mjs');
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const MAX_CANVAS_PIXELS = 2 ** 24;
+const RENDERED = 3;
 
 export class PdfPane {
   constructor(host, opts) {
@@ -37,8 +40,10 @@ export class PdfPane {
     this.noteTarget = null;
     this.empty = host.querySelector('.pdf-empty');
     this.doc = null;
+    this.life = new AbortController();
     this.version = -1;
     this.asleep = false;
+    this.drowsy = false;
     this.wanted = -1;
     this.loading = null;
     this.tokens = null;
@@ -53,10 +58,12 @@ export class PdfPane {
 
   async init() {
     const { EventBus, PDFLinkService, PDFViewer, PDFFindController } = await viewerMod;
+    const { signal } = this.life;
+    if (signal.aborted) return;
     this.bus = new EventBus();
     this.link = new PDFLinkService({ eventBus: this.bus });
     this.finder = new PDFFindController({ linkService: this.link, eventBus: this.bus });
-    this.viewer = new PDFViewer({ container: this.container, viewer: this.container.firstElementChild, eventBus: this.bus, linkService: this.link, findController: this.finder, textLayerMode: 1, maxCanvasPixels: MAX_CANVAS_PIXELS });
+    this.viewer = new PDFViewer({ container: this.container, viewer: this.container.firstElementChild, eventBus: this.bus, linkService: this.link, findController: this.finder, textLayerMode: 1, maxCanvasPixels: MAX_CANVAS_PIXELS, abortSignal: signal });
     const counted = (e) => this.opts.onFind?.({ current: e.matchesCount?.current ?? 0, total: e.matchesCount?.total ?? 0, state: e.state ?? null });
     this.bus.on('updatefindmatchescount', counted);
     this.bus.on('updatefindcontrolstate', counted);
@@ -74,8 +81,10 @@ export class PdfPane {
     this.bus.on('pagesinit', relayout);
     this.bus.on('scalechanging', relayout);
     this.bus.on('pagesloaded', relayout);
+    this.bus.on('updateviewarea', () => this.trim());
+    this.bus.on('pagerendered', () => this.trim());
     let shown = this.container.clientWidth > 0;
-    new ResizeObserver(() => {
+    const resize = new ResizeObserver(() => {
       const now = this.container.clientWidth > 0;
       if (now && !shown && this.doc) {
         const v = this.viewer.currentScaleValue;
@@ -84,7 +93,9 @@ export class PdfPane {
       }
       shown = now;
       relayout();
-    }).observe(this.container);
+    });
+    resize.observe(this.container);
+    signal.addEventListener('abort', () => resize.disconnect(), { once: true });
     this.bindZoom();
     this.bindSelection();
     this.bindRegion();
@@ -94,7 +105,7 @@ export class PdfPane {
       clearTimeout(this.keepTimer);
       this.keepTimer = setTimeout(() => this.keepPlace(), 120);
     }, { passive: true });
-    window.addEventListener('pagehide', () => this.keepPlace());
+    window.addEventListener('pagehide', () => this.keepPlace(), { signal });
   }
 
   async find(query, { again = false, previous = false } = {}) {
@@ -182,25 +193,53 @@ export class PdfPane {
   }
 
   destroy() {
-    this.keepPlace(); this.map?.destroy(); this.doc?.destroy(); this.host.innerHTML = ''; this.host.classList.remove('with-map'); }
+    this.keepPlace();
+    this.life.abort();
+    for (const timer of [this.keepTimer, this.layoutTimer, this.glowTimer]) clearTimeout(timer);
+    this.map?.destroy();
+    const doc = this.doc;
+    this.release();
+    void doc?.destroy();
+    this.host.innerHTML = '';
+    this.host.classList.remove('with-map');
+  }
+
+  release() {
+    this.viewer?.setDocument(null);
+    this.link?.setDocument(null, null);
+    this.doc = null;
+    this.tokens = null;
+    this.texts = null;
+    this.textsJob = null;
+    this.outline = [];
+    this.pageLabels = null;
+    this.version = -1;
+  }
+
+  trim(keep = memoryPolicy().pdfPages) {
+    const views = this.viewer?._pages;
+    if (!keep || !views?.length || !this.doc) return;
+    const shown = [...(this.viewer._getVisiblePages().ids ?? [])];
+    const drawn = views.filter((v) => v.renderingState === RENDERED).map((v) => v.id);
+    for (const id of farPages(drawn, shown, keep)) views[id - 1].destroy();
+  }
 
   async sleep() {
     await this.ready;
-    if (this.asleep || this.loading || !this.doc) return;
+    this.drowsy = true;
+    if (this.loading) await this.loading;
+    if (!this.drowsy || this.asleep || !this.doc) return;
     this.keepPlace();
     this.asleep = true;
     this.wanted = this.version;
     const doc = this.doc;
-    this.viewer.setDocument(null);
-    this.link.setDocument(null, null);
     this.map.setDocument(null);
-    this.doc = null;
-    this.tokens = null;
-    this.version = -1;
+    this.release();
     await doc.destroy();
   }
 
   async wake() {
+    this.drowsy = false;
     if (!this.asleep) return;
     this.asleep = false;
     const v = this.wanted;
@@ -265,7 +304,9 @@ export class PdfPane {
     let data;
     try { data = new Uint8Array(await filesApi.readPdf(this.project)); } catch (e) { this.showEmpty(getT().pdf.empty); return; }
     this.showEmpty('');
+    if (this.life.signal.aborted) return;
     const doc = await pdfjsLib.getDocument({ data }).promise;
+    if (this.life.signal.aborted) { void doc.destroy(); return; }
     const old = this.doc;
     const snap = first ? null : snapshotVisible(c, this.wrap);
     this.doc = doc;
@@ -273,6 +314,7 @@ export class PdfPane {
     const tokensP = extractTokens(doc, pdfjsLib.Util).catch(() => null);
     this.pageLabels = await doc.getPageLabels().catch(() => null);
     this.outline = await this.buildOutline(doc).catch(() => []);
+    if (this.life.signal.aborted) return;
     const loaded = this.once('pagesloaded');
     if (!first) this.keepPlace();
     this.settled = false;
@@ -563,7 +605,7 @@ export class PdfPane {
       const x = Math.max(0, Math.min(e.clientX - r.left, r.width));
       const y = Math.max(0, Math.min(e.clientY - r.top, r.height));
       Object.assign(drag.box.style, { left: `${Math.min(x, drag.x0)}px`, top: `${Math.min(y, drag.y0)}px`, width: `${Math.abs(x - drag.x0)}px`, height: `${Math.abs(y - drag.y0)}px` });
-    });
+    }, { signal: this.life.signal });
     window.addEventListener('mouseup', async () => {
       if (!drag) return;
       const { pageEl, box } = drag;
@@ -585,7 +627,7 @@ export class PdfPane {
         const page = Number(pageEl.dataset.pageNumber);
         this.showBubble(false, { text: text || getT().pdf.pageRef(this.pageLabel(page) || String(page)), page, clientY: r.top + sel.y });
       }
-    });
+    }, { signal: this.life.signal });
   }
 
   async textInRegion(pageNum, rect) {

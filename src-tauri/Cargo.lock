@@ -3399,6 +3399,7 @@ dependencies = [
  "flate2",
  "ignore",
  "ironcalc",
+ "libc",
  "libsqlite3-sys",
  "notify",
  "objc2",
@@ -3421,6 +3422,7 @@ dependencies = [
  "tungstenite",
  "ureq",
  "uuid",
+ "windows-sys 0.61.2",
  "zip",
  "zstd",
 ]

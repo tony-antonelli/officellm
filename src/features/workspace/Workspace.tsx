@@ -10,6 +10,7 @@ import { loadAgents, useAgents, WRITER } from '../../shared/agents';
 import { useT } from '../../shared/i18n';
 import { llmName } from '../../shared/llm';
 import { useRetained } from '../../shared/retained';
+import { useTabHold } from '../../shared/tabHold';
 import { usePeople, useSync } from '../../shared/sync';
 import ShareMenu from '../sync/SyncButton';
 import { usePackage } from '../packages/usePackage';
@@ -86,6 +87,7 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
   const [draftAgent, setDraftAgent] = useRetained(`draft-agent:${path}`, WRITER);
   const [convAgents, setConvAgents] = useState<Record<string, string>>({});
   const agents = useAgents();
+  useTabHold(build?.status === 'building');
   const [pending, setPending] = useState<Pending | null>(null);
   const { split, startDrag } = useSplit();
   const panel = usePanel();

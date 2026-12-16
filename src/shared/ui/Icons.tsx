@@ -54,6 +54,7 @@ export const IVersion = (p: P) => <svg {...base(p)}><circle cx="4.8" cy="3.6" r=
 export const IBox = (p: P) => <svg {...base(p)}><path d="M2.5 5 8 2.3 13.5 5v6L8 13.7 2.5 11z" /><path d="M2.5 5 8 7.7 13.5 5M8 7.7v6M5.2 3.6l5.6 2.8" /></svg>;
 export const IMail = (p: P) => <svg {...base(p)}><rect x="2" y="3.5" width="12" height="9" rx="1.2" /><path d="m2.5 4.5 5.5 4.2 5.5-4.2" /></svg>;
 export const IKey = (p: P) => <svg {...base(p)}><circle cx="5.3" cy="10.7" r="2.8" /><path d="m7.3 8.7 5.4-5.4M10.6 5.4l1.6 1.6M11.9 4.1l1.3 1.3" /></svg>;
+export const IMemory = (p: P) => <svg {...base(p)}><rect x="1.8" y="4.5" width="12.4" height="6.5" rx="1.2" /><path d="M4.8 7v1.6M8 7v1.6M11.2 7v1.6M4 11v2M6.7 11v2M9.3 11v2M12 11v2" /></svg>;
 export const IServer = (p: P) => <svg {...base(p)}><rect x="2.5" y="2.5" width="11" height="4.5" rx="1" /><rect x="2.5" y="9" width="11" height="4.5" rx="1" /><path d="M5 4.75h.1M5 11.25h.1" /></svg>;
 export const ITerminal = (p: P) => <svg {...base(p)}><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="1.4" /><path d="m4.6 6.3 2 1.7-2 1.7M8.4 10h3" /></svg>;
 export const IVerified = (p: P) => <svg {...base(p)}><path d="m8 1.8 1.6 1.2 2-.1.6 1.9 1.6 1.2-.7 1.9.7 1.9-1.6 1.2-.6 1.9-2-.1L8 14.2l-1.6-1.2-2 .1-.6-1.9-1.6-1.2.7-1.9-.7-1.9 1.6-1.2.6-1.9 2 .1z" /><path d="m5.8 8 1.5 1.5 2.9-3" /></svg>;
