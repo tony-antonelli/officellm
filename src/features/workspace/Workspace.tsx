@@ -409,6 +409,7 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
   const exportDoc = async () => {
     const slides = m.kind === 'slides';
     const sheets = m.kind === 'sheets';
+    if (pdf.current) { pdf.current.openExport(); return; }
     const ext = sheets ? 'xlsx' : slides ? 'html' : 'pdf';
     const dest = await save({ title: sheets ? t.sheets.exportTitle : slides ? t.slides.exportTitle : t.pdf.exportTitle, defaultPath: `${m.name}.${ext}`, filters: [{ name: ext.toUpperCase(), extensions: [ext] }] });
     if (!dest) return;

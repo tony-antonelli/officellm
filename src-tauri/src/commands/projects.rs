@@ -1,13 +1,15 @@
 use base64::Engine;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
-use tauri::State;
+use tauri::{AppHandle, Emitter, State};
 
 use super::AppState;
 use crate::application::projects::{NewProject, ProjectCommand};
 use crate::domain::catalog::{DocType, FileStat, Recent, SourceFile, Template, TemplatePreview};
 use crate::domain::project::{Conversation, Manifest, Suggestion};
 use crate::error::AppResult;
+use crate::infrastructure::doc_export::{self, Format, Picture, Prepared};
+use crate::infrastructure::runtimes;
 use crate::infrastructure::docx_latex::{self, Converted};
 use crate::infrastructure::system::default_projects_dir;
 
@@ -342,6 +344,53 @@ pub async fn save_attachment(
 pub async fn export_pdf(s: State<'_, AppState>, path: String, dest: String) -> AppResult<()> {
     let s = s.inner().clone();
     super::off_ui(move || s.projects.export_pdf(Path::new(&path), Path::new(&dest))).await
+}
+
+#[tauri::command]
+pub async fn export_doc_source(
+    s: State<'_, AppState>,
+    path: String,
+    dest: String,
+) -> AppResult<()> {
+    let s = s.inner().clone();
+    super::off_ui(move || {
+        let dir = Path::new(&path);
+        let m = s.projects.manifest(dir)?;
+        doc_export::source_zip(dir, m.main_file(), &m.name, Path::new(&dest))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn export_doc_prepare(
+    app: AppHandle,
+    s: State<'_, AppState>,
+    path: String,
+) -> AppResult<Prepared> {
+    let s = s.inner().clone();
+    super::off_ui(move || {
+        let dir = Path::new(&path);
+        let m = s.projects.manifest(dir)?;
+        if runtimes::managed("pandoc").is_none()
+            || runtimes::installed_version("pandoc").as_deref() != Some(runtimes::PANDOC_VERSION)
+        {
+            runtimes::install("pandoc", &|p| {
+                let _ = app.emit("runtime-progress", p);
+            })?;
+        }
+        doc_export::prepare(dir, m.main_file())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn export_doc_finish(
+    id: String,
+    format: Format,
+    pictures: Vec<Picture>,
+    dest: String,
+) -> AppResult<Vec<String>> {
+    super::off_ui(move || doc_export::finish(&id, format, &pictures, Path::new(&dest))).await
 }
 
 #[tauri::command]

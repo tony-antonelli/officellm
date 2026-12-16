@@ -126,7 +126,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             item(
                 app,
                 "export",
-                tr!("Xuất PDF / HTML…", "Export PDF / HTML…"),
+                tr!("Xuất…", "Export…"),
                 Some("CmdOrCtrl+E"),
             )?,
             item(

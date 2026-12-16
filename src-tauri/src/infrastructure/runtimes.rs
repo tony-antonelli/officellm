@@ -246,6 +246,54 @@ fn opencode_source() -> AppResult<Source> {
     })
 }
 
+pub const PANDOC_VERSION: &str = "3.14";
+
+fn pandoc_asset() -> Option<(&'static str, &'static str, u64)> {
+    Some(match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("macos", "aarch64") => (
+            "pandoc-3.14-arm64-macOS.zip",
+            "58d6593884fec9d4424b641b92503c316d9c36decb2891ff8d73ae74dd3b6304",
+            43712865,
+        ),
+        ("macos", "x86_64") => (
+            "pandoc-3.14-x86_64-macOS.zip",
+            "891708579061e7b1c1a6ce0df30ebb3cb2b6d0ca045ed3c8554ab830c1e0c270",
+            27490795,
+        ),
+        ("windows", _) => (
+            "pandoc-3.14-windows-x86_64.zip",
+            "0144b96e8c7b023fd382ec5ef5bdc475e873f1019d6fa72502492df2c9a94a3b",
+            43614099,
+        ),
+        ("linux", "x86_64") => (
+            "pandoc-3.14-linux-amd64.tar.gz",
+            "c5f4720cdefb3f7bdc5d07202ef579feef0d1370773c873804dd8fdaa8c4f1b8",
+            36635549,
+        ),
+        ("linux", "aarch64") => (
+            "pandoc-3.14-linux-arm64.tar.gz",
+            "c692f3d78a415741bbbac4cdbbbe26fa7edca1f43d2301b982fbf4009cc8cf7f",
+            39208196,
+        ),
+        _ => return None,
+    })
+}
+
+fn pandoc_source() -> AppResult<Source> {
+    let (name, sha256, size) = pandoc_asset().ok_or_else(unsupported)?;
+    Ok(Source {
+        version: PANDOC_VERSION.into(),
+        url: format!("https://github.com/jgm/pandoc/releases/download/{PANDOC_VERSION}/{name}"),
+        sha256: sha256.into(),
+        size,
+        pack: if name.ends_with(".zip") {
+            Pack::Zip(exe("pandoc"))
+        } else {
+            Pack::TarGz("pandoc".into())
+        },
+    })
+}
+
 pub fn installed_version(id: &str) -> Option<String> {
     let v = std::fs::read_to_string(ROOT.get()?.join(id).join("version")).ok()?;
     Some(v.trim().to_string())
@@ -343,6 +391,7 @@ pub fn install(id: &str, progress: &dyn Fn(Progress)) -> AppResult<PathBuf> {
         "claude" => claude_source(&http)?,
         "copilot" => copilot_source(&http)?,
         "opencode" => opencode_source()?,
+        "pandoc" => pandoc_source()?,
         _ => return Err(unsupported()),
     };
     std::fs::create_dir_all(&root).map_err(fail)?;

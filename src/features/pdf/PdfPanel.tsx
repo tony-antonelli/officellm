@@ -6,6 +6,8 @@ import { useT } from '../../shared/i18n';
 import type { BuildState, Comment, Peer } from '../../shared/types';
 import { createPortal } from 'react-dom';
 import { PdfPane } from './pdfpane.js';
+import { exportDoc, type DocFormat } from './exportDoc';
+import { IS_WEB } from '../../shared/platform';
 import MarginComments, { type MarginDraft, type MarginLayout } from '../collab/MarginComments';
 import { IChevron, IClose, IExport, IMinus, IPlus, IPointer, IRefresh, IRegion, ISearch } from '../../shared/ui/Icons';
 import { useTabActive, useTabActiveRef } from '../../shared/ui/TabContext';
@@ -14,7 +16,7 @@ const SLEEP_MS = 2 * 60_000;
 
 export type PdfComment = { file: string | null; line: number; quote: string; page: number; y: number };
 
-export type PdfHandle = { pane: () => PdfPane | null; goToPage: (n: number) => void; find: (q: string) => void; cite: (tries: string[], page?: number | null) => Promise<boolean> };
+export type PdfHandle = { openExport: () => void; pane: () => PdfPane | null; goToPage: (n: number) => void; find: (q: string) => void; cite: (tries: string[], page?: number | null) => Promise<boolean> };
 
 export default forwardRef<PdfHandle, {
   path: string; name: string; build: BuildState | null; onAttach: (a: any, update?: boolean) => void;
@@ -35,6 +37,11 @@ export default forwardRef<PdfHandle, {
   const [region, setRegion] = useState(false);
   const side = useRef<HTMLElement>(null);
   const [note, setNote] = useState('');
+  const noteTimer = useRef(0);
+  const [busy, setBusy] = useState(false);
+  const [exportAt, setExportAt] = useState<{ x: number; y: number } | null>(null);
+  const exportBtn = useRef<HTMLButtonElement>(null);
+  const openExportRef = useRef(() => {});
   const [finding, setFinding] = useState(false);
   const [query, setQuery] = useState('');
   const [found, setFound] = useState<{ current: number; total: number; state: number | null }>({ current: 0, total: 0, state: null });
@@ -86,6 +93,7 @@ export default forwardRef<PdfHandle, {
   }, [focus?.nonce, layout]);
 
   useImperativeHandle(ref, () => ({
+    openExport: () => openExportRef.current(),
     pane: () => pane.current,
     goToPage: (n: number) => {
       const v = (pane.current as unknown as { viewer?: { pagesCount: number; scrollPageIntoView: (o: { pageNumber: number }) => void } } | null)?.viewer;
@@ -176,13 +184,44 @@ export default forwardRef<PdfHandle, {
     return () => window.removeEventListener('keydown', k);
   }, []);
 
-  const exportPdf = async () => {
-    const dest = await save({ title: t.pdf.exportTitle, defaultPath: `${name}.pdf`, filters: [{ name: 'PDF', extensions: ['pdf'] }] });
-    if (!dest) return;
-    try { await filesApi.exportPdf(path, dest); setNote(t.pdf.exported(dest.split('/').pop() || dest)); }
-    catch (e) { setNote(String(e)); }
-    setTimeout(() => setNote(''), 4000);
+  const say = (text: string, ms = 4000) => {
+    clearTimeout(noteTimer.current);
+    setNote(text);
+    noteTimer.current = window.setTimeout(() => setNote(''), ms);
   };
+  const hold = (text: string) => { clearTimeout(noteTimer.current); setNote(text); };
+  const exportAs = async (title: string, label: string, ext: string, run: (dest: string) => Promise<string[] | void>) => {
+    if (busy) return;
+    const dest = await save({ title, defaultPath: `${name}.${ext}`, filters: [{ name: label, extensions: [ext] }] });
+    if (!dest) return;
+    setBusy(true);
+    try {
+      const warnings = (await run(dest)) || [];
+      say([t.pdf.exported(dest.split(/[\\/]/).pop() || dest), ...warnings].join(' · '), warnings.length ? 10_000 : 4000);
+    } catch (e) { say(String(e), 10_000); }
+    finally { setBusy(false); }
+  };
+  const exportPdf = () => exportAs(t.pdf.exportTitle, 'PDF', 'pdf', (dest) => filesApi.exportPdf(path, dest));
+  const exportSource = () => exportAs(t.pdf.sourceTitle, 'ZIP', 'zip', (dest) => filesApi.exportDocSource(path, dest));
+  const convert = (format: DocFormat) =>
+    exportAs(format === 'docx' ? t.pdf.wordTitle : t.pdf.markdownTitle, format === 'docx' ? 'Word' : 'Markdown', format, (dest) =>
+      exportDoc(path, format, dest, (s) => hold(s.kind === 'download' ? t.pdf.gettingPandoc(s.percent) : t.pdf.converting)));
+  const openExport = () => {
+    if (busy) return;
+    if (IS_WEB) { void exportPdf(); return; }
+    const r = exportBtn.current?.getBoundingClientRect();
+    if (r) setExportAt((v) => (v ? null : { x: Math.max(8, r.right - 240), y: r.bottom + 4 }));
+  };
+  openExportRef.current = openExport;
+  useEffect(() => {
+    if (!exportAt) return;
+    const close = () => setExportAt(null);
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
+    window.addEventListener('mousedown', close);
+    window.addEventListener('keydown', key);
+    return () => { window.removeEventListener('mousedown', close); window.removeEventListener('keydown', key); };
+  }, [exportAt]);
+  const pick = (run: () => Promise<void>) => () => { setExportAt(null); void run(); };
 
   const st = build?.status || 'idle';
   const info = st === 'building' ? build?.reason : build?.finishedAt ? `${(build.durationMs / 1000).toFixed(1)} s · ${new Date(build.finishedAt).toLocaleTimeString(t.locale)}` : '';
@@ -210,7 +249,7 @@ export default forwardRef<PdfHandle, {
       {statusSlot && visible && createPortal(zoomBar, statusSlot)}
       <header className="pdf-toolbar" data-tauri-drag-region>
         {(st === 'building' || st === 'error') && <span className={`pill ${st}`}><span className="pill-dot" />{t.pdf.status[st] || st}</span>}
-        <span className="muted ellipsis">{note || (st === 'building' ? info : '')}</span>
+        <span className="muted ellipsis" title={note || undefined}>{note || (st === 'building' ? info : '')}</span>
         <span className="spacer" data-tauri-drag-region />
         <button className={`icon-btn ${finding ? 'on' : ''}`} onClick={() => (finding ? closeFind() : openFind())} title={t.pdf.findTip}><ISearch /></button>
         <div className="seg">
@@ -219,8 +258,18 @@ export default forwardRef<PdfHandle, {
         </div>
         {!statusSlot && <span className="page-info">{page}</span>}
         <button className="icon-btn" onClick={() => buildApi.now(path)} title={t.pdf.rebuild}><IRefresh /></button>
-        <button className="btn primary sm" onClick={exportPdf} title={t.pdf.exportTip}><IExport /> {t.pdf.exportTitle}</button>
+        <button ref={exportBtn} className="btn primary sm" disabled={busy} onMouseDown={(e) => e.stopPropagation()} onClick={openExport} title={IS_WEB ? t.pdf.exportPdfTip : t.pdf.exportTip}
+          aria-haspopup={IS_WEB ? undefined : 'menu'} aria-expanded={IS_WEB ? undefined : !!exportAt}>
+          <IExport /> {IS_WEB ? t.pdf.exportTitle : t.pdf.export} {!IS_WEB && <IChevron size={12} />}
+        </button>
       </header>
+      {exportAt && createPortal(
+        <div className="menu sl-menu sl-export" style={{ left: exportAt.x, top: exportAt.y }} onMouseDown={(e) => e.stopPropagation()}>
+          <button onClick={pick(exportPdf)}><span>{t.pdf.asPdf}</span><small>{t.pdf.asPdfNote}</small></button>
+          <button onClick={pick(exportSource)}><span>{t.pdf.asSource}</span><small>{t.pdf.asSourceNote}</small></button>
+          <button onClick={pick(() => convert('docx'))}><span>{t.pdf.asWord}</span><small>{t.pdf.asWordNote}</small></button>
+          <button onClick={pick(() => convert('md'))}><span>{t.pdf.asMarkdown}</span><small>{t.pdf.asMarkdownNote}</small></button>
+        </div>, document.body)}
       {finding && (
         <div className="pdf-find" role="search">
           <ISearch size={13} />

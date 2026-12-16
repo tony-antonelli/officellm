@@ -26,6 +26,8 @@ export const projectsApi = {
   history: (path: string, conv: string) => invoke<LogEntry[]>('read_history', { path, conv }),
 };
 
+export type DocPicture = { data: string; width: number };
+
 export const filesApi = {
   readPdf: (path: string) => invoke<ArrayBuffer>('read_pdf', { path }),
   sources: (path: string) => invoke<SourceFile[]>('read_tex_files', { path }),
@@ -33,6 +35,10 @@ export const filesApi = {
   writeSource: (path: string, file: string, text: string) => invoke<void>('write_source', { path, file, text }),
   saveAttachment: (path: string, name: string, base64: string) => invoke<string>('save_attachment', { path, name, base64 }),
   exportPdf: (path: string, dest: string) => invoke<void>('export_pdf', { path, dest }),
+  exportDocSource: (path: string, dest: string) => invoke<void>('export_doc_source', { path, dest }),
+  exportDocPrepare: (path: string) => invoke<{ id: string; figures: string | null }>('export_doc_prepare', { path }),
+  exportDocFinish: (id: string, format: 'docx' | 'md', pictures: DocPicture[], dest: string) =>
+    invoke<string[]>('export_doc_finish', { id, format, pictures, dest }),
   exportSlidesPdf: (path: string, dest: string) => invoke<void>('export_slides_pdf', { path, dest }),
   exportSheetsXlsx: (path: string, dest: string) => invoke<void>('export_sheets_xlsx', { path, dest }),
   importSheets: (path: string, src: string) => invoke<string[]>('import_sheets', { path, src }),

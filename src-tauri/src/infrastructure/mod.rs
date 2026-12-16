@@ -5,6 +5,7 @@ pub mod catalog;
 pub mod cloud_api;
 pub mod code_map;
 pub mod db;
+pub mod doc_export;
 pub mod doc_text;
 pub mod dock;
 pub mod docx_latex;
