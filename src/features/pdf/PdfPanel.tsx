@@ -12,6 +12,7 @@ import MarginComments, { type MarginDraft, type MarginLayout } from '../collab/M
 import { IChevron, IClose, IExport, IMinus, IPlus, IPointer, IRefresh, IRegion, ISearch } from '../../shared/ui/Icons';
 import { useTabActive, useTabActiveRef } from '../../shared/ui/TabContext';
 import { memoryPolicy, onMemoryRelease, useAway } from '../../shared/memory';
+import { useTabHold } from '../../shared/tabHold';
 
 export type PdfComment = { file: string | null; line: number; quote: string; page: number; y: number };
 
@@ -39,6 +40,7 @@ export default forwardRef<PdfHandle, {
   const [note, setNote] = useState('');
   const noteTimer = useRef(0);
   const [busy, setBusy] = useState(false);
+  useTabHold(busy);
   const [exportAt, setExportAt] = useState<{ x: number; y: number } | null>(null);
   const exportBtn = useRef<HTMLButtonElement>(null);
   const openExportRef = useRef(() => {});
