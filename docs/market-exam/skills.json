@@ -1,0 +1,12 @@
+{
+  "source": "skills",
+  "skills": {
+    "soan-de": {
+      "title": "Soạn và rà đề kiểm tra, đề thi",
+      "summary": "Soạn đề tiếng Việt theo ma trận, tự giải, kiểm tra đáp án và lập hướng dẫn chấm.",
+      "tags": ["giáo viên", "đề thi", "ma trận", "đáp án", "hướng dẫn chấm"],
+      "docTypes": ["exam"],
+      "languages": ["vi"]
+    }
+  }
+}

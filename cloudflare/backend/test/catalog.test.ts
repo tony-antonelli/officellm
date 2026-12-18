@@ -18,8 +18,9 @@ describe('catalog', () => {
     const res = await call('/v1/market/catalog');
     expect(res.status).toBe(200);
     const body = (await res.json()) as Catalog;
-    expect(body.docTypes.map((d) => d.id)).toEqual(['thesis', 'report', 'paper', 'essay', 'defense', 'talk']);
+    expect(body.docTypes.map((d) => d.id)).toEqual(['thesis', 'report', 'paper', 'essay', 'exam', 'defense', 'talk']);
     expect(body.docTypes[0]).toMatchObject({ kind: 'docs', label: { vi: 'Đồ án, khoá luận', en: 'Thesis' } });
+    expect(body.docTypes.find((d) => d.id === 'exam')).toMatchObject({ kind: 'docs', label: { vi: 'Đề kiểm tra, đề thi', en: 'Tests and exams' } });
     expect(body.templates).toEqual([]);
   });
 

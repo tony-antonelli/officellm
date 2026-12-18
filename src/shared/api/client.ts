@@ -35,6 +35,7 @@ export const filesApi = {
   writeSource: (path: string, file: string, text: string) => invoke<void>('write_source', { path, file, text }),
   saveAttachment: (path: string, name: string, base64: string) => invoke<string>('save_attachment', { path, name, base64 }),
   exportPdf: (path: string, dest: string) => invoke<void>('export_pdf', { path, dest }),
+  exportExamTeacherPdf: (path: string, dest: string) => invoke<void>('export_exam_teacher_pdf', { path, dest }),
   exportDocSource: (path: string, dest: string) => invoke<void>('export_doc_source', { path, dest }),
   exportDocPrepare: (path: string) => invoke<{ id: string; figures: string | null }>('export_doc_prepare', { path }),
   exportDocFinish: (id: string, format: 'docx' | 'md', pictures: DocPicture[], dest: string) =>

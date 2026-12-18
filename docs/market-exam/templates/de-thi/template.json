@@ -1,0 +1,10 @@
+{
+  "id": "de-thi",
+  "name": "Đề kiểm tra có đáp án",
+  "description": "Mẫu tiếng Việt có câu trắc nghiệm, tự luận, ma trận và hướng dẫn chấm.",
+  "kind": "docs",
+  "main": "main.tex",
+  "docTypes": ["exam"],
+  "skills": ["soan-de"],
+  "languages": ["vi"]
+}

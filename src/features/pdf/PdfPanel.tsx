@@ -20,11 +20,12 @@ export type PdfHandle = { openExport: () => void; pane: () => PdfPane | null; go
 
 export default forwardRef<PdfHandle, {
   path: string; name: string; build: BuildState | null; onAttach: (a: any, update?: boolean) => void;
+  exam?: boolean;
   onSource: (s: { file: string; line: number }) => void;
   canComment?: boolean; fallbackFile?: string | null; notes?: Comment[]; onChanged?: () => void; statusSlot?: HTMLElement | null;
   focus?: { id: string; nonce: number } | null; onFocused?: (found: boolean) => void;
   onPageNumber?: (n: number) => void; viewers?: Peer[]; viewPage?: number; onJump?: (p: Peer) => void; joining?: boolean;
-}>(function PdfPanel({ path, name, build, onAttach, onSource, canComment, fallbackFile, notes, onChanged, statusSlot, focus, onFocused, onPageNumber, viewers = [], viewPage = 0, onJump, joining }, ref) {
+}>(function PdfPanel({ path, name, build, onAttach, onSource, exam, canComment, fallbackFile, notes, onChanged, statusSlot, focus, onFocused, onPageNumber, viewers = [], viewPage = 0, onJump, joining }, ref) {
   const pageNumberRef = useRef(onPageNumber);
   pageNumberRef.current = onPageNumber;
   const t = useT();
@@ -40,6 +41,15 @@ export default forwardRef<PdfHandle, {
   const [note, setNote] = useState('');
   const noteTimer = useRef(0);
   const [busy, setBusy] = useState(false);
+  const [teacherCopy, setTeacherCopy] = useState<string | null>(null);
+  useEffect(() => {
+    if (!exam || IS_WEB) return;
+    let active = true;
+    filesApi.inspectPaths(path, ['giao-vien.tex']).then(([file]) => {
+      if (active) setTeacherCopy(file?.exists && !file.isDir ? path : null);
+    }).catch(() => { if (active) setTeacherCopy(null); });
+    return () => { active = false; };
+  }, [exam, path, build?.finishedAt]);
   useTabHold(busy);
   const [exportAt, setExportAt] = useState<{ x: number; y: number } | null>(null);
   const exportBtn = useRef<HTMLButtonElement>(null);
@@ -197,9 +207,9 @@ export default forwardRef<PdfHandle, {
     noteTimer.current = window.setTimeout(() => setNote(''), ms);
   };
   const hold = (text: string) => { clearTimeout(noteTimer.current); setNote(text); };
-  const exportAs = async (title: string, label: string, ext: string, run: (dest: string) => Promise<string[] | void>) => {
+  const exportAs = async (title: string, label: string, ext: string, run: (dest: string) => Promise<string[] | void>, fileName = name) => {
     if (busy) return;
-    const dest = await save({ title, defaultPath: `${name}.${ext}`, filters: [{ name: label, extensions: [ext] }] });
+    const dest = await save({ title, defaultPath: `${fileName}.${ext}`, filters: [{ name: label, extensions: [ext] }] });
     if (!dest) return;
     setBusy(true);
     try {
@@ -208,7 +218,10 @@ export default forwardRef<PdfHandle, {
     } catch (e) { say(String(e), 10_000); }
     finally { setBusy(false); }
   };
-  const exportPdf = () => exportAs(t.pdf.exportTitle, 'PDF', 'pdf', (dest) => filesApi.exportPdf(path, dest));
+  const exportPdf = () => exportAs(exam ? t.pdf.examStudent : t.pdf.exportTitle, 'PDF', 'pdf',
+    (dest) => filesApi.exportPdf(path, dest), exam ? `${name} - ${t.pdf.examStudentName}` : name);
+  const exportTeacher = () => exportAs(t.pdf.examTeacher, 'PDF', 'pdf',
+    (dest) => filesApi.exportExamTeacherPdf(path, dest), `${name} - ${t.pdf.examTeacherName}`);
   const exportSource = () => exportAs(t.pdf.sourceTitle, 'ZIP', 'zip', (dest) => filesApi.exportDocSource(path, dest));
   const convert = (format: DocFormat) =>
     exportAs(format === 'docx' ? t.pdf.wordTitle : t.pdf.markdownTitle, format === 'docx' ? 'Word' : 'Markdown', format, (dest) =>
@@ -272,8 +285,9 @@ export default forwardRef<PdfHandle, {
       </header>
       {exportAt && createPortal(
         <div className="menu sl-menu sl-export" style={{ left: exportAt.x, top: exportAt.y }} onMouseDown={(e) => e.stopPropagation()}>
-          <button onClick={pick(exportPdf)}><span>{t.pdf.asPdf}</span><small>{t.pdf.asPdfNote}</small></button>
-          <button onClick={pick(exportSource)}><span>{t.pdf.asSource}</span><small>{t.pdf.asSourceNote}</small></button>
+          <button onClick={pick(exportPdf)}><span>{exam ? t.pdf.examStudent : t.pdf.asPdf}</span><small>{exam ? t.pdf.examStudentNote : t.pdf.asPdfNote}</small></button>
+          {exam && teacherCopy === path && <button onClick={pick(exportTeacher)}><span>{t.pdf.examTeacher}</span><small>{t.pdf.examTeacherNote}</small></button>}
+          <button onClick={pick(exportSource)}><span>{t.pdf.asSource}</span><small>{exam && teacherCopy === path ? t.pdf.examSourceNote : t.pdf.asSourceNote}</small></button>
           <button onClick={pick(() => convert('docx'))}><span>{t.pdf.asWord}</span><small>{t.pdf.asWordNote}</small></button>
           <button onClick={pick(() => convert('md'))}><span>{t.pdf.asMarkdown}</span><small>{t.pdf.asMarkdownNote}</small></button>
         </div>, document.body)}

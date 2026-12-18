@@ -6,8 +6,9 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const content = resolve(here, '../../../content/cloudflare/backend/scripts');
-const config = JSON.parse(readFileSync(join(content, 'market-templates.json'), 'utf8'));
+const configPath = resolve(process.argv.find((a) => a.startsWith('--config='))?.slice(9) ?? join(here, '../../../content/cloudflare/backend/scripts/market-templates.json'));
+const content = dirname(configPath);
+const config = JSON.parse(readFileSync(configPath, 'utf8'));
 const source = resolve(content, config.source);
 const api = (process.env.MARKET_API ?? process.argv[2] ?? '').replace(/\/$/, '');
 const token = process.env.ADMIN_TOKEN ?? '';
@@ -16,7 +17,7 @@ const dryRun = process.argv.includes('--dry-run') || !!out;
 const only = process.argv.filter((a) => a.startsWith('--only=')).map((a) => a.slice(7));
 
 if (!dryRun && (!api || !token)) {
-  console.error('usage: MARKET_API=<url> ADMIN_TOKEN=<token> node scripts/publish-templates.mjs [--dry-run] [--only=<id>] [--out=<dir>]');
+  console.error('usage: MARKET_API=<url> ADMIN_TOKEN=<token> node scripts/publish-templates.mjs [--config=<file>] [--dry-run] [--only=<id>] [--out=<dir>]');
   process.exit(1);
 }
 

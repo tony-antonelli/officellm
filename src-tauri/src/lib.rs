@@ -388,6 +388,7 @@ pub fn run() {
             commands::projects::write_source,
             commands::projects::save_attachment,
             commands::projects::export_pdf,
+            commands::projects::export_exam_teacher_pdf,
             commands::projects::save_export,
             commands::projects::export_doc_source,
             commands::projects::export_doc_prepare,

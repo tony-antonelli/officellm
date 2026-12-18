@@ -347,6 +347,21 @@ pub async fn export_pdf(s: State<'_, AppState>, path: String, dest: String) -> A
 }
 
 #[tauri::command]
+pub async fn export_exam_teacher_pdf(
+    s: State<'_, AppState>,
+    path: String,
+    dest: String,
+) -> AppResult<()> {
+    let s = s.inner().clone();
+    super::off_ui(move || {
+        let dir = Path::new(&path);
+        let m = s.projects.manifest(dir)?;
+        crate::infrastructure::tectonic::export_exam_teacher_pdf(dir, &m, Path::new(&dest))
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn export_doc_source(
     s: State<'_, AppState>,
     path: String,

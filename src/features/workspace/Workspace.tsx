@@ -526,6 +526,7 @@ export default function Workspace({ path, llms, onHome, onMeta, onView, restore,
             canComment={shared && !joining} notes={notes} onChanged={() => setCommentRev((n) => n + 1)}
             onPageNumber={setViewPage} goTo={slideGo} viewers={viewers} viewPage={viewPage} onJump={jumpTo} />
           : <PdfPanel ref={pdf} path={path} name={m.name} build={build} onAttach={attachFromPdf}
+            exam={m.kind === 'docs' && m.main === 'main.tex' && (m.template === 'de-thi' || m.docTypes?.includes('exam'))}
             onSource={(s) => openSource(s.file, s.line)} canComment={shared && !joining} statusSlot={statusSlot} fallbackFile={focusFile ?? m?.main ?? null} notes={notes} onChanged={() => setCommentRev((n) => n + 1)}
             focus={pdfFocus} onFocused={(found) => { if (!found) showInList(); }} onPageNumber={setViewPage} viewers={viewers} viewPage={viewPage} onJump={jumpTo} joining={joining} />}
         {float.state === 'open' && (
