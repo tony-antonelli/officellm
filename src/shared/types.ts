@@ -245,3 +245,6 @@ export type ErrorEntry = {
 
 export type MemoryPart = 'app' | 'view' | 'graphics' | 'ai' | 'build' | 'other';
 export type MemoryUsage = { total: number; parts: { part: MemoryPart; bytes: number; count: number }[] };
+
+export type ControlStatus = 'off' | 'signin' | 'connecting' | 'online' | 'offline';
+export type ControlState = { enabled: boolean; status: ControlStatus; name: string; link: string | null; phones: number };

@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import type { AppEnv } from '../env';
 import { requireUser, revokeAllSessions } from '../sessions';
+import { kickDevices } from '../devices';
 import { findUser, identitiesOf } from '../users';
 import { limitsFor } from '../limits';
 import { deleteAllFiles } from './files';
@@ -33,6 +34,7 @@ me.delete('/', async (c) => {
   await deleteAllFiles(c.env, user.id);
   await deleteOwnedProjects(c.env, user.id);
   await revokeAllSessions(c.env, user.id);
+  await kickDevices(c.env, user.id);
   await c.env.DB.prepare('DELETE FROM users WHERE id = ?').bind(user.id).run();
   return c.body(null, 204);
 });

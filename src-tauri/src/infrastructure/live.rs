@@ -30,14 +30,18 @@ enum Wire {
     },
 }
 
-pub fn ws_url(base: &str, id: &str, device: &str) -> String {
-    let base = if let Some(rest) = base.strip_prefix("https://") {
+pub fn socket_base(base: &str) -> String {
+    if let Some(rest) = base.strip_prefix("https://") {
         format!("wss://{rest}")
     } else if let Some(rest) = base.strip_prefix("http://") {
         format!("ws://{rest}")
     } else {
         base.to_string()
-    };
+    }
+}
+
+pub fn ws_url(base: &str, id: &str, device: &str) -> String {
+    let base = socket_base(base);
     let device: String = device
         .chars()
         .map(|c| {

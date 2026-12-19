@@ -544,6 +544,10 @@ impl ProjectService {
         Ok(self.compilers.for_kind(m.kind())?.output(dir, &m))
     }
 
+    pub fn output_file(&self, dir: &Path) -> AppResult<PathBuf> {
+        self.pdf_path(dir)
+    }
+
     pub fn pdf_bytes(&self, dir: &Path) -> AppResult<Vec<u8>> {
         self.store
             .read_bytes(&self.pdf_path(dir)?)

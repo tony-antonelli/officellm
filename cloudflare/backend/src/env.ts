@@ -5,6 +5,7 @@ export type Bindings = {
   ROOMS: DurableObjectNamespace;
   REMOTES: DurableObjectNamespace;
   SHARE_REMOTES: RateLimit;
+  DEVICES: DurableObjectNamespace;
   PUBLIC_URL?: string;
   SHARE_URL?: string;
   WEB_URL?: string;

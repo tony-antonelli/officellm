@@ -10,7 +10,7 @@ import { resetSettings, updateSettings, useSettings, type Lang, type Theme } fro
 import type { AppUpdateInfo, Llm, UiInfo } from '../../shared/types';
 import { appUpdateApi, uiApi } from '../../shared/api/client';
 import {
-  ICheck, IClose, ICpu, IDatabase, IFolder, IGlobe, IInfo, IKey, ILaptop, IMail, IMemory, ISearch, IServer, ISignOut, ISkill, IPlug,
+  ICheck, IClose, ICpu, IDatabase, IFolder, IGlobe, IInfo, IKey, ILaptop, IMail, IMemory, ISearch, IServer, ISignOut, ISkill, IPhone, IPlug,
   IMoon, IRefresh, IRestore, ISpark, ISun, ITerminal, IUser,
 } from '../../shared/ui/Icons';
 import type { SettingsPage } from '../../shared/ui/SettingsContext';
@@ -20,6 +20,7 @@ import SkillsManager from '../skills/SkillsManager';
 import PluginsManager from '../plugins/PluginsManager';
 import DeveloperPage from './DeveloperPage';
 import MemoryPage from './MemoryPage';
+import RemotePage from './RemotePage';
 import { Card, RadioMark, Row, Section } from './parts';
 import { IS_WEB } from '../../shared/platform';
 
@@ -53,6 +54,7 @@ const nav = (t: Dict): NavGroup[] => [
     items: [
       { id: 'appearance', label: t.settings.pageAppearance, icon: <ISun size={16} />, keywords: 'theme dark light giao diện tối sáng appearance', scope: 'device' },
       { id: 'language', label: t.settings.pageLanguage, icon: <IGlobe size={16} />, keywords: 'language ngôn ngữ tiếng việt english', scope: 'device' },
+      { id: 'remote', label: t.settings.pageRemote, icon: <IPhone size={16} />, keywords: 'remote control phone điều khiển từ xa điện thoại qr link online offline', scope: 'device' },
       { id: 'memory', label: t.settings.pageMemory, icon: <IMemory size={16} />, keywords: 'memory ram bộ nhớ giải phóng tiết kiệm giới hạn tab ngủ', scope: 'device' },
       { id: 'data', label: t.settings.pageData, icon: <IDatabase size={16} />, keywords: 'data storage dữ liệu lưu trữ', scope: 'device' },
       { id: 'about', label: t.settings.pageAbout, icon: <IInfo size={16} />, keywords: 'about version phiên bản giới thiệu', scope: 'device' },
@@ -61,7 +63,7 @@ const nav = (t: Dict): NavGroup[] => [
   },
 ];
 
-const WEB_HIDDEN = new Set(['llms', 'memory', 'developer']);
+const WEB_HIDDEN = new Set(['llms', 'remote', 'memory', 'developer']);
 
 function ScopeBadge({ scope }: { scope: Scope }) {
   const s = useT().settings;
@@ -306,6 +308,7 @@ function AboutPage() {
 const DESCRIPTIONS = (t: Dict): Partial<Record<SettingsPage, string>> => ({
   account: t.settings.descAccount,
   llms: t.settings.descLlms,
+  remote: t.settings.descRemote,
   memory: t.settings.descMemory,
   data: t.settings.descData,
   about: t.settings.descAbout,
@@ -412,6 +415,7 @@ export default function SettingsDialog({ llms, detecting, onRedetect, page, onPa
               {current.id === 'llms' && <LlmsPage llms={llms} detecting={detecting} onRedetect={onRedetect} />}
               {current.id === 'appearance' && <AppearancePage />}
               {current.id === 'language' && <LanguagePage />}
+              {current.id === 'remote' && <RemotePage />}
               {current.id === 'memory' && <MemoryPage />}
               {current.id === 'data' && <DataPage onReset={onClose} />}
               {current.id === 'about' && <AboutPage />}

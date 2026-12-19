@@ -15,6 +15,7 @@ import { shared } from './routes/shared';
 import { notifications } from './routes/notifications';
 import { agentProxy } from './routes/agent';
 import { remote, remotePage } from './routes/remote';
+import { devices } from './routes/devices';
 import { free } from './routes/free';
 import { LOGO_PNG } from './logo';
 
@@ -69,6 +70,7 @@ app.route('/v1/free', free);
 app.route('/v1/shared', shared);
 app.route('/v1/remote', remote);
 app.route('/r', remotePage);
+app.route('/v1/devices', devices);
 app.route('/admin/market', marketAdmin);
 app.route('/admin/market', catalogAdmin);
 app.route('/admin/market', pluginsAdmin);
@@ -90,5 +92,6 @@ app.onError((err, c) => {
 
 export { ProjectRoom } from './room';
 export { RemoteRoom } from './remote';
+export { DeviceHub } from './devices';
 
 export default app;

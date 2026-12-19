@@ -20,8 +20,8 @@
     { "binding": "BUCKET", "bucket_name": "officellm-files" }
   ],
   "ratelimits": [{ "name": "SHARE_REMOTES", "namespace_id": "4101", "simple": { "limit": 20, "period": 60 } }],
-  "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "ProjectRoom" }, { "name": "REMOTES", "class_name": "RemoteRoom" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ProjectRoom"] }, { "tag": "v2", "new_sqlite_classes": ["RemoteRoom"] }],
+  "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "ProjectRoom" }, { "name": "REMOTES", "class_name": "RemoteRoom" }, { "name": "DEVICES", "class_name": "DeviceHub" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ProjectRoom"] }, { "tag": "v2", "new_sqlite_classes": ["RemoteRoom"] }, { "tag": "v3", "new_sqlite_classes": ["DeviceHub"] }],
   "env": {
     "staging": {
       "name": "officellm-api-staging",
@@ -46,8 +46,8 @@
         { "binding": "BUCKET", "bucket_name": "officellm-files-staging" }
       ],
       "ratelimits": [{ "name": "SHARE_REMOTES", "namespace_id": "4102", "simple": { "limit": 20, "period": 60 } }],
-      "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "ProjectRoom" }, { "name": "REMOTES", "class_name": "RemoteRoom" }] },
-      "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ProjectRoom"] }, { "tag": "v2", "new_sqlite_classes": ["RemoteRoom"] }],
+      "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "ProjectRoom" }, { "name": "REMOTES", "class_name": "RemoteRoom" }, { "name": "DEVICES", "class_name": "DeviceHub" }] },
+      "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ProjectRoom"] }, { "tag": "v2", "new_sqlite_classes": ["RemoteRoom"] }, { "tag": "v3", "new_sqlite_classes": ["DeviceHub"] }],
       "services": [{ "binding": "RUNTIME", "service": "officellm-runtime-staging" }]
     },
     "production": {
@@ -76,8 +76,8 @@
         { "binding": "BUCKET", "bucket_name": "officellm-files-production" }
       ],
       "ratelimits": [{ "name": "SHARE_REMOTES", "namespace_id": "4103", "simple": { "limit": 20, "period": 60 } }],
-      "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "ProjectRoom" }, { "name": "REMOTES", "class_name": "RemoteRoom" }] },
-      "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ProjectRoom"] }, { "tag": "v2", "new_sqlite_classes": ["RemoteRoom"] }]
+      "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "ProjectRoom" }, { "name": "REMOTES", "class_name": "RemoteRoom" }, { "name": "DEVICES", "class_name": "DeviceHub" }] },
+      "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ProjectRoom"] }, { "tag": "v2", "new_sqlite_classes": ["RemoteRoom"] }, { "tag": "v3", "new_sqlite_classes": ["DeviceHub"] }]
     }
   }
 }

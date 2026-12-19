@@ -4,6 +4,7 @@ import { useSettings } from '../../shared/settings';
 import { onChatEvent } from '../../shared/api/events';
 import type { ChatEvent, FileRef, LogEntry, TurnOptions } from '../../shared/types';
 import { displayAssets, type Display } from './attachments';
+import { onAppSignal } from '../../shared/appActions';
 import { drawEvent, editedText, editsProjectSource } from './threadEvents';
 import { Thread, setProjectRoot } from './thread.js';
 
@@ -103,6 +104,12 @@ export function useChatSessions(opts: {
         optsRef.current.onTurnEnd();
         break;
     }
+  }), [path]);
+
+  useEffect(() => onAppSignal((a) => {
+    if (a.type !== 'prompt' || a.path !== path) return;
+    const s = stores.current.get(a.conv);
+    if (s?.loaded) s.thread.user(a.text, [], []);
   }), [path]);
 
   const adoptDraft = (conv: string) => {

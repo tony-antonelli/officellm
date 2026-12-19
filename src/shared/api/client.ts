@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
-import type { Account, AccountState, CiteCheck, CiteRequest, LearnSource, StudyItem, ErrorEntry, Suggestion, AppDownload, AppRelease, AppUpdateInfo, Agent, AgentDraft, DocType, AgentSession, AuthProvider, BuildState, BlameRange, ChangedFile, CloudProject, CloudVersionInfo, Comment, Page, TimelineEntry, Conversation, FileDiff, FileRef, FileStat, InstalledPlugin, InstalledSkill, EmailInvite, Invite, InviteInfo, Invitee, InvitePreview, MarketPlugin, PluginContributions, PluginOutcome, PluginScope, Llm, LogEntry, Manifest, MarketSkill, Members, Peer, ProjectCommand, Recent, RuntimeChoices, SetupItem, SharePreview, SkillScope, SourceFile, SyncRole, SyncStatus, Template, TemplatePreview, TurnOptions, PackageOpened, UiInfo, UiOutcome, VersionSummary, EventPage, Notices, NotifyPrefs, RuntimeStatus, ApiProtocol, ApiProvider, ApiProviders, OllamaSetup, MemoryUsage } from '../types';
+import type { Account, AccountState, CiteCheck, CiteRequest, LearnSource, StudyItem, ErrorEntry, Suggestion, AppDownload, AppRelease, AppUpdateInfo, Agent, AgentDraft, DocType, AgentSession, AuthProvider, BuildState, BlameRange, ChangedFile, CloudProject, CloudVersionInfo, Comment, Page, TimelineEntry, Conversation, FileDiff, FileRef, FileStat, InstalledPlugin, InstalledSkill, EmailInvite, Invite, InviteInfo, Invitee, InvitePreview, MarketPlugin, PluginContributions, PluginOutcome, PluginScope, Llm, LogEntry, Manifest, MarketSkill, Members, Peer, ProjectCommand, Recent, RuntimeChoices, SetupItem, SharePreview, SkillScope, SourceFile, SyncRole, SyncStatus, Template, TemplatePreview, TurnOptions, PackageOpened, UiInfo, UiOutcome, VersionSummary, EventPage, Notices, NotifyPrefs, RuntimeStatus, ApiProtocol, ApiProvider, ApiProviders, OllamaSetup, MemoryUsage, ControlState } from '../types';
 
 export const projectsApi = {
   listRecent: () => invoke<Recent[]>('list_recent'),
@@ -49,6 +49,12 @@ export const filesApi = {
   slideAssets: (path: string, files: string[]) => invoke<Record<string, string>>('slide_assets', { path, files }),
   stat: (paths: string[]) => invoke<FileStat[]>('file_info', { paths }),
   inspectPaths: (path: string, inputs: string[]) => invoke<FileStat[]>('inspect_paths', { path, inputs }),
+};
+
+export const controlApi = {
+  state: () => invoke<ControlState>('control_state'),
+  set: (a: { on?: boolean; name?: string }) => invoke<ControlState>('control_set', a),
+  renew: () => invoke<ControlState>('control_renew'),
 };
 
 export type RemoteRoom = { host: string; url: string; socket: string };

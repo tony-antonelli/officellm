@@ -8,6 +8,7 @@ pub mod learn;
 pub mod plugins;
 pub mod projects;
 pub mod registry;
+pub mod remote_control;
 pub mod scope;
 pub mod setup;
 pub mod skills;
@@ -18,6 +19,8 @@ pub mod tools;
 
 #[cfg(test)]
 mod flow_tests;
+#[cfg(test)]
+mod remote_tests;
 #[cfg(test)]
 mod sync_tests;
 #[cfg(test)]

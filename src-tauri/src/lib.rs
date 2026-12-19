@@ -32,6 +32,7 @@ use application::history::HistoryService;
 use application::plugins::PluginService;
 use application::projects::ProjectService;
 use application::registry::{Compilers, Hosts};
+use application::remote_control::{RemoteControl, RemoteTap};
 use application::skills::SkillService;
 use application::tools::AppTools;
 use commands::AppState;
@@ -64,14 +65,14 @@ fn bundled_root(app: &tauri::AppHandle) -> PathBuf {
     }
 }
 
-fn compose(app: &tauri::AppHandle) -> AppState {
+fn compose(app: &tauri::AppHandle) -> (AppState, Arc<RemoteControl>) {
     infrastructure::reels::init_assets(bundled_root(app).join("reels"));
     commands::allow_dir(app, &bundled_root(app));
     let samples = std::env::temp_dir().join("officellm-voice-samples");
     let _ = std::fs::create_dir_all(&samples);
     commands::allow_dir(app, &samples);
     let store = Arc::new(FsProjectStore::default());
-    let sink = Arc::new(TauriEvents::new(app.clone()));
+    let sink = Arc::new(RemoteTap::new(Arc::new(TauriEvents::new(app.clone()))));
     let compilers = Compilers::default()
         .with(Arc::new(TectonicCompiler))
         .with(Arc::new(SlidesCompiler))
@@ -106,7 +107,7 @@ fn compose(app: &tauri::AppHandle) -> AppState {
         data_dir.join("plugins"),
     ));
     let accounts = Arc::new(AccountService::new(
-        db,
+        db.clone(),
         cloud.clone(),
         Arc::new(LoopbackListener),
         Arc::new(BrowserOpener::new(app.clone())),
@@ -167,7 +168,7 @@ fn compose(app: &tauri::AppHandle) -> AppState {
         Arc::new(FsHistoryStore),
         history.clone(),
         cloud,
-        sink,
+        sink.clone(),
         Arc::new(move || token_src.token()),
         Arc::new(move |dir: &std::path::Path| busy_src.running_in(dir)),
         Arc::new(NotifyWatcher),
@@ -183,7 +184,25 @@ fn compose(app: &tauri::AppHandle) -> AppState {
         projects_dir: default_projects_dir(),
         assistant_dir: data_dir.join("assistant"),
     });
-    AppState {
+    let control_src = accounts.clone();
+    let control_ui = app.clone();
+    let ready_src = sync.clone();
+    let control = RemoteControl::new(application::remote_control::Deps {
+        db,
+        projects: projects.clone(),
+        chats: chats.clone(),
+        builds: builds.clone(),
+        ready: Arc::new(move |dir| ready_src.ensure_ready(dir).map(|_| dir.to_path_buf())),
+        tap: sink,
+        token: Arc::new(move || control_src.token()),
+        dial: Arc::new(infrastructure::device_hub::dial),
+        pack: Arc::new(infrastructure::device_hub::pack),
+        tell: Arc::new(move |v| {
+            let _ = tauri::Emitter::emit(&control_ui, "app-action", v);
+        }),
+        default_name: infrastructure::system::computer_name(),
+    });
+    let state = AppState {
         projects,
         builds,
         chats,
@@ -196,7 +215,8 @@ fn compose(app: &tauri::AppHandle) -> AppState {
         sync,
         tools,
         data_dir,
-    }
+    };
+    (state, control)
 }
 
 pub(crate) fn focus_main(app: &tauri::AppHandle) {
@@ -308,7 +328,7 @@ pub fn run() {
         .on_menu_event(infrastructure::menu::forward)
         .setup(move |app| {
             infrastructure::menu::frameless(app.handle());
-            let state = compose(app.handle());
+            let (state, control) = compose(app.handle());
             if let Err(e) = state.ensure_tools() {
                 eprintln!("officellm mcp: {e}");
             }
@@ -329,6 +349,21 @@ pub fn run() {
                     .projects
                     .use_packer(Arc::new(infrastructure::packages::HubPacker(hub.clone())));
             }
+            let packages = hub.clone();
+            control.use_packages(Arc::new(move |file| {
+                match packages.open(file, false)? {
+                    infrastructure::packages::Opened::Ready { path, .. } => Ok(path.into()),
+                    infrastructure::packages::Opened::Locked { holder, .. } => {
+                        Err(error::AppError::msg(tr!(
+                            "Dự án đang mở trên {}.",
+                            "The project is open on {}.",
+                            holder
+                        )))
+                    }
+                }
+            }));
+            control.start();
+            app.manage(control);
             app.manage(hub);
             let early = EARLY_OPENS
                 .lock()
@@ -433,6 +468,9 @@ pub fn run() {
             commands::chat::chat_permission,
             commands::chat::chat_stop,
             commands::chat::chat_running,
+            commands::remote_control::control_state,
+            commands::remote_control::control_set,
+            commands::remote_control::control_renew,
             commands::history::history_list,
             commands::history::history_files,
             commands::history::history_diff,

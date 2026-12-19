@@ -207,6 +207,19 @@ impl BuildService {
         })
     }
 
+    pub fn watched(&self, project: &str) -> bool {
+        self.watches.lock().unwrap().contains_key(project)
+    }
+
+    pub fn current(&self, project: &str) -> BuildState {
+        let st = self.queue(project).lock().unwrap().state.clone();
+        BuildState {
+            project: project.to_string(),
+            version: self.pdf_version(Path::new(project)),
+            ..st
+        }
+    }
+
     pub fn unwatch(&self, project: &str) {
         self.watches.lock().unwrap().remove(project);
     }

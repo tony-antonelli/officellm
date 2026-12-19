@@ -18,6 +18,7 @@
   function next() { if (!ctl || !ctl.next()) show(at + 1, false); }
   function prev() { if (!ctl || !ctl.prev()) show(at - 1, true); }
   window.addEventListener('resize', fit);
+  if (window.ResizeObserver) new ResizeObserver(fit).observe(document.documentElement);
   document.addEventListener('keydown', function (e) {
     if (['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'Enter'].indexOf(e.key) >= 0) { e.preventDefault(); next(); }
     else if (['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace'].indexOf(e.key) >= 0) { e.preventDefault(); prev(); }

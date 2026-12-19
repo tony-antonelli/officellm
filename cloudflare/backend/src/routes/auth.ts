@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { randomToken, safeEqual, sha256Base64Url } from '../crypto';
+import { kickDevices } from '../devices';
 import type { AppEnv, Bindings } from '../env';
 import { configuredProviders, isProvider, PROVIDERS, type ProviderId } from '../providers';
 import { createSession, requireUser, revokeSession } from '../sessions';
@@ -114,5 +115,6 @@ auth.post('/exchange', async (c) => {
 
 auth.post('/logout', requireUser, async (c) => {
   await revokeSession(c.env, c.get('sessionId'));
+  await kickDevices(c.env, c.get('user').id, c.get('sessionId'));
   return c.body(null, 204);
 });

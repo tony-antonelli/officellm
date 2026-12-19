@@ -33,8 +33,8 @@ use crate::ports::{ProjectStore, SkillArchive, SkillMarket};
 use crate::shared::now_ms;
 
 #[derive(Default)]
-struct Collect {
-    chat: Mutex<Vec<(String, ChatEvent)>>,
+pub(super) struct Collect {
+    pub(super) chat: Mutex<Vec<(String, ChatEvent)>>,
     builds: Mutex<Vec<BuildState>>,
 }
 
@@ -50,10 +50,10 @@ impl EventSink for Collect {
 type Env = Vec<(String, String)>;
 
 #[derive(Default)]
-struct FakeLlm {
+pub(super) struct FakeLlm {
     seen: Arc<Mutex<Vec<String>>>,
     envs: Arc<Mutex<Vec<Env>>>,
-    options: Arc<Mutex<Vec<TurnOptions>>>,
+    pub(super) options: Arc<Mutex<Vec<TurnOptions>>>,
     notes: Arc<Mutex<Vec<String>>>,
 }
 
@@ -123,7 +123,7 @@ impl AgentRuntime for FakeLlm {
     }
 }
 
-struct NoMarket;
+pub(super) struct NoMarket;
 impl SkillMarket for NoMarket {
     fn list(&self, _: &str) -> AppResult<Vec<MarketSkill>> {
         Ok(vec![])
@@ -133,7 +133,7 @@ impl SkillMarket for NoMarket {
     }
 }
 
-fn wait_until(what: &str, timeout: Duration, mut ok: impl FnMut() -> bool) {
+pub(super) fn wait_until(what: &str, timeout: Duration, mut ok: impl FnMut() -> bool) {
     let start = Instant::now();
     while !ok() {
         assert!(start.elapsed() < timeout, "hết giờ chờ: {what}");

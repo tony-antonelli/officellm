@@ -7,6 +7,7 @@ pub mod code_map;
 pub mod db;
 pub mod doc_export;
 pub mod doc_text;
+pub mod device_hub;
 pub mod dock;
 pub mod docx_latex;
 pub mod download_feed;

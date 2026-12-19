@@ -623,6 +623,21 @@ impl ChatService {
         Ok(())
     }
 
+    pub fn waiting(&self, conv: &str) -> Vec<(String, String, Value)> {
+        self.shared
+            .turns
+            .lock()
+            .unwrap()
+            .get(conv)
+            .map(|t| {
+                t.pending
+                    .iter()
+                    .map(|(id, (tool, input))| (id.clone(), tool.clone(), input.clone()))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     pub fn forget(&self, dir: &Path, conv: &str) {
         let _ = self.agents.sessions.forget(dir, conv);
     }

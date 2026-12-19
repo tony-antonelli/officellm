@@ -286,6 +286,26 @@ pub fn version_of(bin: &Path) -> String {
         .unwrap_or_default()
 }
 
+pub fn computer_name() -> String {
+    let shown = |program: &str, args: &[&str]| {
+        let out = std::process::Command::new(program)
+            .args(args)
+            .output()
+            .ok()?;
+        let name = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        (out.status.success() && !name.is_empty()).then_some(name)
+    };
+    let name = if cfg!(windows) {
+        std::env::var("COMPUTERNAME").ok()
+    } else if cfg!(target_os = "macos") {
+        shown("/usr/sbin/scutil", &["--get", "ComputerName"])
+    } else {
+        shown("hostname", &[])
+    };
+    name.filter(|n| !n.trim().is_empty())
+        .unwrap_or_else(|| "OfficeLLM".into())
+}
+
 pub fn default_projects_dir() -> PathBuf {
     dirs::document_dir()
         .unwrap_or_else(|| dirs::home_dir().unwrap_or_default())

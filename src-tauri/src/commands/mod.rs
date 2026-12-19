@@ -8,6 +8,7 @@ pub mod packages;
 pub mod plugins;
 pub mod projects;
 pub mod reels;
+pub mod remote_control;
 pub mod runtimes;
 pub mod settings;
 pub mod skills;
