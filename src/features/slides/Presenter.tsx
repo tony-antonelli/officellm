@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { useT } from '../../shared/i18n';
@@ -10,6 +10,21 @@ import SlideFrame from './SlideFrame';
 import { useWheelStep } from './useWheelStep';
 
 export type PresenterControl = { next: () => void; prev: () => void };
+
+function noteParts(text: string): ReactNode[] {
+  if (!text) return [];
+  const out: ReactNode[] = [];
+  const re = /==([^\n]+?)==/g;
+  let last = 0;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text))) {
+    if (m.index > last) out.push(text.slice(last, m.index));
+    out.push(<mark key={m.index}>{m[1]}</mark>);
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return out;
+}
 
 export default function Presenter({ data, dir, start, phone, control, onView, onClose }: {
   data: DeckData; dir: string; start: number; phone: RemotePhase; control: RefObject<PresenterControl | null>;
@@ -132,7 +147,7 @@ export default function Presenter({ data, dir, start, phone, control, onView, on
       {notes && (
         <div className="presenter-notes">
           <strong>{t.notes}</strong>
-          <p>{slide.notes || t.noNotes}</p>
+          <p>{slide.notes ? noteParts(slide.notes) : t.noNotes}</p>
         </div>
       )}
       {toast && <div className={`remote-toast ${toast}`} role="status"><i />{toast === 'on' ? t.remoteOn : t.remoteOff}</div>}

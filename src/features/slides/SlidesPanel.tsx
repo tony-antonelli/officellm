@@ -116,6 +116,7 @@ export default function SlidesPanel({ path, m, build, onAttach, onSource, canCom
   const [stageW, setStageW] = useState(640);
   const stageRef = useRef<HTMLDivElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
+  const stripRef = useRef<HTMLOListElement>(null);
   const docRef = useRef<Document | null>(null);
   const currentFile = useRef<string | null>(null);
   const live = useTabActiveRef();
@@ -156,6 +157,15 @@ export default function SlidesPanel({ path, m, build, onAttach, onSource, canCom
   const slide = slides[current];
   useEffect(() => { currentFile.current = slide?.file || null; }, [slide?.file]);
   useEffect(() => { onPageNumber?.(current + 1); }, [current]);
+  useEffect(() => {
+    const strip = stripRef.current;
+    const thumb = strip?.querySelector<HTMLElement>('.sl-thumb.on');
+    if (!strip || !thumb) return;
+    const sr = strip.getBoundingClientRect();
+    const tr = thumb.getBoundingClientRect();
+    if (tr.top < sr.top) strip.scrollTop += tr.top - sr.top - 10;
+    else if (tr.bottom > sr.bottom) strip.scrollTop += tr.bottom - sr.bottom + 10;
+  }, [current, loaded, slides.length]);
   useEffect(() => { if (goTo && goTo.page >= 1 && goTo.page <= slides.length) setCurrent(goTo.page - 1); }, [goTo?.nonce]);
   useEffect(() => { setPlayKey((k) => k + 1); setPicked(null); setDraft(null); }, [current]);
 
@@ -172,6 +182,13 @@ export default function SlidesPanel({ path, m, build, onAttach, onSource, canCom
     onPrev: () => (control.current ? control.current.prev() : step(-1)),
   });
   const start = () => { setSetup(false); if (remote.phase !== 'on') setPhoneOn(false); setPresenting(true); };
+  const onPresenterView = useCallback((v: RemoteView) => {
+    setShownView(v);
+    const file = ready[v.at]?.file;
+    if (!file) return;
+    const i = slides.findIndex((x) => x.file === file);
+    if (i >= 0) setCurrent(i);
+  }, [ready, slides]);
   const present = () => { if (remote.phase === 'on') return start(); setPhoneOn(true); setSetup(true); };
   const closeSetup = useCallback(() => { setSetup(false); if (remote.phase !== 'on') setPhoneOn(false); }, [remote.phase]);
 
@@ -474,7 +491,7 @@ export default function SlidesPanel({ path, m, build, onAttach, onSource, canCom
       </header>
       {data.error && !joining && <div className="build-errors">{s.deckError(data.error)}</div>}
       <div className="sl-body">
-        <ol className="sl-strip" tabIndex={0} onKeyDown={onStripKey} aria-label={s.title}>
+        <ol className="sl-strip" ref={stripRef} tabIndex={0} onKeyDown={onStripKey} aria-label={s.title}>
           {thumbs.map((x, i) => (
             <li key={`${x.file}-${i}`}
               className={`sl-thumb ${i === current ? 'on' : ''} ${dragFrom === i ? 'dragging' : ''} ${dropAt === i ? 'drop-before' : ''} ${dropAt === slides.length && i === slides.length - 1 ? 'drop-after' : ''}`}
@@ -550,7 +567,7 @@ export default function SlidesPanel({ path, m, build, onAttach, onSource, canCom
         </div>
       )}
       {setup && <RemoteCard phase={remote.phase} url={remote.url} onRenew={remote.renew} onStart={start} onClose={closeSetup} />}
-      {presenting && <Presenter data={data} dir={path} phone={remote.phase} control={control} onView={setShownView} start={Math.max(0, slides.filter((x, i) => i < current && !x.missing).length)}
+      {presenting && <Presenter data={data} dir={path} phone={remote.phase} control={control} onView={onPresenterView} start={Math.max(0, slides.filter((x, i) => i < current && !x.missing).length)}
         onClose={(at) => { setPresenting(false); setShownView(null); const live = slides.filter((x) => !x.missing); const f = live[at]?.file; if (f) setCurrent(slides.findIndex((x) => x.file === f)); }} />}
     </section>
   );

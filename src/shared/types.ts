@@ -120,7 +120,7 @@ export type Comment = {
   mentions: Mention[]; reactions: Reaction[]; resolved: boolean; createdAt: number; updatedAt: number;
 };
 export type Mention = { kind: 'user' | 'agent'; id: string; name: string };
-export type Reaction = { emoji: string; count: number; mine: boolean };
+export type Reaction = { emoji: string; count: number; mine: boolean; users: Author[] };
 export type NotifyKind = 'mention' | 'reply' | 'comment' | 'reaction';
 export type Notice = {
   id: string; kind: NotifyKind; projectId: string | null; projectName: string; commentId: string | null;

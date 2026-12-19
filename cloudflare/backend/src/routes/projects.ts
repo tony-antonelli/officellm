@@ -569,24 +569,33 @@ projects.post('/:id/seen', async (c) => {
 });
 
 type CommentRow = { id: string; author_id: string; author_name: string | null; parent_id: string | null; path: string; line: number; quote: string; body: string; resolved: number; created_at: number; updated_at: number };
-type ReactionRow = { comment_id: string; emoji: string; user_id: string };
+type ReactionRow = { comment_id: string; emoji: string; user_id: string; user_name: string | null };
+type ReactionSummary = { emoji: string; count: number; mine: boolean; users: { id: string; name: string }[] };
 
 const REACTIONS = ['👍', '❤️', '😄', '🎉', '👀', '✅', '🙏', '🔥'];
 
 function reactionsOf(rows: ReactionRow[], me: string) {
-  const by = new Map<string, Map<string, { count: number; mine: boolean }>>();
+  const by = new Map<string, Map<string, { count: number; mine: boolean; users: Map<string, string> }>>();
   for (const r of rows) {
     const per = by.get(r.comment_id) ?? new Map();
-    const cur = per.get(r.emoji) ?? { count: 0, mine: false };
-    per.set(r.emoji, { count: cur.count + 1, mine: cur.mine || r.user_id === me });
+    const cur = per.get(r.emoji) ?? { count: 0, mine: false, users: new Map<string, string>() };
+    cur.count += 1;
+    cur.mine = cur.mine || r.user_id === me;
+    if (!cur.users.has(r.user_id)) cur.users.set(r.user_id, r.user_name ?? '');
+    per.set(r.emoji, cur);
     by.set(r.comment_id, per);
   }
-  return (id: string) => [...(by.get(id) ?? new Map()).entries()]
+  return (id: string): ReactionSummary[] => [...(by.get(id) ?? new Map()).entries()]
     .sort((a, b) => REACTIONS.indexOf(a[0]) - REACTIONS.indexOf(b[0]))
-    .map(([emoji, v]) => ({ emoji, count: v.count, mine: v.mine }));
+    .map(([emoji, v]) => ({
+      emoji,
+      count: v.count,
+      mine: v.mine,
+      users: [...v.users.entries()].map(([id, name]) => ({ id, name })),
+    }));
 }
 
-const describeComment = (r: CommentRow, reactions: { emoji: string; count: number; mine: boolean }[] = []) => ({
+const describeComment = (r: CommentRow, reactions: ReactionSummary[] = []) => ({
   id: r.id,
   author: { id: r.author_id, name: r.author_name ?? '' },
   parentId: r.parent_id,
@@ -618,14 +627,14 @@ async function readComment(env: Bindings, projectId: string, cid: string) {
 async function reactionsFor(env: Bindings, ids: string[], me: string) {
   if (ids.length === 0) return reactionsOf([], me);
   const rows = await env.DB.prepare(
-    `SELECT comment_id, emoji, user_id FROM comment_reactions WHERE comment_id IN (${ids.map(() => '?').join(',')})`,
+    `SELECT r.comment_id, r.emoji, r.user_id, u.name AS user_name FROM comment_reactions r LEFT JOIN users u ON u.id = r.user_id WHERE r.comment_id IN (${ids.map(() => '?').join(',')}) ORDER BY r.created_at`,
   ).bind(...ids).all<ReactionRow>();
   return reactionsOf(rows.results, me);
 }
 
 async function projectReactions(env: Bindings, projectId: string, me: string) {
   const rows = await env.DB.prepare(
-    'SELECT r.comment_id, r.emoji, r.user_id FROM comment_reactions r JOIN project_comments c ON c.id = r.comment_id WHERE c.project_id = ?',
+    'SELECT r.comment_id, r.emoji, r.user_id, u.name AS user_name FROM comment_reactions r JOIN project_comments c ON c.id = r.comment_id LEFT JOIN users u ON u.id = r.user_id WHERE c.project_id = ? ORDER BY r.created_at',
   ).bind(projectId).all<ReactionRow>();
   return reactionsOf(rows.results, me);
 }
