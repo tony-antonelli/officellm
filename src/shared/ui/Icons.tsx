@@ -65,6 +65,7 @@ export const IArrowLeft = (p: P) => <svg {...base(p)}><path d="M12.5 8h-9M7.5 4 
 export const IArrowRight = (p: P) => <svg {...base(p)}><path d="M3.5 8h9M8.5 4l4 4-4 4" /></svg>;
 export const ICode = (p: P) => <svg {...base(p)}><path d="M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5M9 3 7 13" /></svg>;
 export const IForward = (p: P) => <svg {...base(p)}><path d="M6.5 3.5 11 8l-4.5 4.5" /></svg>;
+export const IPhone = (p: P) => <svg {...base(p)}><rect x="4.5" y="1.75" width="7" height="12.5" rx="1.5" /><path d="M7.25 12h1.5" /></svg>;
 export const IPlay = (p: P) => <svg {...base(p)}><path d="M5 3.2v9.6a.5.5 0 0 0 .76.43l7.6-4.8a.5.5 0 0 0 0-.86l-7.6-4.8A.5.5 0 0 0 5 3.2Z" /></svg>;
 export const IPointer = (p: P) => <svg {...base(p)}><path d="M3.5 2.5 12.5 7l-3.8 1.2L7 12.2 3.5 2.5Z" /><path d="m8.7 8.2 3.3 3.3" /></svg>;
 export const IBolt = (p: P) => <svg {...base(p)}><path d="M8.8 1.8 3.5 9h4l-.8 5.2L12.5 7h-4Z" /></svg>;

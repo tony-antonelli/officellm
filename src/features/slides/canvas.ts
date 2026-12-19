@@ -1,3 +1,5 @@
+import { restoreOrigins } from './assets';
+
 export type Pin = { path: number[]; tag: string; props: Record<string, string> };
 export type Edit = (
   | { kind: 'style'; path: number[]; tag: string; props: Record<string, string> }
@@ -27,9 +29,9 @@ export function atPath(root: Element, path: number[]): Element | null {
 
 export function unresolve(html: string, dir: string) {
   const base = `${dir.replace(/\/+$/, '')}/`;
-  return html.replace(ASSET, (all, enc: string) => {
+  return restoreOrigins(html).replace(ASSET, (all, enc: string) => {
     let p = all;
-    try { p = decodeURIComponent(enc); } catch { return all; }
+    try { p = decodeURIComponent(enc.replace(/\?v=[^?]*$/, '')); } catch { return all; }
     if (!p.startsWith('/')) p = `/${p}`;
     return p.startsWith(base) ? p.slice(base.length) : all;
   });

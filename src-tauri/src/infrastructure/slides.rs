@@ -1,5 +1,6 @@
 use base64::Engine;
 use serde::Deserialize;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use crate::domain::build::CompileOutput;
@@ -65,6 +66,23 @@ fn data_url(dir: &Path, rel: &str) -> Option<String> {
         "data:{mime};base64,{}",
         base64::engine::general_purpose::STANDARD.encode(bytes)
     ))
+}
+
+pub(crate) fn asset_stamps(dir: &Path, files: &[String]) -> HashMap<String, String> {
+    files
+        .iter()
+        .filter_map(|rel| {
+            let path = super::history_store::safe_rel(dir, rel).ok()?;
+            let meta = std::fs::metadata(path).ok().filter(|m| m.is_file())?;
+            let at = meta
+                .modified()
+                .ok()?
+                .duration_since(std::time::UNIX_EPOCH)
+                .ok()?
+                .as_millis();
+            Some((rel.clone(), format!("{at:x}-{:x}", meta.len())))
+        })
+        .collect()
 }
 
 pub(crate) fn inline_assets(dir: &Path, html: &str) -> String {
@@ -389,6 +407,24 @@ mod tests {
         assert!(html.contains("href=\"https://x.y\""));
         assert!(html.contains("<title>T</title>"));
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn stamps_only_files_inside_the_project() {
+        let dir = std::env::temp_dir().join(format!("officellm-stamp-{}", crate::shared::new_id()));
+        std::fs::create_dir_all(dir.join("img")).unwrap();
+        std::fs::write(dir.join("img/a.png"), "x").unwrap();
+        let ask: Vec<String> = ["img/a.png", "img/late.png", "../x.png", "/etc/hosts", "img"]
+            .map(String::from)
+            .to_vec();
+        let first = asset_stamps(&dir, &ask);
+        assert_eq!(first.len(), 1);
+        std::fs::write(dir.join("img/a.png"), "longer").unwrap();
+        std::fs::write(dir.join("img/late.png"), "y").unwrap();
+        let second = asset_stamps(&dir, &ask);
+        assert_eq!(second.len(), 2);
+        assert_ne!(first["img/a.png"], second["img/a.png"]);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

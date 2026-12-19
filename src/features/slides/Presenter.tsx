@@ -1,15 +1,19 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { useT } from '../../shared/i18n';
-import { IBack, IClose, IForward } from '../../shared/ui/Icons';
+import { IBack, IClose, IForward, IPhone } from '../../shared/ui/Icons';
 import { SLIDE_H, SLIDE_W, transitionOf, type DeckData } from './deck';
 import type { Stage } from './motion';
+import type { RemotePhase, RemoteView } from './remote';
 import SlideFrame from './SlideFrame';
 import { useWheelStep } from './useWheelStep';
 
-export default function Presenter({ data, dir, start, onClose }: {
-  data: DeckData; dir: string; start: number; onClose: (at: number) => void;
+export type PresenterControl = { next: () => void; prev: () => void };
+
+export default function Presenter({ data, dir, start, phone, control, onView, onClose }: {
+  data: DeckData; dir: string; start: number; phone: RemotePhase; control: RefObject<PresenterControl | null>;
+  onView: (v: RemoteView) => void; onClose: (at: number) => void;
 }) {
   const t = useT().slides;
   const root = useRef<HTMLDivElement>(null);
@@ -19,6 +23,8 @@ export default function Presenter({ data, dir, start, onClose }: {
   const [notes, setNotes] = useState(false);
   const [black, setBlack] = useState(false);
   const [transition, setTransition] = useState('fade');
+  const [steps, setSteps] = useState({ at: 0, count: 0 });
+  const [toast, setToast] = useState<'on' | 'off' | null>(null);
   const stage = useRef<Stage | null>(null);
   const fromEnd = useRef(false);
   const atRef = useRef(at);
@@ -56,6 +62,7 @@ export default function Presenter({ data, dir, start, onClose }: {
     stage.current = s;
     s?.open(fromEnd.current);
     fromEnd.current = false;
+    if (s) setSteps({ at: s.at(), count: s.count });
   }, []);
 
   const go = useCallback((i: number, end = false) => {
@@ -63,17 +70,35 @@ export default function Presenter({ data, dir, start, onClose }: {
     fromEnd.current = end;
     setBlack(false);
     setAt(i);
+    setSteps({ at: 0, count: 0 });
   }, [slides.length]);
 
   const next = useCallback(() => {
-    if (stage.current?.next()) return;
+    if (stage.current?.next()) { setSteps({ at: stage.current.at(), count: stage.current.count }); return; }
     go(atRef.current + 1);
   }, [go]);
 
   const prev = useCallback(() => {
-    if (stage.current?.prev()) return;
+    if (stage.current?.prev()) { setSteps({ at: stage.current.at(), count: stage.current.count }); return; }
     go(atRef.current - 1, true);
   }, [go]);
+
+  useEffect(() => {
+    control.current = { next: () => { setBlack(false); next(); }, prev: () => { setBlack(false); prev(); } };
+    return () => { control.current = null; };
+  }, [control, next, prev]);
+  useEffect(() => { onView({ at, step: steps.at, steps: steps.count, black }); }, [at, steps, black, onView]);
+
+  const wasOn = useRef(phone === 'on');
+  useEffect(() => {
+    if (phone === 'on' && !wasOn.current) { wasOn.current = true; setToast('on'); }
+    else if ((phone === 'waiting' || phone === 'lost') && wasOn.current) { wasOn.current = false; setToast('off'); }
+  }, [phone]);
+  useEffect(() => {
+    if (!toast) return;
+    const id = window.setTimeout(() => setToast(null), 3500);
+    return () => window.clearTimeout(id);
+  }, [toast]);
 
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
@@ -101,7 +126,7 @@ export default function Presenter({ data, dir, start, onClose }: {
       onClick={(e) => { if ((e.target as HTMLElement).closest('.presenter-hud')) return; next(); }}
       onContextMenu={(e) => { e.preventDefault(); prev(); }}>
       <div className={`presenter-stage tr-${transition}`} key={at}>
-        <SlideFrame slide={slide} theme={data.theme} dir={dir} width={width} mode="present" onDoc={onDoc} onStage={onStage} />
+        <SlideFrame slide={slide} theme={data.theme} dir={dir} assets={data.assets} width={width} mode="present" onDoc={onDoc} onStage={onStage} />
       </div>
       {black && <div className="presenter-black" />}
       {notes && (
@@ -110,11 +135,14 @@ export default function Presenter({ data, dir, start, onClose }: {
           <p>{slide.notes || t.noNotes}</p>
         </div>
       )}
+      {toast && <div className={`remote-toast ${toast}`} role="status"><i />{toast === 'on' ? t.remoteOn : t.remoteOff}</div>}
+      {!toast && phone === 'on' && <span className="remote-dot" role="img" aria-label={t.remoteOn} title={t.remoteOn} />}
       <div className="presenter-hud">
         <button onClick={prev} title={t.prev}><IBack size={16} /></button>
         <span>{at + 1} / {slides.length}</span>
         <button onClick={next} title={t.next}><IForward size={16} /></button>
         <button className={notes ? 'on' : ''} onClick={() => setNotes((v) => !v)} title={t.notesKey}>{t.notes}</button>
+        {phone === 'on' && <span className="remote-state"><IPhone size={14} /><i />{t.remoteOnShort}</span>}
         <button onClick={() => onClose(at)} title={t.exitKey}><IClose size={16} /></button>
       </div>
     </div>,

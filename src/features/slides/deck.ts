@@ -2,17 +2,17 @@ import runtimeCss from '../../../resources/slides/runtime.css?raw';
 import { filesApi } from '../../shared/api/client';
 import { assetUrl } from '../../shared/format';
 import type { SourceFile } from '../../shared/types';
+import { assetRefs, rememberOrigin, rewriteRefs, type Assets } from './assets';
+import { readNotes } from './notes';
 
 export const SLIDE_W = 1920;
 export const SLIDE_H = 1080;
 
 export type Deck = { title: string; theme: string; slides: string[]; [key: string]: unknown };
 export type Slide = { file: string; html: string; notes: string; title: string; missing: boolean };
-export type DeckData = { deck: Deck | null; theme: string; slides: Slide[]; error: string; texts: Record<string, string> };
+export type DeckData = { deck: Deck | null; theme: string; slides: Slide[]; error: string; texts: Record<string, string>; assets: Assets };
 
-export const EMPTY_DECK: DeckData = { deck: null, theme: '', slides: [], error: '', texts: {} };
-
-const NOTES = /<aside\b[^>]*class="[^"]*\bnotes\b[^"]*"[^>]*>([\s\S]*?)<\/aside>/i;
+export const EMPTY_DECK: DeckData = { deck: null, theme: '', slides: [], error: '', texts: {}, assets: {} };
 
 const plain = (s: string) => s.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
 
@@ -36,22 +36,29 @@ export function parseDeck(files: SourceFile[], main: string): DeckData {
   const slides = deck.slides.map((file) => {
     const html = texts[file];
     if (html === undefined) return { file, html: '', notes: '', title: '', missing: true };
-    return { file, html, notes: plain(html.match(NOTES)?.[1] || ''), title: slideTitle(html), missing: false };
+    return { file, html, notes: readNotes(html), title: slideTitle(html), missing: false };
   });
-  return { deck, theme: deck.theme ? texts[deck.theme] || '' : '', slides, error: '', texts };
+  return { deck, theme: deck.theme ? texts[deck.theme] || '' : '', slides, error: '', texts, assets: {} };
 }
 
-const isRelative = (u: string) => !!u && !/^(#|\/|data:|[a-z][a-z0-9+.-]*:)/i.test(u);
-
-export function resolveAssets(text: string, dir: string) {
-  const fix = (u: string) => (isRelative(u.trim()) ? assetUrl(`${dir}/${u.trim().replace(/^\.\//, '')}`) : u);
-  return text
-    .replace(/(\s(?:src|href)=")([^"]*)(")/gi, (_, a, u, b) => a + fix(u) + b)
-    .replace(/(url\(\s*["']?)([^"')]+)(["']?\s*\))/gi, (_, a, u, b) => a + fix(u) + b);
+export async function loadAssets(path: string, data: DeckData): Promise<Assets> {
+  const files = assetRefs([data.theme, ...data.slides.map((x) => x.html)]);
+  if (!files.length) return {};
+  const found = await filesApi.slideAssets(path, files).catch(() => ({}) as Assets);
+  for (const [file, at] of Object.entries(found)) rememberOrigin(at, file);
+  return found;
 }
 
-export function slideDocument(slide: Slide, theme: string, dir: string) {
-  return `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;width:${SLIDE_W}px;height:${SLIDE_H}px;overflow:hidden;background:#fff}${runtimeCss}</style><style>${resolveAssets(theme, dir)}</style></head><body>${resolveAssets(slide.html, dir)}</body></html>`;
+export function assetLink(file: string, dir: string, assets: Assets) {
+  const at = assets[file];
+  if (at?.startsWith('blob:')) return at;
+  return assetUrl(`${dir}/${file}`) + (at ? `?v=${at}` : '');
+}
+
+export const resolveAssets = (text: string, dir: string, assets: Assets) => rewriteRefs(text, (file) => assetLink(file, dir, assets));
+
+export function slideDocument(slide: Slide, theme: string, dir: string, assets: Assets) {
+  return `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;width:${SLIDE_W}px;height:${SLIDE_H}px;overflow:hidden;background:#fff}${runtimeCss}</style><style>${resolveAssets(theme, dir, assets)}</style></head><body>${resolveAssets(slide.html, dir, assets)}</body></html>`;
 }
 
 export function prepareDocument(doc: Document) {

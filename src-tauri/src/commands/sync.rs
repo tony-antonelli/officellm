@@ -110,6 +110,18 @@ pub async fn sync_people(s: State<'_, AppState>, path: String) -> AppResult<Vec<
 }
 
 #[tauri::command]
+pub async fn remote_open(s: State<'_, AppState>) -> AppResult<Option<serde_json::Value>> {
+    let accounts = s.accounts.clone();
+    super::off_ui(move || {
+        let Some(token) = accounts.token() else {
+            return Ok(None);
+        };
+        Ok(crate::infrastructure::cloud_api::HttpCloud::from_env().open_remote(&token)?)
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn sync_cloud_list(s: State<'_, AppState>) -> AppResult<Vec<CloudProject>> {
     blocking(&s, |svc| svc.list()).await
 }

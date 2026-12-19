@@ -464,6 +464,14 @@ struct InvitesReply {
 }
 
 impl HttpCloud {
+    pub fn open_remote(&self, token: &str) -> CloudResult<Option<serde_json::Value>> {
+        match self.send_json(token, "POST", "/v1/remote", serde_json::json!({})) {
+            Ok(room) => Ok(Some(room)),
+            Err(CloudFail::Unauthorized) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
     fn get_json<T: serde::de::DeserializeOwned>(&self, token: &str, path: &str) -> CloudResult<T> {
         let mut r = self
             .agent

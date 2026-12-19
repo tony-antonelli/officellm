@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import type { Assets } from './assets';
 import { SLIDE_H, SLIDE_W, slideDocument, type Slide } from './deck';
+import { hideNotes } from './notes';
 import { motion, type Stage } from './motion';
 
 export type FrameMode = 'thumb' | 'stage' | 'present';
 
 const NEAR = '600px 0px';
 
-export default function SlideFrame({ slide, theme, dir, width, mode, playKey = 0, onDoc, onStage, className = '', style, lazy = false }: {
-  slide: Slide; theme: string; dir: string; width: number; mode: FrameMode; playKey?: number; lazy?: boolean;
+export default function SlideFrame({ slide, theme, dir, assets, width, mode, playKey = 0, onDoc, onStage, className = '', style, lazy = false }: {
+  slide: Slide; theme: string; dir: string; assets: Assets; width: number; mode: FrameMode; playKey?: number; lazy?: boolean;
   onDoc?: (doc: Document | null) => void; onStage?: (stage: Stage | null) => void; className?: string; style?: CSSProperties;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
@@ -24,7 +26,8 @@ export default function SlideFrame({ slide, theme, dir, width, mode, playKey = 0
     io.observe(box.current);
     return () => io.disconnect();
   }, [lazy]);
-  const doc = useMemo(() => slideDocument(slide, theme, dir), [slide.html, theme, dir]);
+  const html = useMemo(() => hideNotes(slide.html), [slide.html]);
+  const doc = useMemo(() => slideDocument({ ...slide, html }, theme, dir, assets), [html, theme, dir, assets]);
   const docRef = useRef(onDoc);
   docRef.current = onDoc;
   const stageRef = useRef(onStage);

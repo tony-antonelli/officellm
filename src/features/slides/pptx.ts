@@ -92,7 +92,7 @@ export async function deckToPptx(data: DeckData, dir: string, onProgress?: (done
   const lang = document.documentElement.lang?.startsWith('en') ? 'en-US' : 'vi-VN';
   const built: Built[] = [];
   for (const [i, s] of slides.entries()) {
-    const f = await mount(slideDocument(s, data.theme, dir));
+    const f = await mount(slideDocument(s, data.theme, dir, data.assets));
     try {
       const out = await slideToPart(f.contentDocument!, i + 1, lang);
       if (out) built.push(out);

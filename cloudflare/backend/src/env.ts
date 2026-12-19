@@ -3,6 +3,7 @@ export type Bindings = {
   KV: KVNamespace;
   BUCKET: R2Bucket;
   ROOMS: DurableObjectNamespace;
+  REMOTES: DurableObjectNamespace;
   PUBLIC_URL?: string;
   SHARE_URL?: string;
   WEB_URL?: string;

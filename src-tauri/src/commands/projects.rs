@@ -394,6 +394,20 @@ pub async fn export_doc_finish(
 }
 
 #[tauri::command]
+pub async fn slide_assets(
+    app: tauri::AppHandle,
+    path: String,
+    files: Vec<String>,
+) -> AppResult<std::collections::HashMap<String, String>> {
+    super::off_ui(move || {
+        let dir = Path::new(&path);
+        super::allow_dir(&app, dir);
+        Ok(crate::infrastructure::slides::asset_stamps(dir, &files))
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn export_slides_pdf(
     s: State<'_, AppState>,
     path: String,

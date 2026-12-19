@@ -46,8 +46,15 @@ export const filesApi = {
   sortSheetRows: (path: string, sheet: number, col: number, descending: boolean, headerRows: number) =>
     invoke<void>('sort_sheet_rows', { path, sheet, col, descending, headerRows }),
   saveExport: (dest: string, data: string) => invoke<void>('save_export', { dest, data }),
+  slideAssets: (path: string, files: string[]) => invoke<Record<string, string>>('slide_assets', { path, files }),
   stat: (paths: string[]) => invoke<FileStat[]>('file_info', { paths }),
   inspectPaths: (path: string, inputs: string[]) => invoke<FileStat[]>('inspect_paths', { path, inputs }),
+};
+
+export type RemoteRoom = { host: string; url: string; socket: string };
+
+export const remoteApi = {
+  open: () => invoke<RemoteRoom | null>('remote_open'),
 };
 
 export type ReelsTools = { ffmpeg: string | null; chrome: string | null; ffmpegManaged: boolean; chromeManaged: boolean; canInstall: boolean };

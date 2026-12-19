@@ -14,6 +14,7 @@ import { invites, projects } from './routes/projects';
 import { shared } from './routes/shared';
 import { notifications } from './routes/notifications';
 import { agentProxy } from './routes/agent';
+import { remote, remotePage } from './routes/remote';
 import { free } from './routes/free';
 import { LOGO_PNG } from './logo';
 
@@ -66,6 +67,8 @@ app.route('/v1/invites', invites);
 app.route('/v1/notifications', notifications);
 app.route('/v1/free', free);
 app.route('/v1/shared', shared);
+app.route('/v1/remote', remote);
+app.route('/r', remotePage);
 app.route('/admin/market', marketAdmin);
 app.route('/admin/market', catalogAdmin);
 app.route('/admin/market', pluginsAdmin);
@@ -86,5 +89,6 @@ app.onError((err, c) => {
 });
 
 export { ProjectRoom } from './room';
+export { RemoteRoom } from './remote';
 
 export default app;
