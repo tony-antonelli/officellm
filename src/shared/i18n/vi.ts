@@ -950,6 +950,7 @@ export const vi = {
     notLocal: 'Dự án này chưa có trên máy. Mở từ mục “Được chia sẻ” ở trang chủ.',
     email: 'Gửi email khi có người nhắc đến hoặc trả lời tôi',
     mailerOff: 'Máy chủ chưa bật gửi email.',
+    dismiss: 'Đóng thông báo',
   },
   history: {
     title: 'Lịch sử phiên bản',

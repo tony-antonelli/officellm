@@ -1,3 +1,4 @@
+import './reactions.css';
 import { useKept } from '../../shared/kept';
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { syncApi } from '../../shared/api/client';
@@ -167,11 +168,22 @@ export function Reactions({ c, busy, onReact }: { c: Comment; busy: boolean; onR
   }, [open]);
   return (
     <div className="rx-bar" ref={wrap}>
-      {c.reactions.map((r) => (
-        <button key={r.emoji} className={`rx-pill ${r.mine ? 'mine' : ''}`} disabled={busy} onClick={() => onReact(r.emoji)}>
-          <span>{r.emoji}</span><b>{r.count}</b>
-        </button>
-      ))}
+      {c.reactions.map((r) => {
+        const names = (r.users ?? []).map((u) => u.name || '?').join(', ');
+        return (
+          <button
+            key={r.emoji}
+            className={`rx-pill ${r.mine ? 'mine' : ''}`}
+            disabled={busy}
+            onClick={() => onReact(r.emoji)}
+            title={names || undefined}
+            aria-label={`${r.emoji} ${r.count}${names ? ` — ${names}` : ''}`}
+          >
+            <span>{r.emoji}</span><b>{r.count}</b>
+            {names && <span className="rx-tip" aria-hidden="true">{names}</span>}
+          </button>
+        );
+      })}
       <button className="rx-add" title={t.commentReact} aria-label={t.commentReact} disabled={busy} onClick={() => setOpen((v) => !v)}>
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><path d="M8 14s1.5 2 4 2 4-2 4-2" /><line x1="9" y1="9" x2="9.01" y2="9" /><line x1="15" y1="9" x2="15.01" y2="9" /></svg>
       </button>

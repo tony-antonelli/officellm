@@ -284,7 +284,7 @@ pub struct CloudProject {
     pub updated_at: u64,
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Author {
     pub id: String,
     pub name: String,
@@ -466,6 +466,8 @@ pub struct Reaction {
     pub emoji: String,
     pub count: u64,
     pub mine: bool,
+    #[serde(default)]
+    pub users: Vec<Author>,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]

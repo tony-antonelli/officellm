@@ -172,9 +172,9 @@ describe('projects', () => {
 
     expect((await owner.json(`/v1/projects/${p.id}/comments/${r.id}/reactions`, 'POST', { emoji: '💩' })).status).toBe(400);
     const liked = (await (await owner.json(`/v1/projects/${p.id}/comments/${r.id}/reactions`, 'POST', { emoji: '👍' })).json()) as { reactions: unknown[] };
-    expect(liked.reactions).toEqual([{ emoji: '👍', count: 1, mine: true }]);
+    expect(liked.reactions).toEqual([{ emoji: '👍', count: 1, mine: true, users: [{ id: owner.id, name: 'lan' }] }]);
     const listed = (await (await helper.call(`/v1/projects/${p.id}/comments?path=chuong-2.tex`)).json()) as { comments: { id: string; resolved: boolean; reactions: unknown[] }[] };
-    expect(listed.comments.find((c) => c.id === r.id)?.reactions).toEqual([{ emoji: '👍', count: 1, mine: false }]);
+    expect(listed.comments.find((c) => c.id === r.id)?.reactions).toEqual([{ emoji: '👍', count: 1, mine: false, users: [{ id: owner.id, name: 'lan' }] }]);
     expect(listed.comments.find((c) => c.id === root.id)?.resolved).toBe(false);
     const unliked = (await (await owner.json(`/v1/projects/${p.id}/comments/${r.id}/reactions`, 'POST', { emoji: '👍' })).json()) as { reactions: unknown[] };
     expect(unliked.reactions).toEqual([]);

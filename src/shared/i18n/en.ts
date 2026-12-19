@@ -954,6 +954,7 @@ export const en: Dict = {
     notLocal: 'This project is not on this computer yet. Open it from “Shared with me” on Home.',
     email: 'Email me when someone mentions or replies to me',
     mailerOff: 'The server has not enabled email yet.',
+    dismiss: 'Dismiss notification',
   },
   history: {
     title: 'Version history',
