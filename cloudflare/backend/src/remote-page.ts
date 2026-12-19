@@ -26,12 +26,6 @@ header b{margin-left:auto;font-weight:600;font-size:15px;color:var(--ink);font-v
 #notes p.none{color:var(--mute);font-size:15px}
 .ol-hl{border-radius:4px}
 .ol-hl.on{background:var(--hl);color:#131316}
-#notes .hint{display:none;margin:10px 0 6px;font-size:12px;font-weight:600;color:var(--mute)}
-#notes .hint.on{display:block}
-#marks{display:flex;flex-wrap:wrap;gap:8px}
-#marks:empty{display:none}
-#marks button{min-height:44px;padding:0 14px;border-radius:22px;font-size:15px;font-weight:600;background:var(--card);color:var(--ink);border:1px solid var(--line)}
-#marks button.on{background:var(--hl);color:#131316;border-color:var(--hl)}
 nav{display:grid;grid-template-columns:1fr 2fr;gap:10px;flex:none}
 button{font:inherit;font-weight:600;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);min-height:72px;font-size:17px;touch-action:manipulation;user-select:none;-webkit-user-select:none}
 button.go{background:#f3f3f5;color:#131316;border-color:#f3f3f5}
@@ -55,20 +49,20 @@ button{min-height:56px}
 <main id="app" class="off">
 <header id="bar" role="status"><i></i><span id="state"></span><b id="count"></b></header>
 <div id="shot"><div id="black"></div></div>
-<section id="notes"><h2 id="label"></h2><p id="text"></p><div id="hint" class="hint"></div><div id="marks"></div></section>
+<section id="notes"><h2 id="label"></h2><p id="text"></p></section>
 <nav><button id="prev"></button><button id="next" class="go"></button></nav>
 <section id="off" role="status"><p id="why"></p><button id="again"></button></section>
 </main>
 <script nonce="__NONCE__">
 (function () {
-  var VI = { connecting: 'Đang kết nối…', on: 'Đã kết nối', lost: 'Mất kết nối, đang thử lại…', host: 'Đang chờ máy trình chiếu…', notes: 'Ghi chú', none: 'Slide này chưa có ghi chú.', prev: 'Trước', next: 'Tiếp', black: 'Màn hình đang tắt', step: 'bước', mark: 'Chạm để tô từ cần nói',
+  var VI = { connecting: 'Đang kết nối…', on: 'Đã kết nối', lost: 'Mất kết nối, đang thử lại…', host: 'Đang chờ máy trình chiếu…', notes: 'Ghi chú', none: 'Slide này chưa có ghi chú.', prev: 'Trước', next: 'Tiếp', black: 'Màn hình đang tắt', step: 'bước',
     bad: 'Mã không hợp lệ. Hãy quét lại mã QR trên màn hình trình chiếu.', ended: 'Buổi trình chiếu đã kết thúc.', taken: 'Điện thoại khác đang điều khiển. Trên máy trình chiếu, chọn “Dùng điện thoại khác” rồi quét mã mới.', replaced: 'Bộ điều khiển đang mở ở một thẻ khác.', again: 'Điều khiển tại đây' };
-  var EN = { connecting: 'Connecting…', on: 'Connected', lost: 'Connection lost, retrying…', host: 'Waiting for the presenting computer…', notes: 'Notes', none: 'This slide has no notes.', prev: 'Back', next: 'Next', black: 'The screen is blacked out', step: 'step', mark: 'Tap to highlight words',
+  var EN = { connecting: 'Connecting…', on: 'Connected', lost: 'Connection lost, retrying…', host: 'Waiting for the presenting computer…', notes: 'Notes', none: 'This slide has no notes.', prev: 'Back', next: 'Next', black: 'The screen is blacked out', step: 'step',
     bad: 'This code is not valid. Scan the QR code on the presenting screen again.', ended: 'The presentation has ended.', taken: 'Another phone is in control. On the presenting computer, choose “Use another phone” and scan the new code.', replaced: 'The remote is open in another tab.', again: 'Control from here' };
   var $ = function (id) { return document.getElementById(id); };
   var t = /^vi/i.test(navigator.language || '') ? VI : EN;
-  var app = $('app'), bar = $('bar'), shot = $('shot'), notes = $('notes'), text = $('text'), hint = $('hint'), marksEl = $('marks');
-  var css = '', state = null, shown = null, frame = null, ws = null, wait = 500, stopped = false, hostOn = false, timer = 0, heard = 0, lock = null, markList = [], active = [];
+  var app = $('app'), bar = $('bar'), shot = $('shot'), notes = $('notes'), text = $('text');
+  var css = '', state = null, shown = null, frame = null, ws = null, wait = 500, stopped = false, hostOn = false, timer = 0, heard = 0, lock = null, drawn = null;
 
   function words() {
     document.documentElement.lang = t === VI ? 'vi' : 'en';
@@ -110,49 +104,38 @@ button{min-height:56px}
     shot.insertBefore(f, $('black'));
     fit();
   }
-  function markIndex(phrase) {
-    var i = markList.indexOf(phrase);
-    if (i < 0) { i = markList.length; markList.push(phrase); }
-    return i;
-  }
-  function paintMarks() {
-    Array.prototype.forEach.call(text.querySelectorAll('.ol-hl'), function (s) {
-      s.classList.toggle('on', active.indexOf(markList[Number(s.dataset.mark)]) >= 0);
-    });
-    Array.prototype.forEach.call(marksEl.querySelectorAll('button'), function (b) {
-      var on = active.indexOf(markList[Number(b.dataset.mark)]) >= 0;
-      b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  function paintNotes() {
+    var marks = text.querySelectorAll('.ol-hl');
+    if (!marks.length) return;
+    var cue = Math.min(Math.max(0, Number(state.step) || 0), marks.length - 1);
+    Array.prototype.forEach.call(marks, function (s) {
+      s.classList.toggle('on', Number(s.dataset.mark) === cue);
     });
   }
   function drawNotes() {
-    text.textContent = ''; marksEl.textContent = ''; markList = [];
-    hint.textContent = ''; hint.className = 'hint';
     var raw = state.notes || '';
-    text.className = raw ? '' : 'none';
-    if (!raw) { text.textContent = t.none; return; }
-    var re = /==([^\n]+?)==/g, m, last = 0;
-    while ((m = re.exec(raw))) {
-      if (m.index > last) text.appendChild(document.createTextNode(raw.slice(last, m.index)));
-      var phrase = m[1], s = document.createElement('span');
-      s.className = 'ol-hl'; s.dataset.mark = String(markIndex(phrase)); s.textContent = phrase;
-      text.appendChild(s);
-      last = re.lastIndex;
+    if (drawn !== raw) {
+      drawn = raw;
+      text.textContent = '';
+      text.className = raw ? '' : 'none';
+      if (!raw) { text.textContent = t.none; return; }
+      var re = /==([^\n]+?)==/g, m, last = 0, i = 0;
+      while ((m = re.exec(raw))) {
+        if (m.index > last) text.appendChild(document.createTextNode(raw.slice(last, m.index)));
+        var s = document.createElement('span');
+        s.className = 'ol-hl'; s.dataset.mark = String(i++); s.textContent = m[1];
+        text.appendChild(s);
+        last = re.lastIndex;
+      }
+      if (last < raw.length) text.appendChild(document.createTextNode(raw.slice(last)));
     }
-    if (last < raw.length) text.appendChild(document.createTextNode(raw.slice(last)));
-    if (!markList.length) return;
-    hint.textContent = t.mark; hint.className = 'hint on';
-    Array.prototype.forEach.call(markList, function (phrase, i) {
-      var b = document.createElement('button');
-      b.type = 'button'; b.dataset.mark = String(i); b.textContent = phrase;
-      marksEl.appendChild(b);
-    });
-    paintMarks();
+    paintNotes();
   }
   function render() {
     if (!state) return;
     app.className = '';
     $('count').textContent = (state.at + 1) + ' / ' + state.total + (state.steps ? ' · ' + t.step + ' ' + state.step + '/' + state.steps : '');
-    if (text.dataset.at !== String(state.at)) { notes.scrollTop = 0; text.dataset.at = String(state.at); active = []; }
+    if (text.dataset.at !== String(state.at)) { notes.scrollTop = 0; text.dataset.at = String(state.at); }
     drawNotes();
     shot.className = state.black ? 'black' : '';
     if (frame && shown === state.at) steps(frame);
@@ -211,16 +194,6 @@ button{min-height:56px}
     ws.send(JSON.stringify({ type: type }));
     if (navigator.vibrate) navigator.vibrate(12);
   }
-  marksEl.onclick = function (e) {
-    var b = e.target;
-    while (b && b !== marksEl && b.tagName !== 'BUTTON') b = b.parentNode;
-    if (!b || b === marksEl) return;
-    var phrase = markList[Number(b.dataset.mark)];
-    if (phrase === undefined) return;
-    var at = active.indexOf(phrase);
-    if (at < 0) active.push(phrase); else active.splice(at, 1);
-    paintMarks();
-  };
   $('next').onclick = function () { send('next'); };
   $('prev').onclick = function () { send('prev'); };
   $('again').onclick = function () { stopped = false; wait = 500; off(t.connecting); connect(); };
