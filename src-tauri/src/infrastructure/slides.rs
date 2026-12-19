@@ -313,6 +313,8 @@ Structure:
 - Put images in `resources/` and use relative paths such as `resources/name.png`.
 - If the project has a `layouts/` folder, each file in it is a ready-made slide for this theme (cover, agenda, section divider, bullets, two columns, image, key numbers, quote, timeline, table, bar chart, closing). To add a slide, copy the closest layout into `slides/`, add it to `slides` in `{main}` and change the text; keep its class names so `theme.css` styles it. To restyle the deck, change the variables at the end of `theme.css`.
 
+Speaker notes: write the presenter's script inside `<aside class="notes">…</aside>` as plain text (one line per paragraph, no HTML tags). Wrap the short phrases the presenter should stress in `==…==`, for example `Revenue grew ==30% year over year==`. Use 2–4 highlights per slide, keep each `==…==` on one line, and do not highlight whole sentences. OfficeLLM renders those phrases highlighted in the Presenter, and on the phone remote (QR) each one becomes a button that highlights the words on the phone when tapped.
+
 The slide frame is fixed at 1920×1080 px and anything that overflows is clipped: use large type (titles ≥ 64px, body ≥ 32px), one idea per slide, at most about 6 bullet lines. `<script>` is blocked; use HTML, CSS and inline SVG for pictures, charts and diagrams. Do not load fonts or images from the network.
 
 Animation (OfficeLLM runs it, no keyframes needed). The effects are the PowerPoint entrance effects, so the preview, the exported HTML and the PowerPoint file play the same thing:
