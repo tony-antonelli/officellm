@@ -19,6 +19,7 @@
   "r2_buckets": [
     { "binding": "BUCKET", "bucket_name": "officellm-files" }
   ],
+  "ratelimits": [{ "name": "SHARE_REMOTES", "namespace_id": "4101", "simple": { "limit": 20, "period": 60 } }],
   "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "ProjectRoom" }, { "name": "REMOTES", "class_name": "RemoteRoom" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ProjectRoom"] }, { "tag": "v2", "new_sqlite_classes": ["RemoteRoom"] }],
   "env": {
@@ -44,6 +45,7 @@
       "r2_buckets": [
         { "binding": "BUCKET", "bucket_name": "officellm-files-staging" }
       ],
+      "ratelimits": [{ "name": "SHARE_REMOTES", "namespace_id": "4102", "simple": { "limit": 20, "period": 60 } }],
       "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "ProjectRoom" }, { "name": "REMOTES", "class_name": "RemoteRoom" }] },
       "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ProjectRoom"] }, { "tag": "v2", "new_sqlite_classes": ["RemoteRoom"] }],
       "services": [{ "binding": "RUNTIME", "service": "officellm-runtime-staging" }]
@@ -73,6 +75,7 @@
       "r2_buckets": [
         { "binding": "BUCKET", "bucket_name": "officellm-files-production" }
       ],
+      "ratelimits": [{ "name": "SHARE_REMOTES", "namespace_id": "4103", "simple": { "limit": 20, "period": 60 } }],
       "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "ProjectRoom" }, { "name": "REMOTES", "class_name": "RemoteRoom" }] },
       "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ProjectRoom"] }, { "tag": "v2", "new_sqlite_classes": ["RemoteRoom"] }]
     }

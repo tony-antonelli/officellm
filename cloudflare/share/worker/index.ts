@@ -1,3 +1,5 @@
+import { withBridge } from './bridge';
+
 interface Env {
   ASSETS: Fetcher;
   API_URL: string;
@@ -23,6 +25,12 @@ async function proxy(env: Env, req: Request, path: string) {
   out.delete('cross-origin-resource-policy');
   out.append('content-security-policy', "frame-ancestors 'self'");
   return new Response(res.body, { status: res.status, headers: out });
+}
+
+async function openRemote(env: Env, req: Request, token: string) {
+  if (req.headers.get('origin') !== new URL(req.url).origin) return Response.json({ error: 'forbidden' }, { status: 403 });
+  const res = await fetch(`${env.API_URL}/v1/shared/${token}/remote`, { method: 'POST' });
+  return new Response(res.body, { status: res.status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
 }
 
 async function page(env: Env, req: Request, token: string) {
@@ -57,6 +65,8 @@ async function page(env: Env, req: Request, token: string) {
 
 async function route(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
+    const remote = url.pathname.match(/^\/s\/([^/]+)\/remote$/)?.[1];
+    if (req.method === 'POST' && remote && TOKEN.test(remote)) return openRemote(env, req, remote);
     if (req.method !== 'GET' && req.method !== 'HEAD') return new Response('Method not allowed', { status: 405 });
     if (STATIC.test(url.pathname)) return env.ASSETS.fetch(req);
     const parts = url.pathname.split('/').filter(Boolean);
@@ -72,7 +82,7 @@ async function route(req: Request, env: Env): Promise<Response> {
         await res.body?.cancel();
         return Response.redirect(new URL(`/s/${token}`, req.url).toString(), 302);
       }
-      return res;
+      return html && url.searchParams.has('present') ? withBridge(res) : res;
     }
     return new Response('Not found', { status: 404 });
 }

@@ -4,6 +4,7 @@ export type Bindings = {
   BUCKET: R2Bucket;
   ROOMS: DurableObjectNamespace;
   REMOTES: DurableObjectNamespace;
+  SHARE_REMOTES: RateLimit;
   PUBLIC_URL?: string;
   SHARE_URL?: string;
   WEB_URL?: string;

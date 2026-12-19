@@ -1,4 +1,4 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { randomToken } from '../crypto';
 import type { AppEnv, Bindings } from '../env';
 import { REMOTE_HTML } from '../remote-page';
@@ -9,9 +9,7 @@ const ROOM = /^[A-Za-z0-9_-]{16,32}$/;
 const room = (env: Bindings, id: string) => env.REMOTES.get(env.REMOTES.idFromName(id));
 const origin = (env: Bindings, url: string) => (env.PUBLIC_URL || new URL(url).origin).replace(/\/+$/, '');
 
-export const remote = new Hono<AppEnv>();
-
-remote.post('/', requireUser, async (c) => {
+export async function openRoom(c: Context<AppEnv>) {
   const id = randomToken(12);
   const host = randomToken(24);
   const pass = randomToken(16);
@@ -20,7 +18,11 @@ remote.post('/', requireUser, async (c) => {
   const base = origin(c.env, c.req.url);
   c.header('cache-control', 'no-store');
   return c.json({ host, url: `${base}/r#${id}.${pass}`, socket: `${base.replace(/^http/, 'ws')}/v1/remote/${id}` }, 201);
-});
+}
+
+export const remote = new Hono<AppEnv>();
+
+remote.post('/', requireUser, openRoom);
 
 remote.get('/:id', async (c) => {
   if (c.req.header('upgrade')?.toLowerCase() !== 'websocket') return c.json({ error: 'expected_websocket' }, 426);

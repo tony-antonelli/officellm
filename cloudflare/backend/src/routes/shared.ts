@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import type { AppEnv } from '../env';
 import { requireUser } from '../sessions';
+import { openRoom } from './remote';
 import { BUILD_SANDBOX as SANDBOX, SHARE_TOKEN, shareByToken, shareKey, shareUrl } from '../shares';
 
 export const shared = new Hono<AppEnv>();
@@ -47,6 +48,16 @@ shared.get('/:token/file', async (c) => {
   else headers['content-security-policy'] = SANDBOX;
   if (c.req.header('if-none-match') === headers.etag) return new Response(null, { status: 304, headers: { etag: headers.etag } });
   return new Response(obj.body, { headers });
+});
+
+shared.post('/:token/remote', async (c) => {
+  const token = c.req.param('token');
+  if (!SHARE_TOKEN.test(token)) return c.json({ error: 'not_found' }, 404);
+  const s = await shareByToken(c.env, token);
+  if (s?.kind !== 'slides' || s.build_kind !== 'html') return c.json({ error: 'not_found' }, 404);
+  const { success } = await c.env.SHARE_REMOTES.limit({ key: s.project_id });
+  if (!success) return c.json({ error: 'busy' }, 429);
+  return openRoom(c);
 });
 
 shared.get('/:token/access', requireUser, async (c) => {

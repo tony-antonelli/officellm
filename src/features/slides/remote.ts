@@ -1,57 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import runtimeCss from '../../../resources/slides/runtime.css?raw';
-import { remoteApi, type RemoteRoom } from '../../shared/api/client';
+import { remoteApi } from '../../shared/api/client';
 import { rewriteRefs } from './assets';
 import { pathOf, atPath } from './canvas';
 import { assetLink, SLIDE_H, SLIDE_W, type DeckData, type Slide } from './deck';
+import { connectHost, type Host, type HostPhase } from './host';
 import { motion } from './motion';
+import { dataUrl, shrink } from './shrink';
 
-export type RemotePhase = 'off' | 'opening' | 'waiting' | 'on' | 'lost' | 'signin' | 'error';
+export type RemotePhase = 'off' | 'opening' | 'signin' | HostPhase;
 export type RemoteView = { at: number; step: number; steps: number; black: boolean };
 
-const KEEP = 150 * 1024;
-const WIDE = 1280;
 const FONT = 400 * 1024;
 const LIMIT = 3 * 1024 * 1024;
-const BEAT = 10_000;
-const SILENT = 30_000;
-const STOP = new Set([4001, 4008, 4010]);
-
-const dataUrl = (b: Blob) => new Promise<string>((resolve, reject) => {
-  const r = new FileReader();
-  r.onload = () => resolve(String(r.result));
-  r.onerror = () => reject(r.error);
-  r.readAsDataURL(b);
-});
-
-function pixels(url: string) {
-  return new Promise<HTMLImageElement>((resolve, reject) => {
-    const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error('image'));
-    img.src = url;
-  });
-}
-
-async function shrink(blob: Blob): Promise<string> {
-  if (blob.size <= KEEP) return dataUrl(blob);
-  const url = URL.createObjectURL(blob);
-  try {
-    const img = await pixels(url);
-    const k = Math.min(1, WIDE / (img.naturalWidth || WIDE));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round((img.naturalWidth || WIDE) * k));
-    canvas.height = Math.max(1, Math.round((img.naturalHeight || WIDE) * k));
-    const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
-    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-    const px = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-    let clear = false;
-    for (let i = 3; i < px.length; i += 64) if (px[i] < 250) { clear = true; break; }
-    return clear ? canvas.toDataURL('image/png') : canvas.toDataURL('image/jpeg', 0.8);
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-}
 
 const packed = new Map<string, Promise<string>>();
 const PACKED_MAX = 60;
@@ -98,15 +59,12 @@ export function useRemote({ active, data, dir, slides, view, onNext, onPrev }: {
   const [phase, setPhase] = useState<RemotePhase>('off');
   const [url, setUrl] = useState('');
   const [round, setRound] = useState(0);
-  const socket = useRef<WebSocket | null>(null);
-  const joined = useRef(false);
+  const host = useRef<Host | null>(null);
   const job = useRef(0);
   const now = useRef({ data, dir, slides, view, onNext, onPrev });
   now.current = { data, dir, slides, view, onNext, onPrev };
 
-  const send = useCallback((m: unknown) => {
-    if (joined.current && socket.current?.readyState === WebSocket.OPEN) socket.current.send(JSON.stringify(m));
-  }, []);
+  const send = useCallback((m: unknown) => host.current?.send(m), []);
 
   const sendState = useCallback(() => {
     const { slides: list, view: v } = now.current;
@@ -116,7 +74,7 @@ export function useRemote({ active, data, dir, slides, view, onNext, onPrev }: {
   const sendSlide = useCallback(async () => {
     const { slides: list, view: v, dir: d, data: deck } = now.current;
     const slide = list[v.at];
-    if (!slide || !joined.current) return;
+    if (!slide || !host.current?.joined()) return;
     const turn = ++job.current;
     const html = await inline(remoteSlide(slide.html), d, deck);
     if (turn === job.current) send({ type: 'slide', at: v.at, html });
@@ -133,67 +91,23 @@ export function useRemote({ active, data, dir, slides, view, onNext, onPrev }: {
   useEffect(() => {
     if (!active) { setPhase('off'); setUrl(''); return; }
     let over = false;
-    let timer = 0;
-    let wait = 500;
-    let room: RemoteRoom | null = null;
     setPhase('opening');
     setUrl('');
-
-    const connect = () => {
-      if (over || !room) return;
-      const ws = new WebSocket(room.socket);
-      let heard = Date.now();
-      const beat = window.setInterval(() => {
-        if (ws.readyState !== WebSocket.OPEN) return;
-        if (Date.now() - heard > SILENT) ws.close();
-        else ws.send('ping');
-      }, BEAT);
-      let gone = false;
-      const lost = (code: number) => {
-        if (gone) return;
-        gone = true;
-        window.clearInterval(beat);
-        if (socket.current === ws) { socket.current = null; joined.current = false; }
-        if (over) return;
-        if (STOP.has(code)) { setPhase('error'); return; }
-        setPhase('lost');
-        timer = window.setTimeout(connect, wait);
-        wait = Math.min(wait * 2, 8000);
-      };
-      socket.current = ws;
-      ws.onopen = () => ws.send(JSON.stringify({ type: 'hello', secret: room!.host }));
-      ws.onclose = (e) => lost(e.code);
-      ws.onmessage = (e) => {
-        heard = Date.now();
-        if (typeof e.data !== 'string' || e.data === 'pong') return;
-        const m = JSON.parse(e.data) as { type: string; control?: boolean; on?: boolean };
-        if (m.type === 'ready' || m.type === 'control') {
-          wait = 500;
-          joined.current = m.type === 'ready' ? !!m.control : !!m.on;
-          setPhase(joined.current ? 'on' : 'waiting');
-          if (joined.current) void sendAll();
-        } else if (m.type === 'next') now.current.onNext();
-        else if (m.type === 'prev') now.current.onPrev();
-        else if (m.type === 'sync') void sendAll();
-      };
-    };
-
     remoteApi.open().then((r) => {
       if (over) return;
       if (!r) { setPhase('signin'); return; }
-      room = r;
       setUrl(r.url);
-      connect();
+      host.current = connectHost(r, {
+        phase: setPhase,
+        join: () => void sendAll(),
+        next: () => now.current.onNext(),
+        prev: () => now.current.onPrev(),
+      });
     }).catch(() => { if (!over) setPhase('error'); });
-
     return () => {
       over = true;
-      window.clearTimeout(timer);
-      const ws = socket.current;
-      socket.current = null;
-      joined.current = false;
-      if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'bye' }));
-      ws?.close();
+      host.current?.close();
+      host.current = null;
     };
   }, [active, round, sendAll]);
 
@@ -201,7 +115,7 @@ export function useRemote({ active, data, dir, slides, view, onNext, onPrev }: {
   const notes = slides[view.at]?.notes;
   useEffect(() => { sendState(); }, [view.at, view.step, view.steps, view.black, notes, slides.length, sendState]);
   useEffect(() => { void sendSlide(); }, [view.at, html, data.assets, sendSlide]);
-  useEffect(() => { if (joined.current) void sendAll(); }, [data.theme, sendAll]);
+  useEffect(() => { if (host.current?.joined()) void sendAll(); }, [data.theme, sendAll]);
 
   return { phase, url, renew: useCallback(() => setRound((n) => n + 1), []) };
 }

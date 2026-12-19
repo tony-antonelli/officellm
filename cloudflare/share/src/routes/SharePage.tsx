@@ -37,7 +37,7 @@ export function SharePage() {
         ) : pdf ? (
           <DocView src={fileUrl(token, build.hash)} />
         ) : (
-          <SlidesView src={fileUrl(token, build.hash)} />
+          <SlidesView token={token} src={fileUrl(token, build.hash)} />
         )}
       </main>
       <footer className="border-t border-line bg-white px-4 py-2 text-center text-xs text-muted">

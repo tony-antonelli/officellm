@@ -14,6 +14,16 @@ const vi = {
   slide: (n: number) => `Slide ${n}`,
   exit: 'Thoát (Esc)',
   hint: '← → để chuyển slide',
+  remote: 'Điều khiển bằng điện thoại',
+  remoteScan: 'Quét mã bằng camera điện thoại để chuyển slide và xem ghi chú.',
+  remoteOpening: 'Đang tạo mã…',
+  remoteError: 'Chưa tạo được mã. Kiểm tra mạng rồi thử lại.',
+  remoteRetry: 'Thử lại',
+  remoteOn: 'Đã kết nối điện thoại',
+  remoteOff: 'Điện thoại đã ngắt kết nối',
+  remoteLost: 'Mất kết nối mạng, đang thử lại…',
+  remoteRenew: 'Dùng điện thoại khác',
+  remoteClose: 'Đóng',
 };
 
 const en: typeof vi = {
@@ -32,6 +42,16 @@ const en: typeof vi = {
   slide: (n: number) => `Slide ${n}`,
   exit: 'Exit (Esc)',
   hint: '← → to change slides',
+  remote: 'Control from your phone',
+  remoteScan: 'Scan with your phone camera to change slides and read the notes.',
+  remoteOpening: 'Creating the code…',
+  remoteError: 'Could not create the code. Check your network and try again.',
+  remoteRetry: 'Try again',
+  remoteOn: 'Phone connected',
+  remoteOff: 'Phone disconnected',
+  remoteLost: 'Connection lost, retrying…',
+  remoteRenew: 'Use another phone',
+  remoteClose: 'Close',
 };
 
 export const lang = typeof navigator !== 'undefined' && !navigator.language.toLowerCase().startsWith('vi') ? 'en' : 'vi';

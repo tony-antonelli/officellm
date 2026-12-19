@@ -57,6 +57,31 @@ describe('slide remote', () => {
     expect(await (await join(`/v1/remote/${'x'.repeat(16)}`, { type: 'hello', secret: 'a', phone: PHONE })).code()).toBe(4008);
   });
 
+  it('opens a room from a shared deck without an account, within a limit', async () => {
+    const user = crypto.randomUUID();
+    await env.DB.prepare('INSERT INTO users (id, name, email, avatar_url, created_at, updated_at) VALUES (?, ?, NULL, NULL, 0, 0)').bind(user, 'lan').run();
+    const share = async (kind: string, build: string) => {
+      const id = crypto.randomUUID();
+      const token = `shr_${id.replace(/-/g, '')}`;
+      await env.DB.prepare('INSERT INTO projects (id, owner_id, name, kind, created_at, updated_at) VALUES (?, ?, ?, ?, 0, 0)').bind(id, user, 'deck', kind).run();
+      await env.DB.prepare('INSERT INTO project_shares (project_id, token, created_by, created_at) VALUES (?, ?, ?, 0)').bind(id, token, user).run();
+      await env.DB.prepare('INSERT INTO project_builds (project_id, kind, hash, size, built_at) VALUES (?, ?, ?, 1, 0)').bind(id, build, 'a'.repeat(64)).run();
+      return `${BASE}/v1/shared/${token}/remote`;
+    };
+    const ask = (url: string) => app.request(url, { method: 'POST' }, env);
+    expect((await ask(await share('latex', 'pdf'))).status).toBe(404);
+    expect((await ask(`${BASE}/v1/shared/shr_${'x'.repeat(24)}/remote`)).status).toBe(404);
+    const url = await share('slides', 'html');
+    const res = await ask(url);
+    expect(res.status).toBe(201);
+    const r = (await res.json()) as { host: string; url: string; socket: string };
+    const host = await join(new URL(r.socket).pathname, { type: 'hello', secret: r.host });
+    expect((await host.got((m) => m.type === 'ready')).control).toBe(false);
+    const codes: number[] = [];
+    for (let i = 0; i < 25; i++) codes.push((await ask(url)).status);
+    expect(codes).toContain(429);
+  });
+
   it('relays slides to the phone and commands to the presenter', async () => {
     const r = await open();
     const host = await join(r.path, { type: 'hello', secret: r.host });
