@@ -1,0 +1,29 @@
+name: Fetch the Market content
+description: Check out the private content submodule and make sure everything the bundle config lists is there
+
+inputs:
+  deploy-key:
+    description: Read-only deploy key of the content repository
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Fetch the Market content
+      shell: bash
+      env:
+        CONTENT_DEPLOY_KEY: ${{ inputs.deploy-key }}
+      run: |
+        if [ -z "$CONTENT_DEPLOY_KEY" ]; then
+          echo "::error::The CONTENT_DEPLOY_KEY secret is missing"
+          exit 1
+        fi
+        key="${RUNNER_TEMP//\\//}/content_key"
+        trap 'rm -f "$key"' EXIT
+        (umask 077 && printf '%s\n' "$CONTENT_DEPLOY_KEY" > "$key")
+        export GIT_SSH_COMMAND="ssh -i '$key' -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+        git -c core.autocrlf=false -c url."git@github.com:".insteadOf="https://github.com/" submodule update --init --depth 1 content
+
+    - name: Check the Market content
+      shell: bash
+      run: node scripts/check-content.mjs
