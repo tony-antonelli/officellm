@@ -3,7 +3,6 @@ name: release
 on:
   push:
     branches: [main]
-    tags: ['v*']
   workflow_dispatch:
     inputs:
       only:
@@ -39,10 +38,7 @@ jobs:
           release=true
           if [ "$ONLY" = "msix" ]; then
             release=false
-          elif [ "$GITHUB_REF_TYPE" = "tag" ] && [ "v$version" != "$GITHUB_REF_NAME" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match version $version in src-tauri/tauri.conf.json"
-            exit 1
-          elif [ "$GITHUB_REF_TYPE" = "branch" ] && [ "$GITHUB_EVENT_NAME" = "push" ]; then
+          elif [ "$GITHUB_EVENT_NAME" = "push" ]; then
             draft=$(gh release view "v$version" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null || echo missing)
             if [ "$draft" = "false" ]; then
               echo "v$version is already released, nothing to do"
@@ -56,6 +52,7 @@ jobs:
     needs: version
     if: needs.version.outputs.release == 'true'
     runs-on: ${{ matrix.os }}
+    environment: production
     strategy:
       fail-fast: false
       matrix:
@@ -127,6 +124,7 @@ jobs:
     needs: version
     if: needs.version.outputs.release == 'true' || inputs.only == 'msix'
     runs-on: windows-latest
+    environment: production
     env:
       OFFICELLM_API: https://api.officellm.vn
       OFFICELLM_DISTRIBUTION: store
