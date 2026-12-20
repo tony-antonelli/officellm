@@ -132,6 +132,9 @@ describe('slide remote', () => {
     expect(res.status).toBe(200);
     const nonce = res.headers.get('content-security-policy')!.match(/nonce-([^']+)/)![1];
     expect(res.headers.get('content-security-policy')).toContain('wss://api.test');
-    expect(await res.text()).toContain(`nonce="${nonce}"`);
+    const html = await res.text();
+    expect(html).toContain(`nonce="${nonce}"`);
+    const script = html.match(/<script nonce="[^"]*">([\s\S]*?)<\/script>/)![1];
+    expect(() => new Function(script)).not.toThrow();
   });
 });

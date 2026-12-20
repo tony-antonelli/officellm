@@ -119,7 +119,7 @@ button{min-height:56px}
       text.textContent = '';
       text.className = raw ? '' : 'none';
       if (!raw) { text.textContent = t.none; return; }
-      var re = /==([^\n]+?)==/g, m, last = 0, i = 0;
+      var re = /==([^\\n]+?)==/g, m, last = 0, i = 0;
       while ((m = re.exec(raw))) {
         if (m.index > last) text.appendChild(document.createTextNode(raw.slice(last, m.index)));
         var s = document.createElement('span');
