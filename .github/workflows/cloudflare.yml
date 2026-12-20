@@ -1,0 +1,134 @@
+name: cloudflare
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'cloudflare/backend/**'
+      - 'cloudflare/share/**'
+      - 'cloudflare/landing/**'
+      - 'cloudflare/runtime/**'
+      - 'src/features/slides/**'
+      - '.github/workflows/cloudflare.yml'
+  pull_request:
+    paths:
+      - 'cloudflare/backend/**'
+      - 'cloudflare/share/**'
+      - 'cloudflare/landing/**'
+      - 'cloudflare/runtime/**'
+      - 'src/features/slides/**'
+      - '.github/workflows/cloudflare.yml'
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Where to deploy
+        type: choice
+        options: [staging, production]
+        default: staging
+      service:
+        description: What to deploy (landing exists on production only)
+        type: choice
+        options: [backend, share, landing, all]
+        default: backend
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudflare-${{ github.event_name == 'pull_request' && github.ref || 'deploy' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: check (${{ matrix.service }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: backend
+            run: npm run typecheck && npm test && npm run build:production
+          - service: share
+            run: npm run build && npx wrangler deploy --env production --dry-run --outdir "$RUNNER_TEMP/share"
+          - service: runtime
+            run: npm run typecheck
+    defaults:
+      run:
+        working-directory: cloudflare/${{ matrix.service }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: cloudflare/${{ matrix.service }}/package-lock.json
+
+      - run: npm ci
+
+      - run: ${{ matrix.run }}
+
+  deploy:
+    name: deploy to ${{ inputs.environment || 'staging' }}
+    needs: check
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: ${{ inputs.environment || 'staging' }}
+    env:
+      TARGET: ${{ inputs.environment || 'staging' }}
+      SERVICE: ${{ inputs.service || 'all' }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - id: ready
+        name: Check the Cloudflare secrets
+        run: |
+          if [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          elif [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "::error::Add the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID secrets first"
+            exit 1
+          else
+            echo "::warning::CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is missing, nothing was deployed"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.ready.outputs.ok == 'true'
+
+      - uses: actions/setup-node@v4
+        if: steps.ready.outputs.ok == 'true'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: cloudflare/*/package-lock.json
+
+      - name: Backend
+        if: steps.ready.outputs.ok == 'true' && contains(fromJSON('["backend", "all"]'), env.SERVICE)
+        working-directory: cloudflare/backend
+        run: |
+          npm ci
+          npm run "db:migrate:$TARGET"
+          npm run "deploy:$TARGET"
+
+      - name: Backend answers
+        if: steps.ready.outputs.ok == 'true' && contains(fromJSON('["backend", "all"]'), env.SERVICE)
+        working-directory: cloudflare/backend
+        run: |
+          url=$(node -e "const {unstable_readConfig: read} = require('wrangler'); console.log(read({ config: 'wrangler.jsonc', env: process.env.TARGET }).vars.PUBLIC_URL)")
+          curl -fsS --retry 5 --retry-delay 3 --retry-all-errors "$url/health"
+
+      - name: Share
+        if: steps.ready.outputs.ok == 'true' && contains(fromJSON('["share", "all"]'), env.SERVICE)
+        working-directory: cloudflare/share
+        run: |
+          npm ci
+          npm run "deploy:$TARGET"
+
+      - name: Landing
+        if: steps.ready.outputs.ok == 'true' && env.TARGET == 'production' && contains(fromJSON('["landing", "all"]'), env.SERVICE)
+        working-directory: cloudflare/backend
+        run: |
+          npm ci
+          npx wrangler deploy --config ../landing/wrangler.jsonc
