@@ -70,14 +70,19 @@ jobs:
       - run: ${{ matrix.run }}
 
   deploy:
-    name: deploy to ${{ inputs.environment || 'staging' }}
+    name: deploy to ${{ matrix.environment }}
     needs: check
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    environment: ${{ inputs.environment || 'staging' }}
+    strategy:
+      fail-fast: true
+      max-parallel: 1
+      matrix:
+        environment: ${{ fromJSON(inputs.environment && format('["{0}"]', inputs.environment) || '["staging", "production"]') }}
+    environment: ${{ matrix.environment }}
     env:
-      TARGET: ${{ inputs.environment || 'staging' }}
+      TARGET: ${{ matrix.environment }}
       SERVICE: ${{ inputs.service || 'all' }}
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -118,6 +123,8 @@ jobs:
         run: |
           url=$(node -e "const {unstable_readConfig: read} = require('wrangler'); console.log(read({ config: 'wrangler.jsonc', env: process.env.TARGET }).vars.PUBLIC_URL)")
           curl -fsS --retry 5 --retry-delay 3 --retry-all-errors "$url/health"
+          curl -fsS --retry 5 --retry-delay 3 --retry-all-errors "$url/r" > "$RUNNER_TEMP/remote.html"
+          node -e "const html = require('fs').readFileSync(process.env.RUNNER_TEMP + '/remote.html', 'utf8'); new Function(html.match(/<script[^>]*>([^]*?)<\/script>/)[1])"
 
       - name: Share
         if: steps.ready.outputs.ok == 'true' && contains(fromJSON('["share", "all"]'), env.SERVICE)
