@@ -2,7 +2,7 @@ name: cloudflare
 
 on:
   push:
-    branches: [main]
+    branches: [main, staging]
     paths:
       - 'cloudflare/backend/**'
       - 'cloudflare/share/**'
@@ -20,13 +20,8 @@ on:
       - '.github/workflows/cloudflare.yml'
   workflow_dispatch:
     inputs:
-      environment:
-        description: Where to deploy
-        type: choice
-        options: [staging, production]
-        default: staging
       service:
-        description: What to deploy (landing exists on production only)
+        description: What to deploy (main goes to production, staging to staging, landing exists on production only)
         type: choice
         options: [backend, share, landing, all]
         default: backend
@@ -35,7 +30,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: cloudflare-${{ github.event_name == 'pull_request' && github.ref || 'deploy' }}
+  group: cloudflare-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -70,19 +65,14 @@ jobs:
       - run: ${{ matrix.run }}
 
   deploy:
-    name: deploy to ${{ matrix.environment }}
+    name: deploy to ${{ github.ref == 'refs/heads/main' && 'production' || 'staging' }}
     needs: check
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: github.event_name != 'pull_request' && contains(fromJSON('["refs/heads/main", "refs/heads/staging"]'), github.ref)
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    strategy:
-      fail-fast: true
-      max-parallel: 1
-      matrix:
-        environment: ${{ fromJSON(inputs.environment && format('["{0}"]', inputs.environment) || '["staging", "production"]') }}
-    environment: ${{ matrix.environment }}
+    environment: ${{ github.ref == 'refs/heads/main' && 'production' || 'staging' }}
     env:
-      TARGET: ${{ matrix.environment }}
+      TARGET: ${{ github.ref == 'refs/heads/main' && 'production' || 'staging' }}
       SERVICE: ${{ inputs.service || 'all' }}
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
