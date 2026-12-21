@@ -6,9 +6,9 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: What to build
+        description: What to run (check only tests the signing and publishing secrets)
         type: choice
-        options: [all, msix]
+        options: [all, msix, check]
         default: all
 
 permissions:
@@ -36,7 +36,7 @@ jobs:
           version=$(node -p "require('./src-tauri/tauri.conf.json').version")
           echo "version=$version" >> "$GITHUB_OUTPUT"
           release=true
-          if [ "$ONLY" = "msix" ]; then
+          if [ "$ONLY" = "msix" ] || [ "$ONLY" = "check" ]; then
             release=false
           elif [ "$GITHUB_EVENT_NAME" = "push" ]; then
             draft=$(gh release view "v$version" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null || echo missing)
@@ -92,6 +92,12 @@ jobs:
 
       - run: node scripts/fetch-tectonic.mjs ${{ matrix.target }}
 
+      - uses: ./.github/actions/mac-signing
+        if: runner.os == 'macOS'
+        with:
+          certificate: ${{ secrets.APPLE_CERTIFICATE }}
+          password: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+
       - uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -104,6 +110,13 @@ jobs:
           prerelease: false
           releaseCommitish: ${{ github.sha }}
           args: --target ${{ matrix.target }} --config src-tauri/tauri.bundle.conf.json --config src-tauri/tauri.release.conf.json
+
+      - name: Check the signature of the app
+        if: runner.os == 'macOS' && env.APPLE_SIGNING_IDENTITY != ''
+        run: |
+          app="src-tauri/target/${{ matrix.target }}/release/bundle/macos/OfficeLLM.app"
+          codesign --verify --deep --strict "$app"
+          codesign -dv "$app" 2>&1 | grep -x 'TeamIdentifier=88NYYRP2CB'
 
   publish:
     name: tag and publish the release
@@ -118,6 +131,101 @@ jobs:
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft=false --latest
           gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq .object.sha
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,assets --jq '"draft=\(.isDraft) assets=\(.assets | length)"'
+
+  servers:
+    name: publish to the download and update servers
+    needs: [version, publish]
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      OFFICELLM_API: https://api.officellm.vn
+      SIGNED: ${{ secrets.APPLE_CERTIFICATE != '' }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - id: ready
+        run: |
+          if [ "$SIGNED" = "true" ] && [ -n "$ADMIN_TOKEN" ] && [ -n "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::v$VERSION is on GitHub only: APPLE_CERTIFICATE, ADMIN_TOKEN and CLOUDFLARE_API_TOKEN must all be set to publish it to the servers"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.ready.outputs.ok
+
+      - uses: actions/setup-node@v4
+        if: steps.ready.outputs.ok
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: cloudflare/backend/package-lock.json
+
+      - run: npm ci
+        if: steps.ready.outputs.ok
+        working-directory: cloudflare/backend
+
+      - name: Fetch the files of the release
+        if: steps.ready.outputs.ok
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/release" --pattern '*.dmg' --pattern '*-setup.exe*' --pattern '*.app.tar.gz*'
+
+      - name: Publish
+        if: steps.ready.outputs.ok
+        run: |
+          notes=$(node -p "require('./packaging/release-notes.json')[process.env.VERSION] ?? ''")
+          node scripts/app-release.mjs publish --dry-run --dir "$RUNNER_TEMP/release" --target darwin-aarch64,darwin-x86_64,windows-x86_64
+          node scripts/downloads.mjs publish --version "$VERSION" --dir "$RUNNER_TEMP/release" --require macos-aarch64,macos-x86_64,windows-x86_64 --skip-existing --notes "$notes"
+          node scripts/app-release.mjs publish --dir "$RUNNER_TEMP/release" --target darwin-aarch64,darwin-x86_64,windows-x86_64 --skip-existing --notes "$notes"
+
+      - name: Check what users get
+        if: steps.ready.outputs.ok
+        run: |
+          curl -fsS --retry 3 "https://download.officellm.vn/version.json?v=$VERSION" | jq -e --arg v "$VERSION" '.versions[] | select(.version == $v) | .files | length >= 3'
+          for target in darwin-aarch64 darwin-x86_64 windows-x86_64; do
+            curl -fsS --retry 3 "$OFFICELLM_API/v1/app/release/$target/0.0.1?channel=stable" | jq -e --arg v "$VERSION" '.version == $v'
+          done
+
+  check:
+    name: check the signing and publishing secrets
+    if: inputs.only == 'check'
+    runs-on: macos-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: cloudflare/backend/package-lock.json
+
+      - uses: ./.github/actions/mac-signing
+        with:
+          certificate: ${{ secrets.APPLE_CERTIFICATE }}
+          password: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          required: 'true'
+
+      - run: npm ci
+        if: always()
+        working-directory: cloudflare/backend
+
+      - name: Check the download bucket
+        if: always()
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node scripts/downloads.mjs check
+
+      - name: Check the update server
+        if: always()
+        env:
+          ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}
+          OFFICELLM_API: https://api.officellm.vn
+        run: node scripts/app-release.mjs list
 
   msix:
     name: release (msix for the Microsoft Store)

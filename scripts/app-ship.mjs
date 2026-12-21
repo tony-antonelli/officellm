@@ -13,7 +13,7 @@ for (let i = 0; i < argv.length; i++) {
   if (!a.startsWith('--')) { args.push(a); continue; }
   const [k, v] = a.slice(2).split('=');
   if (v !== undefined) flags[k] = v;
-  else if (argv[i + 1] && !argv[i + 1].startsWith('--') && !['dry-run', 'no-publish', 'keep-version', 'no-downloads', 'no-deploy'].includes(k)) flags[k] = argv[++i];
+  else if (argv[i + 1] && !argv[i + 1].startsWith('--') && !['dry-run', 'no-publish', 'keep-version', 'no-downloads'].includes(k)) flags[k] = argv[++i];
   else flags[k] = true;
 }
 
@@ -21,14 +21,13 @@ const HELP = `OfficeLLM ship: bump the version, build the installers and publish
 
   npm run app:ship:stg -- [patch|minor|major|x.y.z] [--notes "..."] [--targets mac,windows]
                           [--channel stable] [--no-publish] [--keep-version] [--dry-run]
-  npm run app:ship:prod -- ... [--no-downloads] [--no-deploy]
+  npm run app:ship:prod -- ... [--no-downloads]
 
   patch is the default. On macOS the default targets are mac and windows (cross-built with
   cargo-xwin); elsewhere only the host. If a build fails, the version goes back to what it was.
   ADMIN_TOKEN comes from the environment or cloudflare/backend/.env.
-  On prod the installers also go to the downloads bucket and version.json, and the landing
-  is updated and deployed (scripts/downloads.mjs); --no-downloads skips that, --no-deploy
-  keeps the landing local.`;
+  On prod the installers also go to the downloads bucket and version.json, which the landing
+  links follow (scripts/downloads.mjs); --no-downloads skips that.`;
 
 if (flags.help || args[0] === 'help') { console.log(HELP); process.exit(0); }
 
@@ -145,7 +144,6 @@ const downloads = flags.env === 'prod' && !flags['no-downloads'];
 if (downloads) {
   const list = ['scripts/downloads.mjs', 'publish', '--version', next, '--targets', targets.filter((t) => t !== 'linux').join(',')];
   if (flags.notes !== undefined) list.push('--notes', String(flags.notes));
-  if (flags['no-deploy']) list.push('--no-deploy');
   if (!run('publish downloads', process.execPath, list)) fail(`Built ${next} but the downloads step failed. Retry with: npm run downloads -- publish --version ${next}`);
 }
 
