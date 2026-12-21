@@ -3,13 +3,14 @@ import { filesApi } from '../../shared/api/client';
 import { assetUrl } from '../../shared/format';
 import type { SourceFile } from '../../shared/types';
 import { assetRefs, rememberOrigin, rewriteRefs, type Assets } from './assets';
+import { arrange, hiddenFiles } from './hidden';
 import { readNotes } from './notes';
 
 export const SLIDE_W = 1920;
 export const SLIDE_H = 1080;
 
 export type Deck = { title: string; theme: string; slides: string[]; [key: string]: unknown };
-export type Slide = { file: string; html: string; notes: string; title: string; missing: boolean };
+export type Slide = { file: string; html: string; notes: string; title: string; missing: boolean; hidden: boolean };
 export type DeckData = { deck: Deck | null; theme: string; slides: Slide[]; error: string; texts: Record<string, string>; assets: Assets };
 
 export const EMPTY_DECK: DeckData = { deck: null, theme: '', slides: [], error: '', texts: {}, assets: {} };
@@ -33,10 +34,12 @@ export function parseDeck(files: SourceFile[], main: string): DeckData {
   } catch (e) {
     return { ...EMPTY_DECK, texts, error: `${main}: ${e instanceof Error ? e.message : String(e)}` };
   }
+  const off = hiddenFiles(deck.hidden);
   const slides = deck.slides.map((file) => {
+    const hidden = off.has(file);
     const html = texts[file];
-    if (html === undefined) return { file, html: '', notes: '', title: '', missing: true };
-    return { file, html, notes: readNotes(html), title: slideTitle(html), missing: false };
+    if (html === undefined) return { file, html: '', notes: '', title: '', missing: true, hidden };
+    return { file, html, notes: readNotes(html), title: slideTitle(html), missing: false, hidden };
   });
   return { deck, theme: deck.theme ? texts[deck.theme] || '' : '', slides, error: '', texts, assets: {} };
 }
@@ -81,8 +84,8 @@ export function transitionOf(doc: Document) {
   return doc.querySelector('.slide')?.getAttribute('data-transition') || 'fade';
 }
 
-export async function saveDeck(path: string, main: string, deck: Deck, slides: string[]) {
-  await filesApi.writeSource(path, main, `${JSON.stringify({ ...deck, slides }, null, 2)}\n`);
+export async function saveDeck(path: string, main: string, deck: Deck, slides: string[], hidden = hiddenFiles(deck.hidden)) {
+  await filesApi.writeSource(path, main, `${JSON.stringify(arrange(deck, slides, hidden), null, 2)}\n`);
 }
 
 export function uniqueSlideFile(existing: string[], base: string) {

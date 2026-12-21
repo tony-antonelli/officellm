@@ -25,6 +25,7 @@ struct Deck {
     title: String,
     theme: String,
     slides: Vec<String>,
+    hidden: Vec<String>,
 }
 
 #[derive(Default)]
@@ -166,6 +167,9 @@ fn assemble(dir: &Path, m: &Manifest) -> Result<Pages, String> {
                         rel
                     ));
                 }
+                if deck.hidden.contains(rel) {
+                    continue;
+                }
                 frames.push_str(&format!(
                     "<div class=\"ol-frame\" data-file=\"{}\">\n{}\n</div>\n",
                     escape(rel),
@@ -194,6 +198,12 @@ pub fn print_html(dir: &Path, m: &Manifest) -> Result<String, String> {
     let p = assemble(dir, m)?;
     if let Some(e) = p.errors.first() {
         return Err(e.clone());
+    }
+    if p.frames.is_empty() {
+        return Err(tr!(
+            "Mọi slide đang ẩn, chưa có gì để xuất.",
+            "Every slide is hidden, so there is nothing to export."
+        ));
     }
     Ok(format!(
         "<!doctype html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<title>{}</title>\n<style>\n{RUNTIME_CSS}\n</style>\n<style>\n{}\n</style>\n<style>{PRINT_CSS}</style>\n</head>\n<body class=\"ol-static\">\n{}</body>\n</html>\n",
@@ -307,7 +317,7 @@ impl DocumentCompiler for SlidesCompiler {
             r#"Build a slide deck in HTML/CSS. OfficeLLM shows the slides next to the chat, refreshes them every time a file is saved, and presents them full screen.
 
 Structure:
-- `{main}`: `{{"title": "...", "theme": "theme.css", "slides": ["slides/01-cover.html", ...]}}`. The order in `slides` is the presentation order; add, remove or reorder slides by editing this list.
+- `{main}`: `{{"title": "...", "theme": "theme.css", "slides": ["slides/01-cover.html", ...]}}`. The order in `slides` is the presentation order; add, remove or reorder slides by editing this list. An optional `"hidden": ["slides/05-backup.html"]` lists slides the user hid: they stay in `slides` but are skipped when presenting and in the PDF, HTML and shared link, and are marked hidden in PowerPoint. Keep this list when you edit `{main}`, change it only when the user asks to hide or show a slide, and update the path if you rename a hidden file. Slide numbers count hidden slides.
 - `theme.css`: the shared look (colours, type, layout). Put colour variables in `:root` and reuse them; change the look of the whole deck here rather than slide by slide.
 - `slides/NN-name.html`: one slide per file, containing exactly one `<section class="slide">…</section>`, optionally with its own `<style>` and `<aside class="notes">speaker notes</aside>`. Do not write `<html>`, `<head>` or `<body>`.
 - Put images in `resources/` and use relative paths such as `resources/name.png`.
@@ -408,6 +418,37 @@ mod tests {
         assert!(html.contains("url(data:image/png;base64,iVBORw==)"));
         assert!(html.contains("href=\"https://x.y\""));
         assert!(html.contains("<title>T</title>"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn leaves_hidden_slides_out_of_the_presentation() {
+        let d = tmp("hidden");
+        let deck = |hidden: &str| {
+            let text =
+                format!(r#"{{"slides":["slides/01.html","slides/02.html"],"hidden":{hidden}}}"#);
+            std::fs::write(d.join("deck.json"), text).unwrap();
+        };
+        std::fs::write(
+            d.join("slides/01.html"),
+            r#"<section class="slide">Open</section>"#,
+        )
+        .unwrap();
+        std::fs::write(
+            d.join("slides/02.html"),
+            r#"<section class="slide">Secret</section>"#,
+        )
+        .unwrap();
+        deck(r#"["slides/02.html"]"#);
+        let (html, errors) = bundle(&d, &manifest()).unwrap();
+        assert!(errors.is_empty(), "{errors:?}");
+        assert!(
+            html.contains("Open") && !html.contains("Secret") && !html.contains("slides/02.html")
+        );
+        assert!(!print_html(&d, &manifest()).unwrap().contains("Secret"));
+        deck(r#"["slides/01.html","slides/02.html"]"#);
+        assert!(bundle(&d, &manifest()).unwrap().1.is_empty());
+        assert!(print_html(&d, &manifest()).is_err());
         let _ = std::fs::remove_dir_all(&d);
     }
 

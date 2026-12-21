@@ -9,7 +9,7 @@ const REL_IMAGE = 'http://schemas.openxmlformats.org/officeDocument/2006/relatio
 const TYPES: Record<string, string> = { png: 'image/png', jpeg: 'image/jpeg', gif: 'image/gif', svg: 'image/svg+xml' };
 const EMPTY_RELS = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>';
 
-type Built = { part: SlidePart; notes: string };
+type Built = { part: SlidePart; notes: string; hidden?: boolean };
 
 function mount(html: string): Promise<HTMLIFrameElement> {
   return new Promise((resolve, reject) => {
@@ -65,9 +65,9 @@ async function pack(built: Built[], title: string) {
   const shell = (await pres.write({ outputType: 'arraybuffer' })) as ArrayBuffer;
   const zip = await JSZip.loadAsync(shell);
   const exts = new Set<string>();
-  for (const [i, { part }] of built.entries()) {
+  for (const [i, { part, hidden }] of built.entries()) {
     const n = i + 1;
-    zip.file(`ppt/slides/slide${n}.xml`, part.xml);
+    zip.file(`ppt/slides/slide${n}.xml`, hidden ? part.xml.replace('<p:sld ', '<p:sld show="0" ') : part.xml);
     const relPath = `ppt/slides/_rels/slide${n}.xml.rels`;
     const old = (await zip.file(relPath)?.async('string')) ?? EMPTY_RELS;
     const keep = [...old.matchAll(/<Relationship\b[^>]*\/>/g)].map((m) => m[0]).filter((r) => !r.includes(`Type="${REL_IMAGE}"`));
@@ -95,7 +95,7 @@ export async function deckToPptx(data: DeckData, dir: string, onProgress?: (done
     const f = await mount(slideDocument(s, data.theme, dir, data.assets));
     try {
       const out = await slideToPart(f.contentDocument!, i + 1, lang);
-      if (out) built.push(out);
+      if (out) built.push({ ...out, hidden: s.hidden });
     } finally {
       f.remove();
     }

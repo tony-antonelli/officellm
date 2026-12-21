@@ -51,7 +51,7 @@ export default function TemplateCard({ tp, on, title, onClick }: {
   }, [hover, count]);
 
   const html = preview?.slides[at]?.split('{{TEN_DU_AN}}').join(title) ?? '';
-  const slide: Slide = { file: `${tp.id}-${at}`, html, notes: '', title: '', missing: false };
+  const slide: Slide = { file: `${tp.id}-${at}`, html, notes: '', title: '', missing: false, hidden: false };
 
   return (
     <button role="radio" aria-checked={on} className={`np-tpl ${on ? 'on' : ''}`} onClick={onClick}

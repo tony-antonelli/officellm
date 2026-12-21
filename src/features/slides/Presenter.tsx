@@ -4,6 +4,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { useT } from '../../shared/i18n';
 import { IBack, IClose, IForward, IPhone } from '../../shared/ui/Icons';
 import { SLIDE_H, SLIDE_W, transitionOf, type DeckData } from './deck';
+import { playable } from './hidden';
 import type { Stage } from './motion';
 import type { RemotePhase, RemoteView } from './remote';
 import SlideFrame from './SlideFrame';
@@ -32,7 +33,7 @@ export default function Presenter({ data, dir, start, phone, control, onView, on
 }) {
   const t = useT().slides;
   const root = useRef<HTMLDivElement>(null);
-  const slides = data.slides.filter((s) => !s.missing);
+  const slides = playable(data.slides);
   const [at, setAt] = useState(Math.max(0, Math.min(start, slides.length - 1)));
   const [size, setSize] = useState({ w: window.innerWidth, h: window.innerHeight });
   const [notes, setNotes] = useState(false);

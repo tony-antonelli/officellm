@@ -5,7 +5,7 @@ import { newLocalId } from '../../shared/format';
 import { useT } from '../../shared/i18n';
 import type { BuildState, Comment, Manifest, Peer } from '../../shared/types';
 import Viewers from '../sync/Viewers';
-import { IChevron, ICode, ICopy, IEdit, IExport, IMinus, IPlay, IPlus, IPointer, IRefresh, IRegion, ITrash } from '../../shared/ui/Icons';
+import { IChevron, ICode, ICopy, IEdit, IExport, IEye, IEyeOff, IMinus, IPlay, IPlus, IPointer, IRefresh, IRegion, ITrash } from '../../shared/ui/Icons';
 import { useTabActive, useTabActiveRef } from '../../shared/ui/TabContext';
 import type { SlideAttachment } from '../chat/attachments';
 import {
@@ -15,6 +15,7 @@ import {
 import { sameAssets } from './assets';
 import { applyEdit, type Edit } from './canvas';
 import EditLayer from './EditLayer';
+import { hiddenFiles, playable, playIndex } from './hidden';
 import { writeNotes } from './notes';
 import NotesBox from './NotesBox';
 import Presenter, { type PresenterControl } from './Presenter';
@@ -169,8 +170,10 @@ export default function SlidesPanel({ path, m, build, onAttach, onSource, canCom
   useEffect(() => { if (goTo && goTo.page >= 1 && goTo.page <= slides.length) setCurrent(goTo.page - 1); }, [goTo?.nonce]);
   useEffect(() => { setPlayKey((k) => k + 1); setPicked(null); setDraft(null); }, [current]);
 
-  const ready = useMemo(() => slides.filter((x) => !x.missing), [slides]);
-  const readyAt = Math.max(0, ready.findIndex((x) => x.file === slide?.file));
+  const ready = useMemo(() => playable(slides), [slides]);
+  const readyAt = playIndex(slides, current);
+  const hiddenCount = slides.filter((x) => x.hidden).length;
+  const canHide = !!data.deck && !joining && !readOnly;
   const step = (d: number) => {
     const to = ready[readyAt + d];
     if (to) setCurrent(slides.findIndex((x) => x.file === to.file));
@@ -342,11 +345,11 @@ export default function SlidesPanel({ path, m, build, onAttach, onSource, canCom
 
   const order = data.slides.map((x) => x.file);
 
-  const write = async (next: string[], focus?: string) => {
+  const write = async (next: string[], focus?: string, hidden?: Set<string>) => {
     if (!data.deck) return;
     currentFile.current = focus ?? currentFile.current;
     try {
-      await saveDeck(path, main, data.deck, next);
+      await saveDeck(path, main, data.deck, next, hidden);
       await load();
     } catch (e) { flash(String(e)); }
   };
@@ -359,6 +362,14 @@ export default function SlidesPanel({ path, m, build, onAttach, onSource, canCom
     void write(next, f);
   };
 
+  const toggleHidden = (i: number) => {
+    const file = order[i];
+    if (!file || !canHide) return;
+    const next = hiddenFiles(data.deck?.hidden);
+    if (!next.delete(file)) next.add(file);
+    void write(order, undefined, next);
+  };
+
   const duplicate = async (i: number) => {
     const src = slides[i];
     if (!src || src.missing) return;
@@ -366,7 +377,9 @@ export default function SlidesPanel({ path, m, build, onAttach, onSource, canCom
     try { await filesApi.writeSource(path, file, src.html); } catch (e) { flash(String(e)); return; }
     const next = [...order];
     next.splice(i + 1, 0, file);
-    void write(next, file);
+    const hidden = hiddenFiles(data.deck?.hidden);
+    if (src.hidden) hidden.add(file);
+    void write(next, file, hidden);
   };
 
   const addAfter = async (i: number) => {
@@ -424,6 +437,8 @@ export default function SlidesPanel({ path, m, build, onAttach, onSource, canCom
     finally { setBusy(false); }
   };
 
+  const toggleRef = useRef(toggleHidden);
+  toggleRef.current = toggleHidden;
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       if (!live.current || presenting) return;
@@ -435,11 +450,12 @@ export default function SlidesPanel({ path, m, build, onAttach, onSource, canCom
       if (key === 'r') setTool((v) => (v === 'region' ? 'none' : 'region'));
       else if (key === 'v') setTool((v) => (v === 'select' ? 'none' : 'select'));
       else if (key === 'e') setTool((v) => (v === 'edit' ? 'none' : 'edit'));
+      else if (key === 'h') { if (!e.repeat) toggleRef.current(current); }
       else if (e.key === 'Escape' && tool !== 'edit') { setTool('none'); setMenu(null); }
     };
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
-  }, [presenting, tool, setup, ready.length]);
+  }, [presenting, tool, setup, ready.length, current]);
 
   useEffect(() => { setHover(null); setDrag(null); }, [tool, current]);
   useEffect(() => {
@@ -479,6 +495,9 @@ export default function SlidesPanel({ path, m, build, onAttach, onSource, canCom
           <button className="sl-zoom-val" onClick={() => setZoom(1)} title={s.zoomFit}>{zoom === 1 ? s.fit : `${Math.round(zoom * 100)}%`}</button>
           <button onClick={() => zoomBy(1.25)} title={s.zoomIn}><IPlus /></button>
         </div>
+        {slide?.hidden && (
+          <button className="btn sm sl-hidden-pill" disabled={!canHide} title={s.hiddenTip} onClick={() => toggleHidden(current)}><IEyeOff size={13} /> {s.hiddenShort}</button>
+        )}
         <span className="page-info">{slides.length ? `${current + 1}/${slides.length}` : ''}</span>
         <button className="icon-btn" onClick={() => buildApi.now(path)} title={s.rebuild}><IRefresh /></button>
         <button className="btn sm" disabled={busy || !slides.some((x) => !x.missing)} title={s.exportTip}
@@ -487,14 +506,14 @@ export default function SlidesPanel({ path, m, build, onAttach, onSource, canCom
           <IExport size={13} /> {s.export} <IChevron size={12} />
         </button>
         {remote.phase === 'on' && <button className="btn sm remote-pill" title={s.remoteManage} onClick={() => setSetup(true)}><i />{s.remoteOnShort}</button>}
-        <button className="btn primary sm" disabled={!slides.some((x) => !x.missing)} onClick={present} title={s.presentTip}><IPlay size={13} /> {s.present}</button>
+        <button className="btn primary sm" disabled={!ready.length} onClick={present} title={!ready.length && hiddenCount ? s.allHidden : s.presentTip}><IPlay size={13} /> {s.present}</button>
       </header>
       {data.error && !joining && <div className="build-errors">{s.deckError(data.error)}</div>}
       <div className="sl-body">
         <ol className="sl-strip" ref={stripRef} tabIndex={0} onKeyDown={onStripKey} aria-label={s.title}>
           {thumbs.map((x, i) => (
             <li key={`${x.file}-${i}`}
-              className={`sl-thumb ${i === current ? 'on' : ''} ${dragFrom === i ? 'dragging' : ''} ${dropAt === i ? 'drop-before' : ''} ${dropAt === slides.length && i === slides.length - 1 ? 'drop-after' : ''}`}
+              className={`sl-thumb ${i === current ? 'on' : ''} ${x.hidden ? 'off' : ''} ${dragFrom === i ? 'dragging' : ''} ${dropAt === i ? 'drop-before' : ''} ${dropAt === slides.length && i === slides.length - 1 ? 'drop-after' : ''}`}
               draggable onDragStart={(e) => { setDragFrom(i); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(i)); }}
               onDragOver={(e) => { e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); setDropAt(e.clientY > r.top + r.height / 2 ? i + 1 : i); }}
               onDragEnd={() => { setDragFrom(null); setDropAt(null); }}
@@ -502,11 +521,17 @@ export default function SlidesPanel({ path, m, build, onAttach, onSource, canCom
               onClick={() => setCurrent(i)}
               onDoubleClick={() => onSource(x.file)}
               onContextMenu={(e) => { e.preventDefault(); setCurrent(i); setMenu({ x: e.clientX, y: e.clientY, index: i }); }}
-              title={x.title || x.file}>
+              title={x.hidden ? `${x.title || x.file} (${s.hiddenShort})` : x.title || x.file}>
               <span className="sl-num">{i + 1}</span>
               {x.missing
                 ? <div className="sl-frame sl-missing" style={{ width: THUMB_W, height: THUMB_W * (SLIDE_H / SLIDE_W) }}>{joining ? <span className="spinner sm" /> : s.missing}</div>
                 : <SlideFrame slide={x} theme={data.theme} dir={path} assets={data.assets} width={THUMB_W} mode="thumb" lazy />}
+              {(canHide || x.hidden) && (
+                <button className="sl-eye" disabled={!canHide} tabIndex={-1} aria-pressed={x.hidden} aria-label={x.hidden ? s.unhide : s.hide} title={x.hidden ? s.unhide : s.hide}
+                  onClick={(e) => { e.stopPropagation(); toggleHidden(i); }} onDoubleClick={(e) => e.stopPropagation()}>
+                  {x.hidden ? <IEyeOff size={13} /> : <IEye size={13} />}
+                </button>
+              )}
             </li>
           ))}
           {data.deck && <li className="sl-add"><button onClick={() => addAfter(slides.length - 1)} title={s.add}><IPlus size={14} /></button></li>}
@@ -553,22 +578,24 @@ export default function SlidesPanel({ path, m, build, onAttach, onSource, canCom
       </div>
       {exportAt && (
         <div className="menu sl-menu sl-export" style={{ left: exportAt.x, top: exportAt.y }} onMouseDown={(e) => e.stopPropagation()}>
-          <button onClick={() => { setExportAt(null); void exportPdf(); }}><span>{s.asPdf}</span><small>{s.asPdfNote}</small></button>
+          <button disabled={!ready.length} onClick={() => { setExportAt(null); void exportPdf(); }}><span>{s.asPdf}</span><small>{s.asPdfNote}</small></button>
           <button onClick={() => { setExportAt(null); void exportPptx(); }}><span>{s.asPptx}</span><small>{s.asPptxNote}</small></button>
-          <button onClick={() => { setExportAt(null); void exportHtml(); }}><span>{s.asHtml}</span><small>{s.asHtmlNote}</small></button>
+          <button disabled={!ready.length} onClick={() => { setExportAt(null); void exportHtml(); }}><span>{s.asHtml}</span><small>{s.asHtmlNote}</small></button>
+          {hiddenCount > 0 && <div className="menu-note">{s.hiddenExport(hiddenCount)}</div>}
         </div>
       )}
       {menu && (
         <div className="menu sl-menu" style={{ left: menu.x, top: menu.y }} onMouseDown={(e) => e.stopPropagation()}>
           <button onClick={() => { setMenu(null); void addAfter(menu.index); }}><IPlus size={13} /> {s.add}</button>
           <button onClick={() => { setMenu(null); void duplicate(menu.index); }}><ICopy size={13} /> {s.duplicate}</button>
+          <button disabled={!canHide} onClick={() => { setMenu(null); toggleHidden(menu.index); }}>{slides[menu.index]?.hidden ? <><IEye size={13} /> {s.unhide}</> : <><IEyeOff size={13} /> {s.hide}</>}<kbd>H</kbd></button>
           <button onClick={() => { setMenu(null); onSource(slides[menu.index].file); }}><ICode size={13} /> {s.openSource}</button>
           <button className="danger" disabled={slides.length < 2} onClick={() => { setMenu(null); remove(menu.index); }}><ITrash size={13} /> {s.remove}</button>
         </div>
       )}
       {setup && <RemoteCard phase={remote.phase} url={remote.url} onRenew={remote.renew} onStart={start} onClose={closeSetup} />}
-      {presenting && <Presenter data={data} dir={path} phone={remote.phase} control={control} onView={onPresenterView} start={Math.max(0, slides.filter((x, i) => i < current && !x.missing).length)}
-        onClose={(at) => { setPresenting(false); setShownView(null); const live = slides.filter((x) => !x.missing); const f = live[at]?.file; if (f) setCurrent(slides.findIndex((x) => x.file === f)); }} />}
+      {presenting && <Presenter data={data} dir={path} phone={remote.phase} control={control} onView={onPresenterView} start={readyAt}
+        onClose={(at) => { setPresenting(false); setShownView(null); const f = ready[at]?.file; if (f) setCurrent(slides.findIndex((x) => x.file === f)); }} />}
     </section>
   );
 }
