@@ -1129,6 +1129,17 @@ button.rail-tile:hover, .rail-tile[aria-expanded="true"] { box-shadow: 0 0 0 3px
 .sl-thumb.on .sl-frame { box-shadow: 0 0 0 2px var(--accent); }
 .sl-thumb.on .sl-num { color: var(--accent); font-weight: 600; }
 .sl-strip:focus-visible .sl-thumb.on .sl-frame { box-shadow: 0 0 0 2px var(--accent), 0 0 0 5px var(--row-active); }
+.sl-thumb .sl-frame iframe, .sl-num { transition: opacity .15s; }
+.sl-thumb.off .sl-frame iframe { opacity: .35; }
+.sl-thumb.off .sl-num { text-decoration: line-through; opacity: .75; }
+.sl-eye {
+  position: absolute; right: 5px; bottom: 5px; width: 22px; height: 22px; padding: 0; border: 1px solid var(--line); border-radius: 6px;
+  display: grid; place-items: center; background: var(--card); color: var(--text-2); opacity: 0; transition: opacity .12s, color .12s, border-color .12s;
+}
+.sl-thumb:hover .sl-eye, .sl-thumb.off .sl-eye, .sl-eye:focus-visible { opacity: 1; }
+.sl-eye:hover:not(:disabled) { color: var(--accent); border-color: var(--accent); }
+.sl-hidden-pill { color: var(--muted); }
+.sl-menu kbd { margin-left: auto; }
 .sl-thumb.dragging { opacity: .4; }
 .sl-thumb.drop-before::before, .sl-thumb.drop-after::after {
   content: ''; position: absolute; left: 22px; right: 0; height: 3px; border-radius: 2px; background: var(--accent);

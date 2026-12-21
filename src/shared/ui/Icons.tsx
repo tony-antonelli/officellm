@@ -29,6 +29,8 @@ export const ISpark = (p: P) => <svg {...base(p)}><path d="M8 1.5c.4 3.2 1.3 4.1
 export const IReply = (p: P) => <svg {...base(p)}><path d="M6.5 3.5 2.5 7.5l4 4" /><path d="M2.5 7.5h6.5a4.5 4.5 0 0 1 4.5 4.5v1" /></svg>;
 export const ICheck = (p: P) => <svg {...base(p)}><path d="m3.5 8.5 3 3 6-7" /></svg>;
 export const IClose = (p: P) => <svg {...base(p)}><path d="m4 4 8 8M12 4l-8 8" /></svg>;
+export const IEye = (p: P) => <svg {...base(p)}><path d="M1.8 8S4 3.8 8 3.8 14.2 8 14.2 8 12 12.2 8 12.2 1.8 8 1.8 8Z" /><circle cx="8" cy="8" r="1.9" /></svg>;
+export const IEyeOff = (p: P) => <svg {...base(p)}><path d="M4.3 4.9C2.6 6.1 1.8 8 1.8 8S4 12.2 8 12.2c1.2 0 2.2-.4 3-.9M6.6 4c.4-.1.9-.2 1.4-.2 4 0 6.2 4.2 6.2 4.2s-.5 1-1.5 2.1M6.7 6.7a1.9 1.9 0 0 0 2.6 2.6M2.5 2.5l11 11" /></svg>;
 export const IEdit = (p: P) => <svg {...base(p)}><path d="M10.5 2.8 13.2 5.5 6 12.7l-3.2.5.5-3.2Z" /></svg>;
 export const ICopy = (p: P) => <svg {...base(p)}><rect x="5" y="5" width="8.5" height="8.5" rx="1" /><path d="M11 5V3.5a1 1 0 0 0-1-1H3.5a1 1 0 0 0-1 1V10a1 1 0 0 0 1 1H5" /></svg>;
 export const ISidebar = (p: P) => <svg {...base(p)}><rect x="2" y="2.5" width="12" height="11" rx="1.5" /><path d="M6 2.5v11" /></svg>;
