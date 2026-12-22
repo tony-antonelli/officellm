@@ -69,6 +69,9 @@ export const ICode = (p: P) => <svg {...base(p)}><path d="M5.5 4.5 2 8l3.5 3.5M1
 export const IForward = (p: P) => <svg {...base(p)}><path d="M6.5 3.5 11 8l-4.5 4.5" /></svg>;
 export const IPhone = (p: P) => <svg {...base(p)}><rect x="4.5" y="1.75" width="7" height="12.5" rx="1.5" /><path d="M7.25 12h1.5" /></svg>;
 export const IPlay = (p: P) => <svg {...base(p)}><path d="M5 3.2v9.6a.5.5 0 0 0 .76.43l7.6-4.8a.5.5 0 0 0 0-.86l-7.6-4.8A.5.5 0 0 0 5 3.2Z" /></svg>;
+export const IPause = (p: P) => <svg {...base(p)}><path d="M5.5 3.5v9M10.5 3.5v9" strokeWidth={2.2} /></svg>;
+export const IVolume = (p: P) => <svg {...base(p)}><path d="M2.5 6.2v3.6h2.3L8 12.5v-9L4.8 6.2Z" /><path d="M10.5 6a2.8 2.8 0 0 1 0 4M12.3 4.2a5.4 5.4 0 0 1 0 7.6" /></svg>;
+export const IMuted = (p: P) => <svg {...base(p)}><path d="M2.5 6.2v3.6h2.3L8 12.5v-9L4.8 6.2Z" /><path d="m10.8 6.3 3.4 3.4M14.2 6.3l-3.4 3.4" /></svg>;
 export const IPointer = (p: P) => <svg {...base(p)}><path d="M3.5 2.5 12.5 7l-3.8 1.2L7 12.2 3.5 2.5Z" /><path d="m8.7 8.2 3.3 3.3" /></svg>;
 export const IBolt = (p: P) => <svg {...base(p)}><path d="M8.8 1.8 3.5 9h4l-.8 5.2L12.5 7h-4Z" /></svg>;
 export const IPlug = (p: P) => <svg {...base(p)}><path d="M6 1.8v3M10 1.8v3M4.2 4.8h7.6v2.6a3.8 3.8 0 0 1-7.6 0Z" /><path d="M8 11.2v3" /></svg>;

@@ -6,6 +6,7 @@ pub mod history;
 pub mod memory;
 pub mod packages;
 pub mod plugins;
+pub mod present;
 pub mod projects;
 pub mod reels;
 pub mod remote_control;
