@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { Assets } from './assets';
 import { SLIDE_H, SLIDE_W, slideDocument, type Slide } from './deck';
-import { loadMedia } from './media';
+import { loadMedia, coverVideos, releaseVideos, restoreVideos } from './media';
 import { hideNotes } from './notes';
 import { motion, type Stage } from './motion';
 
@@ -35,12 +35,17 @@ export default function SlideFrame({ slide, theme, dir, assets, width, mode, pla
   stageRef.current = onStage;
   const scale = width / SLIDE_W;
 
-  useEffect(() => () => docRef.current?.(null), []);
+  const shownDoc = useRef<Document | null>(null);
+  useEffect(() => () => { docRef.current?.(null); if (shownDoc.current) releaseVideos(shownDoc.current); }, []);
 
   useEffect(() => {
     const d = frame.current?.contentDocument;
     if (!loaded || !d?.body) return;
     d.body.classList.toggle('ol-static', mode === 'thumb');
+    if (shownDoc.current && shownDoc.current !== d) releaseVideos(shownDoc.current);
+    shownDoc.current = d;
+    if (mode === 'thumb') restoreVideos(d);
+    else coverVideos(d);
     loadMedia(d);
     const root = d.querySelector('.slide');
     const stage = root ? motion.stage(root) : null;

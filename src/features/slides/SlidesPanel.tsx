@@ -22,7 +22,9 @@ import Presenter, { type PresenterControl } from './Presenter';
 import { useRemote, type RemoteView } from './remote';
 import RemoteCard from './RemoteCard';
 import MarginComments, { type MarginDraft, type MarginLayout } from '../collab/MarginComments';
+import { originalOf, coverVideos, restoreVideos, slideMedia, type SlideMedia } from './media';
 import SlideFrame from './SlideFrame';
+import VideoLayer from './VideoLayer';
 import { useTabHold } from '../../shared/tabHold';
 import { useWheelStep } from './useWheelStep';
 
@@ -119,6 +121,8 @@ export default function SlidesPanel({ path, m, build, onAttach, onSource, canCom
   const boxRef = useRef<HTMLDivElement>(null);
   const stripRef = useRef<HTMLOListElement>(null);
   const docRef = useRef<Document | null>(null);
+  const mediaRef = useRef<SlideMedia | null>(null);
+  const [media, setMedia] = useState<SlideMedia | null>(null);
   const currentFile = useRef<string | null>(null);
   const live = useTabActiveRef();
   const latest = useRef<Record<string, string>>({});
@@ -225,6 +229,8 @@ export default function SlidesPanel({ path, m, build, onAttach, onSource, canCom
     return () => el.removeEventListener('wheel', wheel);
   }, [zoomBy, loaded]);
 
+  useEffect(() => { if (presenting || !visible || tool !== 'none') mediaRef.current?.stop(); }, [presenting, visible, tool]);
+
   const scale = stageW / SLIDE_W;
   const editing = tool === 'edit';
   const stageSlide = (() => {
@@ -295,8 +301,15 @@ export default function SlidesPanel({ path, m, build, onAttach, onSource, canCom
     return { x: (e.clientX - r.left) / scale, y: (e.clientY - r.top) / scale };
   };
 
-  const attach = (mode: 'element' | 'region', els: Element[], box: Box) => {
-    if (!slide || !els.length) { flash(s.nothingHere); return; }
+  const attach = (mode: 'element' | 'region', found: Element[], box: Box) => {
+    if (!slide || !found.length) { flash(s.nothingHere); return; }
+    const d = found[0].ownerDocument;
+    const els = found.map((el) => originalOf(d, el));
+    restoreVideos(d);
+    try { attachParts(mode, els, box); } finally { coverVideos(d); }
+  };
+  const attachParts = (mode: 'element' | 'region', els: Element[], box: Box) => {
+    if (!slide) return;
     const text = slide.html;
     const first = els[0];
     const html = els.map((el) => cleanHtml(el, els.length > 1 ? 600 : 1500)).join('\n');
@@ -340,7 +353,10 @@ export default function SlidesPanel({ path, m, build, onAttach, onSource, canCom
     const box = drag.box;
     setDrag(null);
     if (box.w < 12 || box.h < 12) return;
-    attach('region', regionElements(d, box), box);
+    restoreVideos(d);
+    const els = regionElements(d, box);
+    coverVideos(d);
+    attach('region', els, box);
   };
 
   const order = data.slides.map((x) => x.file);
@@ -543,7 +559,7 @@ export default function SlidesPanel({ path, m, build, onAttach, onSource, canCom
               : slide.missing ? <div className="sl-empty muted">{joining ? <Waiting text={s.joining} /> : s.missingFile(slide.file)}</div>
               : (
                 <div className={`sl-stage-box tool-${tool}`} ref={boxRef} style={{ width: stageW, marginRight: reserve ? MARGIN : 0 }}>
-                  <SlideFrame slide={stageSlide ?? slide} theme={data.theme} dir={path} assets={data.assets} width={stageW} mode={editing ? 'thumb' : 'stage'} playKey={playKey} onDoc={(d) => { docRef.current = d; setDocTick((n) => n + 1); }} />
+                  <SlideFrame slide={stageSlide ?? slide} theme={data.theme} dir={path} assets={data.assets} width={stageW} mode={editing ? 'thumb' : 'stage'} playKey={playKey} onDoc={(d) => { docRef.current = d; setDocTick((n) => n + 1); mediaRef.current?.stop(); mediaRef.current = d && slideMedia(d, () => flash(s.videoFailed)); setMedia(mediaRef.current); }} />
                   {editing ? (
                     <EditLayer doc={docRef.current} tick={docTick} scale={scale} dir={path} live={live} onEdit={applyCanvas} onUndo={() => void undoCanvas()} />
                   ) : <div className="sl-overlay" onMouseMove={onMove} onMouseDown={onDown} onMouseUp={onUp} onMouseLeave={() => { setHover(null); }}
@@ -558,6 +574,7 @@ export default function SlidesPanel({ path, m, build, onAttach, onSource, canCom
                         style={{ left: overlayBox.x * scale, top: overlayBox.y * scale, width: overlayBox.w * scale, height: overlayBox.h * scale }} />
                     )}
                   </div>}
+                  {tool === 'none' && <VideoLayer media={media} scale={scale} />}
                   {canComment && <div className="sl-margin" ref={setMargin} style={{ left: stageW + 16 }} />}
                   {canComment && margin && (
                     <MarginComments host={margin} path={path} notes={slideNotes} draft={draft} layout={layout}
