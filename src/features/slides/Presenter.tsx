@@ -5,6 +5,7 @@ import { useT } from '../../shared/i18n';
 import { IBack, IClose, IForward, IPhone } from '../../shared/ui/Icons';
 import { SLIDE_H, SLIDE_W, transitionOf, type DeckData } from './deck';
 import { playable } from './hidden';
+import { slideMedia, type SlideMedia } from './media';
 import type { Stage } from './motion';
 import type { RemotePhase, RemoteView } from './remote';
 import SlideFrame from './SlideFrame';
@@ -40,8 +41,9 @@ export default function Presenter({ data, dir, start, phone, control, onView, on
   const [black, setBlack] = useState(false);
   const [transition, setTransition] = useState('fade');
   const [steps, setSteps] = useState({ at: 0, count: 0 });
-  const [toast, setToast] = useState<'on' | 'off' | null>(null);
+  const [toast, setToast] = useState<'on' | 'off' | 'media' | null>(null);
   const stage = useRef<Stage | null>(null);
+  const media = useRef<SlideMedia | null>(null);
   const fromEnd = useRef(false);
   const atRef = useRef(at);
   atRef.current = at;
@@ -71,7 +73,11 @@ export default function Presenter({ data, dir, start, phone, control, onView, on
   }, [onClose]);
 
   const onDoc = useCallback((d: Document | null) => {
-    if (d) setTransition(transitionOf(d));
+    media.current?.stop();
+    media.current = d && slideMedia(d, () => setToast('media'));
+    if (!d) return;
+    setTransition(transitionOf(d));
+    media.current?.sync();
   }, []);
 
   const onStage = useCallback((s: Stage | null) => {
@@ -90,12 +96,12 @@ export default function Presenter({ data, dir, start, phone, control, onView, on
   }, [slides.length]);
 
   const next = useCallback(() => {
-    if (stage.current?.next()) { setSteps({ at: stage.current.at(), count: stage.current.count }); return; }
+    if (stage.current?.next()) { media.current?.sync(); setSteps({ at: stage.current.at(), count: stage.current.count }); return; }
     go(atRef.current + 1);
   }, [go]);
 
   const prev = useCallback(() => {
-    if (stage.current?.prev()) { setSteps({ at: stage.current.at(), count: stage.current.count }); return; }
+    if (stage.current?.prev()) { media.current?.sync(); setSteps({ at: stage.current.at(), count: stage.current.count }); return; }
     go(atRef.current - 1, true);
   }, [go]);
 
@@ -105,6 +111,8 @@ export default function Presenter({ data, dir, start, phone, control, onView, on
   }, [control, next, prev]);
   useEffect(() => { onView({ at, step: steps.at, steps: steps.count, black }); }, [at, steps, black, onView]);
 
+  useEffect(() => { media.current?.hold(black); }, [black]);
+
   const wasOn = useRef(phone === 'on');
   useEffect(() => {
     if (phone === 'on' && !wasOn.current) { wasOn.current = true; setToast('on'); }
@@ -112,7 +120,7 @@ export default function Presenter({ data, dir, start, phone, control, onView, on
   }, [phone]);
   useEffect(() => {
     if (!toast) return;
-    const id = window.setTimeout(() => setToast(null), 3500);
+    const id = window.setTimeout(() => setToast(null), toast === 'media' ? 8000 : 3500);
     return () => window.clearTimeout(id);
   }, [toast]);
 
@@ -124,6 +132,7 @@ export default function Presenter({ data, dir, start, phone, control, onView, on
       else if (key === 'Home') go(0);
       else if (key === 'End') go(slides.length - 1);
       else if (key === 'Escape') { e.preventDefault(); onClose(atRef.current); }
+      else if (key.toLowerCase() === 'k') media.current?.toggle();
       else if (key.toLowerCase() === 'n') setNotes((v) => !v);
       else if (key.toLowerCase() === 'b' || key === '.') setBlack((v) => !v);
     };
@@ -133,13 +142,21 @@ export default function Presenter({ data, dir, start, phone, control, onView, on
 
   useWheelStep(root, (d) => (d > 0 ? next() : prev()), '.presenter-notes, .presenter-hud');
 
+  const onVideo = (e: { clientX: number; clientY: number }) => {
+    const r = root.current?.querySelector('iframe')?.getBoundingClientRect();
+    if (!r?.width || black) return false;
+    const k = SLIDE_W / r.width;
+    const el = media.current?.at((e.clientX - r.left) * k, (e.clientY - r.top) * k);
+    return !!el && !el.ended && !!media.current?.toggle(el);
+  };
+
   const slide = slides[at];
   const width = Math.min(size.w, size.h * (SLIDE_W / SLIDE_H));
   if (!slide) return null;
 
   return createPortal(
     <div className="presenter" ref={root} tabIndex={-1}
-      onClick={(e) => { if ((e.target as HTMLElement).closest('.presenter-hud')) return; next(); }}
+      onClick={(e) => { if ((e.target as HTMLElement).closest('.presenter-hud') || (!(e.target as HTMLElement).closest('.presenter-notes') && onVideo(e))) return; next(); }}
       onContextMenu={(e) => { e.preventDefault(); prev(); }}>
       <div className={`presenter-stage tr-${transition}`} key={at}>
         <SlideFrame slide={slide} theme={data.theme} dir={dir} assets={data.assets} width={width} mode="present" onDoc={onDoc} onStage={onStage} />
@@ -151,7 +168,7 @@ export default function Presenter({ data, dir, start, phone, control, onView, on
           <p>{slide.notes ? noteParts(slide.notes) : t.noNotes}</p>
         </div>
       )}
-      {toast && <div className={`remote-toast ${toast}`} role="status"><i />{toast === 'on' ? t.remoteOn : t.remoteOff}</div>}
+      {toast && <div className={`remote-toast ${toast === 'on' ? 'on' : 'off'}`} role="status"><i />{toast === 'media' ? t.videoFailed : toast === 'on' ? t.remoteOn : t.remoteOff}</div>}
       {!toast && phone === 'on' && <span className="remote-dot" role="img" aria-label={t.remoteOn} title={t.remoteOn} />}
       <div className="presenter-hud">
         <button onClick={prev} title={t.prev}><IBack size={16} /></button>

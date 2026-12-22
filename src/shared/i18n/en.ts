@@ -692,6 +692,7 @@ export const en: Dict = {
     remoteRetry: 'Try again',
     remoteOn: 'Phone connected',
     remoteOff: 'Phone disconnected',
+    videoFailed: 'This computer cannot play the video on this slide. Use MP4 (H.264) or WebM; on Linux, MP4 needs the gstreamer1.0-libav package.',
     remoteLost: 'Connection lost, retrying…',
     remoteRenew: 'Use another phone',
     remoteOnShort: 'Phone',

@@ -688,6 +688,7 @@ export const vi = {
     remoteRetry: 'Thử lại',
     remoteOn: 'Đã kết nối điện thoại',
     remoteOff: 'Điện thoại đã ngắt kết nối',
+    videoFailed: 'Máy này không phát được video trên slide. Hãy dùng MP4 (H.264) hoặc WebM; trên Linux, MP4 cần cài gói gstreamer1.0-libav.',
     remoteLost: 'Mất kết nối mạng, đang thử lại…',
     remoteRenew: 'Dùng điện thoại khác',
     remoteOnShort: 'Điện thoại',

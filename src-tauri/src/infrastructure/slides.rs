@@ -9,8 +9,9 @@ use crate::ports::DocumentCompiler;
 
 const OUT_DIR: &str = "build";
 const OUT_FILE: &str = "deck.html";
-const SOURCE_EXT: [&str; 10] = [
-    "html", "css", "json", "png", "jpg", "jpeg", "gif", "svg", "webp", "avif",
+const SOURCE_EXT: [&str; 14] = [
+    "html", "css", "json", "png", "jpg", "jpeg", "gif", "svg", "webp", "avif", "mp4", "m4v", "mov",
+    "webm",
 ];
 const SKIP_FILES: [&str; 2] = ["officellm.json", "skills-lock.json"];
 const INLINE_LIMIT: u64 = 8 * 1024 * 1024;
@@ -321,6 +322,7 @@ Structure:
 - `theme.css`: the shared look (colours, type, layout). Put colour variables in `:root` and reuse them; change the look of the whole deck here rather than slide by slide.
 - `slides/NN-name.html`: one slide per file, containing exactly one `<section class="slide">…</section>`, optionally with its own `<style>` and `<aside class="notes">speaker notes</aside>`. Do not write `<html>`, `<head>` or `<body>`.
 - Put images in `resources/` and use relative paths such as `resources/name.png`.
+- Video: put the file in `resources/` (MP4 with H.264, or WebM) and write `<video src="resources/demo.mp4" style="width: 100%"></video>`. It plays by itself when the slide opens in Presenter, or when its `data-step` is reached; clicking the video or pressing K pauses and resumes it. Add `loop` or `muted` when needed. Do not use `autoplay`, `controls`, `<iframe>` or online players such as YouTube. Videos play in Presenter only: they are not packed into the exported HTML, PDF or PowerPoint.
 - If the project has a `layouts/` folder, each file in it is a ready-made slide for this theme (cover, agenda, section divider, bullets, two columns, image, key numbers, quote, timeline, table, bar chart, closing). To add a slide, copy the closest layout into `slides/`, add it to `slides` in `{main}` and change the text; keep its class names so `theme.css` styles it. To restyle the deck, change the variables at the end of `theme.css`.
 
 Speaker notes: write the presenter's script inside `<aside class="notes">…</aside>` as plain text (one line per paragraph, no HTML tags). Wrap each whole sentence or chunk that the presenter reads at one click/step in `==…==`, for example `==Revenue grew 30% year over year.==`. Use one `==…==` segment per click/step, keep each segment on one line, and do not nest markers or highlight only a single keyword or a person's name. On the QR phone remote, the first segment is highlighted as soon as the slide opens and each Next moves the highlight to the next segment; OfficeLLM also renders the segments highlighted in Presenter.

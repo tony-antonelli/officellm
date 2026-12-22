@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { Assets } from './assets';
 import { SLIDE_H, SLIDE_W, slideDocument, type Slide } from './deck';
+import { loadMedia } from './media';
 import { hideNotes } from './notes';
 import { motion, type Stage } from './motion';
 
@@ -40,6 +41,7 @@ export default function SlideFrame({ slide, theme, dir, assets, width, mode, pla
     const d = frame.current?.contentDocument;
     if (!loaded || !d?.body) return;
     d.body.classList.toggle('ol-static', mode === 'thumb');
+    loadMedia(d);
     const root = d.querySelector('.slide');
     const stage = root ? motion.stage(root) : null;
     if (stage && mode === 'thumb') stage.still();
