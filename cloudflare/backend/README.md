@@ -152,6 +152,24 @@ Clients only accept a version greater than the one they run, so every release mu
 release with `npm run app:release:stg -- disable <id>`; clients that have not updated yet get the highest version still
 enabled.
 
+### Production releases from GitHub
+
+Merging a version bump to `main` runs `.github/workflows/release.yml`: it builds the apps, publishes the GitHub release,
+then copies the same files to `download.officellm.vn` and the update server. The landing links `/dl/mac`,
+`/dl/mac-intel` and `/dl/windows` always lead to the latest version in `version.json`. Put the release notes for the new
+version in `packaging/release-notes.json` in the same pull request.
+
+The last step needs these secrets in the `production` environment; without them the release stays on GitHub only:
+
+| Secret | Value |
+|---|---|
+| `APPLE_CERTIFICATE` | The signing certificate with its private key, as a base64 encoded `.p12` |
+| `APPLE_CERTIFICATE_PASSWORD` | Password of the `.p12` |
+| `ADMIN_TOKEN` | Admin token of the production backend |
+| `CLOUDFLARE_API_TOKEN` | Must be able to edit Workers R2 Storage |
+
+To test them without releasing anything, run the workflow by hand on `main` with `check`.
+
 ## Running locally
 
 ```bash

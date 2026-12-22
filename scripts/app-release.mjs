@@ -15,7 +15,7 @@ for (let i = 0; i < rest.length; i++) {
   if (!a.startsWith('--')) { args.push(a); continue; }
   const [k, v] = a.slice(2).split('=');
   if (v !== undefined) flags[k] = v;
-  else if (rest[i + 1] && !rest[i + 1].startsWith('--') && k !== 'dry-run') flags[k] = rest[++i];
+  else if (rest[i + 1] && !rest[i + 1].startsWith('--') && !['dry-run', 'skip-existing'].includes(k)) flags[k] = rest[++i];
   else flags[k] = true;
 }
 
@@ -26,7 +26,8 @@ const version = flags.version ?? conf.version;
 
 const HELP = `OfficeLLM app releases (self-update)
 
-  npm run app:release -- publish [--notes "..."] [--channel stable] [--target <t,...>] [--since <ms>] [--dry-run]
+  npm run app:release -- publish [--notes "..."] [--channel stable] [--target <t,...>] [--since <ms>]
+                                 [--dir <folder>] [--skip-existing] [--dry-run]
   npm run app:release -- bump <x.y.z>
   npm run app:release -- list
   npm run app:release -- disable|enable <id>
@@ -34,7 +35,8 @@ const HELP = `OfficeLLM app releases (self-update)
 
   publish looks for the signed updater files that "tauri build" leaves in src-tauri/target
   (macOS .app.tar.gz, Windows -setup.exe, Linux .AppImage, each with a .sig) and uploads
-  every one it finds for version ${conf.version}.
+  every one it finds for version ${conf.version}. --dir reads them from a folder holding the files of a
+  GitHub release instead. --skip-existing passes over targets the server already has.
   Environment: OFFICELLM_API (server URL), ADMIN_TOKEN.`;
 
 const fail = (msg) => { console.error(msg); process.exit(1); };
@@ -86,7 +88,15 @@ const builtFor = (file, target) => {
   return m?.[1] === version;
 };
 
+const RELEASED = { 'darwin-aarch64': '_aarch64.app.tar.gz', 'darwin-x86_64': '_x64.app.tar.gz', 'windows-x86_64': '_x64-setup.exe' };
+
+const released = (dir) => Object.entries(RELEASED)
+  .map(([target, end]) => ({ target, file: join(resolve(dir), `${conf.productName}_${version}${end}`) }))
+  .filter((a) => existsSync(a.file) && existsSync(`${a.file}.sig`))
+  .filter((a) => !flags.target || String(flags.target).split(',').includes(a.target));
+
 const artifacts = () => {
+  if (flags.dir) return released(String(flags.dir));
   const out = [];
   const base = join(root, 'src-tauri/target');
   const roots = [{ dir: join(base, 'release'), target: HOST }, ...Object.entries(ARCH).map(([triple, target]) => ({ dir: join(base, triple, 'release'), target }))];
@@ -124,6 +134,8 @@ if (command === 'bump') {
 } else if (command === 'publish') {
   if (!flags['dry-run']) need();
   const list = artifacts();
+  const missing = flags.dir && flags.target ? String(flags.target).split(',').filter((t) => !list.some((a) => a.target === t)) : [];
+  if (missing.length) fail(`No signed updater files for ${version} in ${flags.dir}: ${missing.join(', ')}.`);
   if (!list.length) fail(`No signed updater files for ${version} found. Build with TAURI_SIGNING_PRIVATE_KEY set first.`);
   for (const a of list) {
     const bytes = readFileSync(a.file);
@@ -136,6 +148,7 @@ if (command === 'bump') {
       'content-type': 'application/octet-stream',
       'x-release-meta': encodeURIComponent(JSON.stringify(meta)),
     }), a.target);
+    if (res.status === 409 && flags['skip-existing']) { console.log(`  ${a.target} is already on the server`); continue; }
     if (res.status >= 300) fail(`${a.target}: ${res.status} ${res.body}`);
     console.log(`  uploaded ${a.target}`);
   }

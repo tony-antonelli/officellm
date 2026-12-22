@@ -1,0 +1,25 @@
+name: Set up macOS signing
+description: Import the Apple certificate into a temporary keychain and point the Tauri build at it
+
+inputs:
+  certificate:
+    description: The certificate and its private key, as a base64 encoded .p12 file
+    required: true
+  password:
+    description: Password of the .p12 file
+    required: true
+  required:
+    description: Fail instead of falling back to an ad-hoc signature when there is no certificate
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - name: Import the certificate
+      shell: bash
+      env:
+        CERTIFICATE: ${{ inputs.certificate }}
+        CERTIFICATE_PASSWORD: ${{ inputs.password }}
+        REQUIRED: ${{ inputs.required }}
+        TEAM: 88NYYRP2CB
+      run: '"$GITHUB_ACTION_PATH/sign-setup.sh"'
