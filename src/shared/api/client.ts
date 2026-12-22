@@ -57,6 +57,11 @@ export const controlApi = {
   renew: () => invoke<ControlState>('control_renew'),
 };
 
+export const presentApi = {
+  open: () => invoke<boolean>('present_open'),
+  close: () => invoke<void>('present_close'),
+};
+
 export type RemoteRoom = { host: string; url: string; socket: string };
 
 export const remoteApi = {

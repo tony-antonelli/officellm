@@ -1204,6 +1204,44 @@ button.rail-tile:hover, .rail-tile[aria-expanded="true"] { box-shadow: 0 0 0 3px
 .presenter-stage.tr-zoom { animation-name: pr-zoom; }
 .presenter-stage.tr-none { animation: none; }
 .presenter .sl-frame { background: #000; }
+/* keep the video bar above the slide: the slide frame itself never receives the mouse */
+.presenter-stage { position: relative; }
+.vid-layer { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); pointer-events: none; }
+.vid-box { position: absolute; pointer-events: auto; cursor: pointer; }
+.vid-bar {
+  position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); width: calc(100% - 16px); max-width: 640px; box-sizing: border-box; height: 36px; padding: 0 8px;
+  display: flex; align-items: center; gap: 8px; border-radius: 10px; background: rgba(20, 20, 24, .82); color: #f1f1f4; font-size: 12px; font-variant-numeric: tabular-nums;
+  opacity: 0; transition: opacity .15s; cursor: default;
+}
+.vid-box:hover .vid-bar, .vid-box.paused .vid-bar, .vid-bar:focus-within { opacity: 1; }
+.vid-bar button { width: 26px; height: 26px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: inherit; display: grid; place-items: center; flex: none; }
+.vid-bar button:hover { background: rgba(255, 255, 255, .16); }
+.vid-bar span { white-space: nowrap; flex: none; }
+.vid-bar input { min-width: 0; margin: 0; accent-color: #fff; cursor: pointer; }
+.vid-seek { flex: 1 1 60px; }
+.vid-vol { flex: 0 1 64px; }
+.presenter.audience, .presenter.audience:hover { cursor: none; }
+.presenter-view {
+  position: fixed; inset: 0; z-index: 1000; outline: none; background: #17171a; color: #e9e9ee; display: grid; gap: 14px 18px; padding: 0 18px 14px;
+  grid-template: 44px minmax(0, 1fr) 40px / minmax(0, 1fr) 300px;
+}
+.presenter-view header { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; }
+.presenter-view time { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.presenter-view.mac header { padding-left: 64px; }
+.presenter-view header button, .presenter-view footer button {
+  height: 30px; padding: 0 12px; border: 0; border-radius: 8px; background: rgba(255, 255, 255, .1); color: inherit; display: flex; align-items: center; gap: 6px; font-size: 13px;
+}
+.presenter-view header button:hover, .presenter-view header button.on, .presenter-view footer button:hover { background: rgba(255, 255, 255, .22); }
+.pv-main { position: relative; display: grid; place-items: center; min-height: 0; overflow: hidden; }
+.pv-main .presenter-black { opacity: .8; pointer-events: none; }
+.presenter-view aside { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.pv-label { font-size: 12px; color: #a2a2ad; }
+.pv-next { padding: 0; border: 0; background: none; border-radius: 6px; overflow: hidden; cursor: pointer; flex: none; }
+.pv-notes { flex: 1; overflow: auto; white-space: pre-wrap; font-size: 18px; line-height: 1.55; }
+.pv-notes mark { background: rgba(250, 204, 21, .28); color: inherit; border-radius: 3px; padding: 0 2px; }
+.presenter-view footer { display: flex; align-items: center; justify-content: center; gap: 12px; font-variant-numeric: tabular-nums; }
+.presenter-view footer { grid-column: 1; }
+.presenter-view aside { grid-column: 2; grid-row: 2 / 4; }
 .presenter-black { position: absolute; inset: 0; background: #000; }
 .presenter-notes {
   position: absolute; left: 24px; bottom: 76px; width: min(640px, 60vw); max-width: 90vw; max-height: 80vh; min-width: 200px; min-height: 60px;

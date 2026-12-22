@@ -328,6 +328,7 @@ pub fn run() {
         .on_menu_event(infrastructure::menu::forward)
         .setup(move |app| {
             infrastructure::menu::frameless(app.handle());
+            commands::present::follow_main(app.handle());
             let (state, control) = compose(app.handle());
             if let Err(e) = state.ensure_tools() {
                 eprintln!("officellm mcp: {e}");
@@ -428,6 +429,8 @@ pub fn run() {
             commands::projects::export_doc_prepare,
             commands::projects::export_doc_finish,
             commands::projects::slide_assets,
+            commands::present::present_open,
+            commands::present::present_close,
             commands::projects::export_slides_pdf,
             commands::projects::export_sheets_xlsx,
             commands::projects::import_sheets,
