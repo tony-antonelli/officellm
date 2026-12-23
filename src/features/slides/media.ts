@@ -86,6 +86,9 @@ function pictureIn(w: number, h: number, vw: number, vh: number, fit: string) {
   return { w: vw * k, h: vh * k };
 }
 
+// Slides often carry `muted` only because browsers demand it for autoplay. The presenter does not need it, so videos keep their sound.
+const silent = (el: Element) => el.hasAttribute('data-muted');
+
 function makeSwap(el: HTMLVideoElement): Swap {
   const doc = el.ownerDocument;
   const spot = doc.createElement('div');
@@ -101,8 +104,8 @@ function makeSwap(el: HTMLVideoElement): Swap {
   const flows = doc.defaultView?.getComputedStyle(el).position === 'static';
 
   const player = el.cloneNode(true) as HTMLVideoElement;
-  for (const { name } of [...player.attributes]) if (!['src', 'loop', 'muted'].includes(name)) player.removeAttribute(name);
-  player.muted = el.hasAttribute('muted');
+  for (const { name } of [...player.attributes]) if (!['src', 'loop'].includes(name)) player.removeAttribute(name);
+  player.muted = silent(el);
   player.playsInline = true;
   player.preload = 'auto';
 
@@ -173,6 +176,7 @@ export function releaseVideos(doc: Document) {
 export function slideMedia(doc: Document, onFail: () => void): SlideMedia {
   const items = mediaOf(doc);
   const all = items.map((x) => x.player);
+  items.forEach(({ el, player }) => { if (el === player && el.tagName === 'AUDIO') player.muted = silent(el); });
   const started = new Set<HTMLMediaElement>();
   const wanted = new Set<HTMLMediaElement>();
   let held = false;
