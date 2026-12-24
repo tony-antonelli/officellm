@@ -1053,8 +1053,6 @@ button.rail-tile:hover, .rail-tile[aria-expanded="true"] { box-shadow: 0 0 0 3px
 .src-status.error { color: var(--err); }
 .src-dot { width: 6px; height: 6px; border-radius: 50%; background: #d4a017; }
 .src-status.error .src-dot { background: var(--err); }
-.src-conflict { display: flex; align-items: center; gap: 8px; margin: 8px 12px 0; padding: 8px 10px 8px 12px; border-radius: 9px; background: var(--warn-soft); color: var(--warn); font-size: 12.5px; box-shadow: inset 0 0 0 1px var(--warn-line); }
-.src-conflict > svg { flex-shrink: 0; }
 .src-editor { flex: 1; min-height: 0; -webkit-user-select: text; user-select: text; }
 .src-editor[hidden] { display: none; }
 .src-pick { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 24px; text-align: center; font-size: 13px; color: var(--text-2); }

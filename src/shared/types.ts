@@ -33,6 +33,7 @@ export type DocType = { id: string; kind: string; label: { vi: string; en: strin
 export type Llm = { id: string; name: string; available: boolean; supported: boolean; path: string; version: string; hint: string; notice?: string };
 export type FileStat = { path: string; exists: boolean; isDir: boolean; size: number };
 export type SourceFile = { file: string; text: string };
+export type SavedSource = { text: string; merged: boolean; overlapped: boolean };
 
 export type BuildStatus = 'idle' | 'building' | 'ok' | 'error';
 export type BuildState = {

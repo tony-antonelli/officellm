@@ -11,12 +11,12 @@ use crate::domain::blame::{blame, file_change, BlameRange, Stamp, TimelineEntry}
 use crate::domain::history::{as_text, compare, file_diff, ChangedFile, FileDiff, FileMap, Origin};
 use crate::domain::project::{EntryKind, Manifest, Resource, Truth};
 use crate::domain::sync::{
-    fold_same_name, has_markers, merge_meta, merge_with, plan_path, shield_from_legacy, sort_truth,
-    summarize_incoming, CloudProject, CloudVersion, CloudVersionInfo, Comment, EventPage,
-    EventQuery, ExternalItem, ExternalSource, FetchProgress, FetchStage, Invite, InviteInfo,
-    Limits, Members, Overlap, Page, PathPlan, Peer, Presence, Role, SharePreview, SyncMeta,
-    SyncPhase, SyncState, SyncStatus, Transfer, TransferKind, LEGACY_SHARED_DIR, LOCAL_ONLY,
-    SHARED_DIR, SYNC_FORMAT,
+    copy_name, fold_same_name, has_markers, merge_file, merge_meta, plan_path, shield_from_legacy,
+    sort_truth, summarize_incoming, CloudProject, CloudVersion, CloudVersionInfo, Comment,
+    EventPage, EventQuery, ExternalItem, ExternalSource, FetchProgress, FetchStage, Invite,
+    InviteInfo, Limits, Members, Overlap, Page, PathPlan, Peer, Presence, Role, SharePreview,
+    SyncMeta, SyncPhase, SyncState, SyncStatus, Transfer, TransferKind, LEGACY_SHARED_DIR,
+    LOCAL_ONLY, SHARED_DIR, SYNC_FORMAT,
 };
 use crate::error::{AppError, AppResult};
 use crate::ports::{
@@ -893,17 +893,19 @@ impl SyncService {
             if let Some(tx) = self.watchers.lock().unwrap().remove(dir) {
                 let _ = tx.send(false);
             }
-            return Ok(self.publish(self.status_of(dir, Some(&st), SyncPhase::Paused, String::new())));
+            return Ok(self.publish(self.status_of(
+                dir,
+                Some(&st),
+                SyncPhase::Paused,
+                String::new(),
+            )));
         }
         self.watch(dir);
         Ok(self.sync(dir))
     }
 
     pub fn watch(&self, dir: &Path) {
-        if self
-            .store
-            .read_sync_state(dir)
-            .is_none_or(|s| s.paused)
+        if self.store.read_sync_state(dir).is_none_or(|s| s.paused)
             || self.ensure_syncable(dir).is_err()
         {
             return;
@@ -1106,7 +1108,12 @@ impl SyncService {
             return self.status_of(dir, None, SyncPhase::Off, String::new());
         };
         if cur.paused {
-            return self.publish(self.status_of(dir, st.as_ref(), SyncPhase::Paused, String::new()));
+            return self.publish(self.status_of(
+                dir,
+                st.as_ref(),
+                SyncPhase::Paused,
+                String::new(),
+            ));
         }
         let Some(token) = (self.token)() else {
             return self.publish(self.status_of(
@@ -1337,6 +1344,34 @@ impl SyncService {
             .commit(token, &st.cloud_id, st.base.as_deref(), "", meta, files)?)
     }
 
+    fn list_copies(&self, dir: &Path, main: &str, copies: &[(String, String)]) -> Result<(), Fail> {
+        if !main.ends_with(".json") {
+            return Ok(());
+        }
+        let Some(bytes) = self.files.read_file(dir, main) else {
+            return Ok(());
+        };
+        let Ok(mut deck) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+            return Ok(());
+        };
+        let Some(slides) = deck.get_mut("slides").and_then(|s| s.as_array_mut()) else {
+            return Ok(());
+        };
+        let mut changed = false;
+        for (from, copy) in copies {
+            if let Some(i) = slides.iter().position(|s| s.as_str() == Some(from)) {
+                slides.insert(i + 1, serde_json::Value::String(copy.clone()));
+                changed = true;
+            }
+        }
+        if changed {
+            let mut text = serde_json::to_string_pretty(&deck).map_err(AppError::from)?;
+            text.push('\n');
+            self.files.write_file(dir, main, text.as_bytes())?;
+        }
+        Ok(())
+    }
+
     fn include_new(&self, dir: &Path, st: &mut SyncState) -> Option<String> {
         let preview = self.preview(dir).ok()?;
         let all: Vec<String> = preview.external.iter().map(|e| e.id.clone()).collect();
@@ -1527,13 +1562,17 @@ impl SyncService {
                 .filter(|p| matches!(plan_of(p), PathPlan::Delete))
                 .count();
             let mut gone = 0;
+            let mut copies: Vec<(String, String)> = vec![];
+            let gate = crate::shared::file_gate(dir);
             for path in paths {
-                let (b, l, r) = (
-                    st.base_files.get(path),
-                    local.get(path),
-                    remote.files.get(path),
-                );
-                match plan_of(path) {
+                let (b, r) = (st.base_files.get(path), remote.files.get(path));
+                if let Some(h) = r.filter(|h| Some(*h) != b) {
+                    self.ensure_blob(token, dir, &st.cloud_id, h)?;
+                }
+                let _held = gate.lock().unwrap_or_else(|e| e.into_inner());
+                let mine = self.files.read_file(dir, path);
+                let now = mine.as_deref().map(sha);
+                match plan_path(b, now.as_ref(), r) {
                     PathPlan::Keep => {}
                     PathPlan::Delete => {
                         self.files.remove_file(dir, path)?;
@@ -1546,7 +1585,7 @@ impl SyncService {
                     }
                     PathPlan::Merge => {
                         let theirs = self.ensure_blob(token, dir, &st.cloud_id, r.unwrap())?;
-                        let mine = self.files.read_blob(dir, l.unwrap())?;
+                        let mine = mine.unwrap_or_default();
                         let base = match b {
                             Some(h) => self.ensure_blob(token, dir, &st.cloud_id, h).ok(),
                             None => Some(vec![]),
@@ -1563,7 +1602,7 @@ impl SyncService {
                             Overlap::Remote
                         };
                         let overlapped = if let (Some(bt), Some(mt), Some(tt)) = texts {
-                            let (merged, overlapped) = merge_with(bt, mt, tt, overlap);
+                            let (merged, overlapped) = merge_file(path, bt, mt, tt, overlap);
                             self.files.write_file(dir, path, merged.as_bytes())?;
                             overlapped
                         } else {
@@ -1572,15 +1611,39 @@ impl SyncService {
                             }
                             true
                         };
-                        if overlapped && mine_wins {
+                        if overlapped && mine_wins && path.ends_with(".json") {
                             notes.push(tr!(
-                                "{}: có chỗ hai người cùng sửa, OfficeLLM giữ bản của bạn. Bản của người kia vẫn xem lại được trong Lịch sử phiên bản.",
-                                "{}: where both of you edited the same place, your version was kept; the other is in the cloud history.",
+                                "{}: có thiết lập hai người cùng đổi, OfficeLLM giữ giá trị của bạn.",
+                                "{}: a setting both of you changed keeps your value.",
                                 path
                             ));
+                        } else if overlapped && mine_wins {
+                            let who = remote
+                                .author
+                                .as_ref()
+                                .map(|a| a.name.clone())
+                                .filter(|n| !n.trim().is_empty())
+                                .unwrap_or_else(|| tr!("bản trên cloud", "cloud copy"));
+                            let copy = copy_name(path, &who, &|p| {
+                                remote.files.contains_key(p)
+                                    || local.contains_key(p)
+                                    || self.files.read_file(dir, p).is_some()
+                            });
+                            self.files.write_file(dir, &copy, &theirs)?;
+                            notes.push(tr!(
+                                "{}: có chỗ hai người cùng sửa. OfficeLLM giữ bản của bạn và lưu bản của người kia thành \"{}\" để không ai mất nội dung.",
+                                "{}: both of you edited the same place. Your version was kept and the other one was saved as \"{}\", so nothing is lost.",
+                                path,
+                                copy
+                            ));
+                            copies.push((path.clone(), copy));
                         }
                     }
                 }
+            }
+            if !copies.is_empty() {
+                let _held = gate.lock().unwrap_or_else(|e| e.into_inner());
+                self.list_copies(dir, &manifest.main, &copies)?;
             }
             let merged_meta = merge_meta(st.base_meta.as_ref(), &local_meta, &remote.meta);
             if !merged_meta.same_as(&local_meta) {

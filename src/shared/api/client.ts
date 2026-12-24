@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
-import type { Account, AccountState, CiteCheck, CiteRequest, LearnSource, StudyItem, ErrorEntry, Suggestion, AppDownload, AppRelease, AppUpdateInfo, Agent, AgentDraft, DocType, AgentSession, AuthProvider, BuildState, BlameRange, ChangedFile, CloudProject, CloudVersionInfo, Comment, Page, TimelineEntry, Conversation, FileDiff, FileRef, FileStat, InstalledPlugin, InstalledSkill, EmailInvite, Invite, InviteInfo, Invitee, InvitePreview, MarketPlugin, PluginContributions, PluginOutcome, PluginScope, Llm, LogEntry, Manifest, MarketSkill, Members, Peer, ProjectCommand, Recent, RuntimeChoices, SetupItem, SharePreview, SkillScope, SourceFile, SyncRole, SyncStatus, Template, TemplatePreview, TurnOptions, PackageOpened, UiInfo, UiOutcome, VersionSummary, EventPage, Notices, NotifyPrefs, RuntimeStatus, ApiProtocol, ApiProvider, ApiProviders, OllamaSetup, MemoryUsage, ControlState } from '../types';
+import type { Account, AccountState, CiteCheck, CiteRequest, LearnSource, StudyItem, ErrorEntry, Suggestion, AppDownload, AppRelease, AppUpdateInfo, Agent, AgentDraft, DocType, AgentSession, AuthProvider, BuildState, BlameRange, ChangedFile, CloudProject, CloudVersionInfo, Comment, Page, TimelineEntry, Conversation, FileDiff, FileRef, FileStat, InstalledPlugin, InstalledSkill, EmailInvite, Invite, InviteInfo, Invitee, InvitePreview, MarketPlugin, PluginContributions, PluginOutcome, PluginScope, Llm, LogEntry, Manifest, MarketSkill, Members, Peer, ProjectCommand, Recent, RuntimeChoices, SetupItem, SharePreview, SkillScope, SavedSource, SourceFile, SyncRole, SyncStatus, Template, TemplatePreview, TurnOptions, PackageOpened, UiInfo, UiOutcome, VersionSummary, EventPage, Notices, NotifyPrefs, RuntimeStatus, ApiProtocol, ApiProvider, ApiProviders, OllamaSetup, MemoryUsage, ControlState } from '../types';
 
 export const projectsApi = {
   listRecent: () => invoke<Recent[]>('list_recent'),
@@ -32,7 +32,9 @@ export const filesApi = {
   readPdf: (path: string) => invoke<ArrayBuffer>('read_pdf', { path }),
   sources: (path: string) => invoke<SourceFile[]>('read_tex_files', { path }),
   readSource: (path: string, file: string) => invoke<string>('read_source', { path, file }),
-  writeSource: (path: string, file: string, text: string) => invoke<void>('write_source', { path, file, text }),
+  writeSource: (path: string, file: string, text: string, base?: string) =>
+    invoke<SavedSource | null>('write_source', { path, file, text, base }).then((saved) => saved ?? { text, merged: false, overlapped: false }),
+  mergeSource: (file: string, base: string, mine: string, theirs: string) => invoke<string>('merge_source', { file, base, mine, theirs }),
   saveAttachment: (path: string, name: string, base64: string) => invoke<string>('save_attachment', { path, name, base64 }),
   exportPdf: (path: string, dest: string) => invoke<void>('export_pdf', { path, dest }),
   exportDocSource: (path: string, dest: string) => invoke<void>('export_doc_source', { path, dest }),

@@ -84,3 +84,18 @@ mod tests {
         assert_eq!(head("ạbc", 1), "ạ");
     }
 }
+
+pub fn file_gate(dir: &std::path::Path) -> std::sync::Arc<std::sync::Mutex<()>> {
+    static GATES: std::sync::OnceLock<
+        std::sync::Mutex<
+            std::collections::HashMap<std::path::PathBuf, std::sync::Arc<std::sync::Mutex<()>>>,
+        >,
+    > = std::sync::OnceLock::new();
+    GATES
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .entry(dir.to_path_buf())
+        .or_default()
+        .clone()
+}
