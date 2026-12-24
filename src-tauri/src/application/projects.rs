@@ -12,7 +12,7 @@ use crate::domain::project::{
     Change, Conversation, Manifest, Resource, ResourceKind, Suggestion, Truth, ASSISTANT_KIND,
 };
 use crate::domain::skill::SkillScope;
-use crate::domain::sync::{LEGACY_SHARED_DIR, SHARED_DIR};
+use crate::domain::sync::{merge_file, Overlap, LEGACY_SHARED_DIR, SHARED_DIR};
 use crate::error::{AppError, AppResult};
 use crate::ports::{DocumentPacker, ProjectStore, RecentStore, TemplateCatalog};
 use crate::shared::{new_id, now_ms, safe_name};
@@ -96,6 +96,37 @@ pub struct ProjectService {
     recent: Arc<dyn RecentStore>,
     templates: Arc<dyn TemplateCatalog>,
     compilers: Compilers,
+}
+
+#[derive(serde::Serialize, Clone, Debug, PartialEq)]
+pub struct SavedSource {
+    pub text: String,
+    pub merged: bool,
+    pub overlapped: bool,
+}
+
+pub fn save_merged(
+    store: &dyn ProjectStore,
+    dir: &Path,
+    rel: &str,
+    text: &str,
+    base: Option<&str>,
+) -> AppResult<SavedSource> {
+    let gate = crate::shared::file_gate(dir);
+    let _held = gate.lock().unwrap_or_else(|e| e.into_inner());
+    let disk = store.read_source(dir, rel).ok();
+    let (out, overlapped) = match (base, disk.as_deref()) {
+        (Some(b), Some(d)) if d != b && d != text => merge_file(rel, b, text, d, Overlap::Local),
+        _ => (text.to_string(), false),
+    };
+    if disk.as_deref() != Some(out.as_str()) {
+        store.write_source(dir, rel, &out)?;
+    }
+    Ok(SavedSource {
+        merged: out != text,
+        overlapped,
+        text: out,
+    })
 }
 
 impl ProjectService {
@@ -591,9 +622,15 @@ impl ProjectService {
         self.store.read_source(dir, rel)
     }
 
-    pub fn write_source(&self, dir: &Path, rel: &str, text: &str) -> AppResult<()> {
+    pub fn save_source(
+        &self,
+        dir: &Path,
+        rel: &str,
+        text: &str,
+        base: Option<&str>,
+    ) -> AppResult<SavedSource> {
         self.source_path(dir, rel)?;
-        self.store.write_source(dir, rel, text)
+        save_merged(self.store.as_ref(), dir, rel, text, base)
     }
 
     pub fn save_attachment(&self, dir: &Path, name: &str, bytes: &[u8]) -> AppResult<PathBuf> {

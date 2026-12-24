@@ -34,7 +34,7 @@ export default function AudioMenu({ path, file, offline, onClose }: { path: stri
     fn(next.audio);
     setDoc(next);
     try {
-      await filesApi.writeSource(path, file, JSON.stringify(next, null, 2) + '\n');
+      await filesApi.writeSource(path, file, JSON.stringify(next, null, 2) + '\n', JSON.stringify(doc, null, 2) + '\n');
       buildApi.now(path);
     } catch (e) { setError(String(e)); }
   };

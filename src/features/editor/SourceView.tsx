@@ -11,7 +11,7 @@ import { filesApi, syncApi } from '../../shared/api/client';
 import { useT } from '../../shared/i18n';
 import { useFaces } from '../../shared/people';
 import type { BlameRange, BuildState, Manifest, SourceFile } from '../../shared/types';
-import { ICheck, ICode, IInfo, IRefresh } from '../../shared/ui/Icons';
+import { ICheck, ICode, IRefresh } from '../../shared/ui/Icons';
 import { blameTooltip, type BlameSource } from './blame';
 import { commentMarks, markComments, scrollToLine } from './commentMarks';
 import { SelectionBubble, type Picked } from './selectionBubble';
@@ -67,9 +67,8 @@ export default function SourceView({ path, m, build, target, showSwitcher, share
   const [file, setFile] = useState<string | null>(null);
   const [status, setStatus] = useState<Status>('saved');
   const [error, setError] = useState('');
-  const [conflict, setConflict] = useState<string | null>(null);
   const [note, setNote] = useState('');
-  useTabHold(status !== 'saved' || conflict !== null);
+  useTabHold(status !== 'saved');
   const [pos, setPos] = useState({ line: 1, col: 1 });
   const [text, setText] = useState('');
   const [ready, setReady] = useState(0);
@@ -122,25 +121,38 @@ export default function SourceView({ path, m, build, target, showSwitcher, share
     .then((fs) => { setFiles(fs); index.current = buildIndex(fs); setLoaded(true); return fs; })
     .catch(() => { setLoaded(true); return [] as SourceFile[]; });
 
-  const conflictRef = useRef<string | null>(null);
-  conflictRef.current = conflict;
+  const adopt = async (f: string, base: string, theirs: string) => {
+    const v = view.current;
+    if (!v || fileRef.current !== f) return;
+    const mine = v.state.doc.toString();
+    if (mine === theirs) return;
+    let next = theirs;
+    if (mine !== base) {
+      try { next = await filesApi.mergeSource(f, base, mine, theirs); } catch { return; }
+      if (fileRef.current !== f || view.current?.state.doc.toString() !== mine) return adopt(f, base, theirs);
+    }
+    replaceDoc(next);
+  };
 
-  const save = async (force = false) => {
+  const save = async () => {
     window.clearTimeout(timer.current);
     const v = view.current;
     const f = fileRef.current;
-    if (!v || !f || (conflictRef.current !== null && !force)) return;
+    if (!v || !f) return;
     const snapshot = v.state.doc.toString();
     if (saving.current) await saving.current;
-    if (fileRef.current !== f || (conflictRef.current !== null && !force)) return;
+    if (fileRef.current !== f) return;
     if (snapshot === lastSaved.current) { setStatus('saved'); return; }
     setStatus('saving');
-    const run = filesApi.writeSource(path, f, snapshot)
-      .then(() => {
+    const run = filesApi.writeSource(path, f, snapshot, lastSaved.current)
+      .then(async (saved) => {
         if (fileRef.current !== f) return;
-        lastSaved.current = snapshot;
+        lastSaved.current = saved.text;
         setError('');
-        setStatus(view.current?.state.doc.toString() === snapshot ? 'saved' : 'unsaved');
+        if (saved.merged) await adopt(f, snapshot, saved.text);
+        const now = view.current?.state.doc.toString();
+        setStatus(now === saved.text ? 'saved' : 'unsaved');
+        if (now !== saved.text) { window.clearTimeout(timer.current); timer.current = window.setTimeout(() => void saveRef.current(), SAVE_DELAY); }
       })
       .catch((err) => { setStatus('error'); setError(e.saveFailed(errText(err))); });
     saving.current = run;
@@ -160,8 +172,14 @@ export default function SourceView({ path, m, build, target, showSwitcher, share
   const replaceDoc = (next: string) => {
     const v = view.current;
     if (!v) return;
-    const head = Math.min(v.state.selection.main.head, next.length);
-    v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: next }, selection: { anchor: head } });
+    const was = v.state.doc.toString();
+    if (was === next) return;
+    let from = 0;
+    const max = Math.min(was.length, next.length);
+    while (from < max && was.charCodeAt(from) === next.charCodeAt(from)) from++;
+    let end = 0;
+    while (end < max - from && was.charCodeAt(was.length - 1 - end) === next.charCodeAt(next.length - 1 - end)) end++;
+    v.dispatch({ changes: { from, to: was.length - end, insert: next.slice(from, next.length - end) } });
   };
 
   useEffect(() => {
@@ -253,8 +271,6 @@ export default function SourceView({ path, m, build, target, showSwitcher, share
       fileRef.current = f;
       lastSaved.current = doc;
       setFile(f);
-      conflictRef.current = null;
-      setConflict(null);
       setStatus('saved');
       setError('');
       setText(doc);
@@ -289,17 +305,17 @@ export default function SourceView({ path, m, build, target, showSwitcher, share
     let disk: string;
     try { disk = await filesApi.readSource(path, f); } catch { return; }
     if (fileRef.current !== f || saving.current || disk === lastSaved.current) return;
-    if (v.state.doc.toString() === lastSaved.current) {
-      lastSaved.current = disk;
-      replaceDoc(disk);
-      setStatus('saved');
-      setNote(e.reloaded);
-      window.setTimeout(() => setNote(''), 3000);
-    } else {
-      window.clearTimeout(timer.current);
-      conflictRef.current = disk;
-      setConflict(disk);
-    }
+    const base = lastSaved.current;
+    const clean = v.state.doc.toString() === base;
+    lastSaved.current = disk;
+    await adopt(f, base, disk);
+    if (fileRef.current !== f) return;
+    setNote(e.reloaded);
+    window.setTimeout(() => setNote(''), 3000);
+    if (clean && view.current?.state.doc.toString() === disk) { setStatus('saved'); return; }
+    setStatus('unsaved');
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => void saveRef.current(), SAVE_DELAY);
   };
   const checkRef = useRef(checkOutside);
   checkRef.current = checkOutside;
@@ -316,21 +332,7 @@ export default function SourceView({ path, m, build, target, showSwitcher, share
     return () => window.removeEventListener('focus', f);
   }, []);
 
-  const loadTheirs = () => {
-    if (conflict === null) return;
-    lastSaved.current = conflict;
-    conflictRef.current = null;
-    replaceDoc(conflict);
-    setConflict(null);
-    setStatus('saved');
-  };
-  const keepMine = () => {
-    if (conflict === null) return;
-    lastSaved.current = conflict;
-    conflictRef.current = null;
-    setConflict(null);
-    void save(true);
-  };
+  useEffect(() => { if (syncedAt) void checkRef.current(); }, [syncedAt]);
 
   const heads = useMemo(() => outlineFor(file, text), [file, text]);
   const stateRef = useRef(onState);
@@ -359,14 +361,6 @@ export default function SourceView({ path, m, build, target, showSwitcher, share
             </span>
           )}
         </div>
-        {conflict !== null && (
-          <div className="src-conflict" role="alert">
-            <IInfo size={13} />
-            <span className="grow">{e.changedOutside}</span>
-            <button className="btn sm" onClick={keepMine}>{e.keepMine}</button>
-            <button className="btn sm primary" onClick={loadTheirs}><IRefresh size={12} /> {e.loadTheirs}</button>
-          </div>
-        )}
         {error && <div className="banner err" onClick={() => setError('')}>{error}</div>}
         <div className="src-editor-wrap">
           <div className="src-editor" ref={host} hidden={!file} />

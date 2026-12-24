@@ -9,8 +9,8 @@ use crate::domain::catalog::{DocType, FileStat, Recent, SourceFile, Template, Te
 use crate::domain::project::{Conversation, Manifest, Suggestion};
 use crate::error::AppResult;
 use crate::infrastructure::doc_export::{self, Format, Picture, Prepared};
-use crate::infrastructure::runtimes;
 use crate::infrastructure::docx_latex::{self, Converted};
+use crate::infrastructure::runtimes;
 use crate::infrastructure::system::default_projects_dir;
 
 #[derive(Serialize)]
@@ -312,11 +312,33 @@ pub async fn write_source(
     path: String,
     file: String,
     text: String,
-) -> AppResult<()> {
+    base: Option<String>,
+) -> AppResult<crate::application::projects::SavedSource> {
     let s = s.inner().clone();
     super::off_ui(move || {
         s.sync.ensure_ready(Path::new(&path))?;
-        s.projects.write_source(Path::new(&path), &file, &text)
+        s.projects
+            .save_source(Path::new(&path), &file, &text, base.as_deref())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn merge_source(
+    file: String,
+    base: String,
+    mine: String,
+    theirs: String,
+) -> AppResult<String> {
+    super::off_ui(move || {
+        Ok(crate::domain::sync::merge_file(
+            &file,
+            &base,
+            &mine,
+            &theirs,
+            crate::domain::sync::Overlap::Local,
+        )
+        .0)
     })
     .await
 }

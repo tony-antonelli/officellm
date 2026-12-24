@@ -83,9 +83,9 @@ const MARGIN = 300;
 
 const Waiting = ({ text }: { text: string }) => <span className="sl-waiting" role="status"><span className="spinner sm" />{text}</span>;
 
-export default function SlidesPanel({ path, m, build, onAttach, onSource, canComment, notes, onChanged, onPageNumber, goTo, viewers = [], viewPage = 0, onJump, joining = false, readOnly = false }: {
+export default function SlidesPanel({ path, m, build, onAttach, onSource, canComment, notes, onChanged, onPageNumber, goTo, viewers = [], viewPage = 0, onJump, joining = false, readOnly = false, syncedAt = 0 }: {
   path: string; m: Manifest; build: BuildState | null;
-  onPageNumber?: (n: number) => void; goTo?: { page: number; nonce: number } | null; viewers?: Peer[]; viewPage?: number; onJump?: (p: Peer) => void; joining?: boolean; readOnly?: boolean;
+  onPageNumber?: (n: number) => void; goTo?: { page: number; nonce: number } | null; viewers?: Peer[]; viewPage?: number; onJump?: (p: Peer) => void; joining?: boolean; readOnly?: boolean; syncedAt?: number;
   onAttach: (a: SlideAttachment) => void; onSource: (file: string, line?: number) => void;
   canComment?: boolean; notes?: Comment[]; onChanged?: () => void;
 }) {
@@ -93,6 +93,8 @@ export default function SlidesPanel({ path, m, build, onAttach, onSource, canCom
   const s = t.slides;
   const main = m.main || 'deck.json';
   const [data, setData] = useState<DeckData>(EMPTY_DECK);
+  const textsRef = useRef(data.texts);
+  textsRef.current = data.texts;
   const [loaded, setLoaded] = useState(false);
   const [current, setCurrent] = useState(0);
   const [tool, setTool] = useState<Tool>('none');
@@ -156,6 +158,15 @@ export default function SlidesPanel({ path, m, build, onAttach, onSource, canCom
   }, [path, main]);
 
   useEffect(() => { void load(); }, [load, joining]);
+  useEffect(() => {
+    if (!syncedAt) return;
+    let alive = true;
+    filesApi.sources(path).then((files) => {
+      const known = textsRef.current;
+      if (alive && (files.length !== Object.keys(known).length || files.some((f) => known[f.file] !== f.text))) void load();
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, [syncedAt]);
   useEffect(() => { if (build && build.status !== 'building') void load(); }, [build?.status, build?.version, build?.finishedAt]);
 
   const slides = data.slides;
@@ -250,13 +261,11 @@ export default function SlidesPanel({ path, m, build, onAttach, onSource, canCom
     history.current = [...history.current, { file, text: before }].slice(-HISTORY);
     latest.current[file] = next;
     written.current[file] = next;
-    try { await filesApi.writeSource(path, file, next); } catch (err) { flash(String(err)); return false; }
+    try { latest.current[file] = (await filesApi.writeSource(path, file, next, before)).text; } catch (err) { flash(String(err)); return false; }
     void load();
     return true;
   }, [slide, data.texts, path, load]);
 
-  const textsRef = useRef(data.texts);
-  textsRef.current = data.texts;
   const saveNotes = useCallback(async (file: string, text: string) => {
     const before = latest.current[file] ?? textsRef.current[file];
     if (before === undefined) return false;
@@ -265,7 +274,7 @@ export default function SlidesPanel({ path, m, build, onAttach, onSource, canCom
     history.current = [...history.current, { file, text: before }].slice(-HISTORY);
     latest.current[file] = next;
     if (written.current[file] === before) written.current[file] = next;
-    try { await filesApi.writeSource(path, file, next); } catch (err) { flash(String(err)); return false; }
+    try { latest.current[file] = (await filesApi.writeSource(path, file, next, before)).text; } catch (err) { flash(String(err)); return false; }
     void load();
     return true;
   }, [path, load]);
@@ -274,10 +283,11 @@ export default function SlidesPanel({ path, m, build, onAttach, onSource, canCom
     const last = history.current.pop();
     if (!last) return;
     written.current[last.file] = '';
+    const now = latest.current[last.file] ?? textsRef.current[last.file];
     latest.current[last.file] = last.text;
     const i = slides.findIndex((x) => x.file === last.file);
     if (i >= 0 && i !== current) setCurrent(i);
-    try { await filesApi.writeSource(path, last.file, last.text); } catch (err) { flash(String(err)); }
+    try { latest.current[last.file] = (await filesApi.writeSource(path, last.file, last.text, now)).text; } catch (err) { flash(String(err)); }
     void load();
   }, [slides, current, path, load]);
 
@@ -365,7 +375,7 @@ export default function SlidesPanel({ path, m, build, onAttach, onSource, canCom
     if (!data.deck) return;
     currentFile.current = focus ?? currentFile.current;
     try {
-      await saveDeck(path, main, data.deck, next, hidden);
+      await saveDeck(path, main, data.deck, next, hidden, data.texts[main]);
       await load();
     } catch (e) { flash(String(e)); }
   };

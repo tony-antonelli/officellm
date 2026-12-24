@@ -84,8 +84,8 @@ export function transitionOf(doc: Document) {
   return doc.querySelector('.slide')?.getAttribute('data-transition') || 'fade';
 }
 
-export async function saveDeck(path: string, main: string, deck: Deck, slides: string[], hidden = hiddenFiles(deck.hidden)) {
-  await filesApi.writeSource(path, main, `${JSON.stringify(arrange(deck, slides, hidden), null, 2)}\n`);
+export async function saveDeck(path: string, main: string, deck: Deck, slides: string[], hidden = hiddenFiles(deck.hidden), base?: string) {
+  await filesApi.writeSource(path, main, `${JSON.stringify(arrange(deck, slides, hidden), null, 2)}\n`, base);
 }
 
 export function uniqueSlideFile(existing: string[], base: string) {

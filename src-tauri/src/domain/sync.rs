@@ -587,15 +587,6 @@ fn side_text<'a>(base: &[&'a str], from: usize, to: usize, side: &[&Hunk<'a>]) -
     out
 }
 
-fn push_block(out: &mut String, lines: &[&str]) {
-    for l in lines {
-        out.push_str(l);
-    }
-    if !out.is_empty() && !out.ends_with('\n') {
-        out.push('\n');
-    }
-}
-
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Overlap {
     Markers,
@@ -603,20 +594,16 @@ pub enum Overlap {
     Remote,
 }
 
-pub fn merge_with(base: &str, local: &str, remote: &str, overlap: Overlap) -> (String, bool) {
-    let b: Vec<&str> = base.split_inclusive('\n').collect();
-    let l: Vec<&str> = local.split_inclusive('\n').collect();
-    let r: Vec<&str> = remote.split_inclusive('\n').collect();
-    let mut all: Vec<(bool, Hunk)> = hunks(&b, &l)
+type Clash<'x> = dyn FnMut(&[&str], &[&str], &[&str]) -> String + 'x;
+
+fn merge_seq(b: &[&str], l: &[&str], r: &[&str], clash: &mut Clash) -> String {
+    let mut all: Vec<(bool, Hunk)> = hunks(b, l)
         .into_iter()
         .map(|h| (true, h))
-        .chain(hunks(&b, &r).into_iter().map(|h| (false, h)))
+        .chain(hunks(b, r).into_iter().map(|h| (false, h)))
         .collect();
     all.sort_by_key(|(_, h)| (h.start, h.end));
-
-    let mut out: Vec<&str> = vec![];
     let mut text = String::new();
-    let mut conflict = false;
     let mut pos = 0;
     let mut i = 0;
     while i < all.len() {
@@ -627,39 +614,304 @@ pub fn merge_with(base: &str, local: &str, remote: &str, overlap: Overlap) -> (S
             j += 1;
         }
         let group = &all[i..j];
-        out.extend_from_slice(&b[pos..gs]);
+        text.extend(b[pos..gs].iter().copied());
         let mine: Vec<&Hunk> = group.iter().filter(|(s, _)| *s).map(|(_, h)| h).collect();
         let theirs: Vec<&Hunk> = group.iter().filter(|(s, _)| !*s).map(|(_, h)| h).collect();
-        let a = side_text(&b, gs, ge, &mine);
-        let c = side_text(&b, gs, ge, &theirs);
+        let a = side_text(b, gs, ge, &mine);
+        let c = side_text(b, gs, ge, &theirs);
         if theirs.is_empty() || a == c {
-            out.extend(a);
+            text.extend(a);
         } else if mine.is_empty() {
-            out.extend(c);
-        } else if overlap != Overlap::Markers {
-            conflict = true;
-            out.extend(if overlap == Overlap::Local { a } else { c });
+            text.extend(c);
         } else {
-            conflict = true;
-            push_block(&mut text, &out);
-            out.clear();
-            text.push_str(MARK_LOCAL);
-            text.push('\n');
-            push_block(&mut text, &a);
-            text.push_str(MARK_SPLIT);
-            text.push('\n');
-            push_block(&mut text, &c);
-            text.push_str(MARK_REMOTE);
-            text.push('\n');
+            text.push_str(&clash(&b[gs..ge], &a, &c));
         }
         pos = ge;
         i = j;
     }
-    out.extend_from_slice(&b[pos..]);
-    for l in out {
-        text.push_str(l);
+    text.extend(b[pos..].iter().copied());
+    text
+}
+
+fn words(text: &str) -> Vec<&str> {
+    let class = |c: char| {
+        if c.is_alphanumeric() || c == '_' {
+            0
+        } else if c.is_whitespace() {
+            1
+        } else {
+            2
+        }
+    };
+    let mut out = vec![];
+    let mut start = 0;
+    let mut prev: Option<u8> = None;
+    for (i, c) in text.char_indices() {
+        let k = class(c);
+        if prev.is_some_and(|p| p != k || k == 2) {
+            out.push(&text[start..i]);
+            start = i;
+        }
+        prev = Some(k);
     }
+    if start < text.len() {
+        out.push(&text[start..]);
+    }
+    out
+}
+
+fn ends_line(lines: &[&str]) -> bool {
+    lines.last().is_none_or(|l| l.ends_with('\n'))
+}
+
+fn both(a: &[&str], c: &[&str]) -> String {
+    let mut out = a.concat();
+    if !a.is_empty() && !ends_line(a) {
+        out.push('\n');
+    }
+    out.push_str(&c.concat());
+    out
+}
+
+pub fn merge_with(base: &str, local: &str, remote: &str, overlap: Overlap) -> (String, bool) {
+    let b: Vec<&str> = base.split_inclusive('\n').collect();
+    let l: Vec<&str> = local.split_inclusive('\n').collect();
+    let r: Vec<&str> = remote.split_inclusive('\n').collect();
+    let mut conflict = false;
+    let text = merge_seq(&b, &l, &r, &mut |region, a, c| {
+        if region.is_empty() {
+            return both(a, c);
+        }
+        let (rt, at, ct) = (region.concat(), a.concat(), c.concat());
+        let mut clashed = false;
+        let fine = merge_seq(&words(&rt), &words(&at), &words(&ct), &mut |wr, wa, wc| {
+            if wr.is_empty() {
+                return [wa.concat(), wc.concat()].concat();
+            }
+            clashed = true;
+            if overlap == Overlap::Remote { wc } else { wa }.concat()
+        });
+        if !clashed {
+            return fine;
+        }
+        conflict = true;
+        if overlap != Overlap::Markers {
+            return fine;
+        }
+        let mut out = String::new();
+        for (mark, side) in [(MARK_LOCAL, &at), (MARK_SPLIT, &ct)] {
+            out.push_str(mark);
+            out.push('\n');
+            out.push_str(side);
+            if !side.is_empty() && !side.ends_with('\n') {
+                out.push('\n');
+            }
+        }
+        out.push_str(MARK_REMOTE);
+        out.push('\n');
+        out
+    });
     (text, conflict)
+}
+
+use serde_json::Value;
+
+fn scalars(v: &[Value]) -> bool {
+    v.iter().all(|x| !x.is_object() && !x.is_array())
+}
+
+fn ids(v: &[Value]) -> Option<Vec<&str>> {
+    let out: Option<Vec<&str>> = v.iter().map(|x| x.get("id")?.as_str()).collect();
+    let out = out?;
+    let unique: std::collections::HashSet<&&str> = out.iter().collect();
+    (unique.len() == out.len()).then_some(out)
+}
+
+fn refs(v: &[String]) -> Vec<&str> {
+    v.iter().map(String::as_str).collect()
+}
+
+fn merge_order(b: &[String], l: &[String], r: &[String]) -> Vec<String> {
+    let lines = |v: &[String]| v.iter().map(|x| format!("{x}\n")).collect::<Vec<_>>();
+    let (bl, ll, rl) = (lines(b), lines(l), lines(r));
+    let merged = merge_seq(&refs(&bl), &refs(&ll), &refs(&rl), &mut |old, a, c| {
+        let mut out = String::new();
+        for x in a {
+            if c.contains(x) || !old.contains(x) {
+                out.push_str(x);
+            }
+        }
+        for x in c {
+            if !a.contains(x) && !old.contains(x) {
+                out.push_str(x);
+            }
+        }
+        out
+    });
+    let mut seen = std::collections::HashSet::new();
+    merged
+        .lines()
+        .filter(|x| seen.insert(x.to_string()))
+        .map(str::to_string)
+        .collect()
+}
+
+fn find(v: &[Value], at: &[&str], k: &str) -> Option<Value> {
+    at.iter().position(|x| *x == k).map(|i| v[i].clone())
+}
+
+fn merge_value(b: Option<&Value>, l: &Value, r: &Value, lost: &mut bool) -> Value {
+    if l == r || Some(r) == b {
+        return l.clone();
+    }
+    if Some(l) == b {
+        return r.clone();
+    }
+    match (l, r) {
+        (Value::Object(lo), Value::Object(ro)) => {
+            let bo = b.and_then(Value::as_object);
+            let mut out = serde_json::Map::new();
+            for (k, lv) in lo {
+                let bv = bo.and_then(|o| o.get(k));
+                match ro.get(k) {
+                    Some(rv) => {
+                        out.insert(k.clone(), merge_value(bv, lv, rv, lost));
+                    }
+                    None if bv == Some(lv) => {}
+                    None => {
+                        out.insert(k.clone(), lv.clone());
+                    }
+                }
+            }
+            for (k, rv) in ro {
+                if lo.contains_key(k) {
+                    continue;
+                }
+                if bo.and_then(|o| o.get(k)) != Some(rv) {
+                    out.insert(k.clone(), rv.clone());
+                }
+            }
+            Value::Object(out)
+        }
+        (Value::Array(la), Value::Array(ra)) => {
+            let empty = vec![];
+            let ba = b.and_then(Value::as_array).unwrap_or(&empty);
+            if scalars(la) && scalars(ra) && scalars(ba) {
+                let keys = |v: &[Value]| v.iter().map(Value::to_string).collect::<Vec<_>>();
+                return Value::Array(
+                    merge_order(&keys(ba), &keys(la), &keys(ra))
+                        .iter()
+                        .filter_map(|k| serde_json::from_str(k).ok())
+                        .collect(),
+                );
+            }
+            if let (Some(bi), Some(li), Some(ri)) = (ids(ba), ids(la), ids(ra)) {
+                let own = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+                let mut order = merge_order(&own(&bi), &own(&li), &own(&ri));
+                for (side, at) in [(la, &li), (ra, &ri)] {
+                    for (i, k) in at.iter().enumerate() {
+                        if order.iter().any(|o| o == k)
+                            || find(ba, &bi, k).as_ref() == Some(&side[i])
+                        {
+                            continue;
+                        }
+                        let after = at[..i]
+                            .iter()
+                            .rev()
+                            .find_map(|p| order.iter().position(|o| o == p));
+                        order.insert(after.map_or(0, |p| p + 1), k.to_string());
+                    }
+                }
+                return Value::Array(
+                    order
+                        .iter()
+                        .filter_map(|k| {
+                            let bv = find(ba, &bi, k);
+                            match (find(la, &li, k), find(ra, &ri, k)) {
+                                (Some(x), Some(y)) => Some(merge_value(bv.as_ref(), &x, &y, lost)),
+                                (Some(x), None) => (bv.as_ref() != Some(&x)).then_some(x),
+                                (None, Some(y)) => (bv.as_ref() != Some(&y)).then_some(y),
+                                (None, None) => None,
+                            }
+                        })
+                        .collect(),
+                );
+            }
+            *lost = true;
+            l.clone()
+        }
+        _ => {
+            *lost = true;
+            l.clone()
+        }
+    }
+}
+
+pub fn merge_json(
+    base: &str,
+    local: &str,
+    remote: &str,
+    overlap: Overlap,
+) -> Option<(String, bool)> {
+    let b: Option<Value> = serde_json::from_str(base).ok();
+    let l: Value = serde_json::from_str(local).ok()?;
+    let r: Value = serde_json::from_str(remote).ok()?;
+    let mut lost = false;
+    let merged = if overlap == Overlap::Remote {
+        merge_value(b.as_ref(), &r, &l, &mut lost)
+    } else {
+        merge_value(b.as_ref(), &l, &r, &mut lost)
+    };
+    let mut text = serde_json::to_string_pretty(&merged).ok()?;
+    text.push('\n');
+    Some((text, lost))
+}
+
+pub fn merge_file(
+    path: &str,
+    base: &str,
+    local: &str,
+    remote: &str,
+    overlap: Overlap,
+) -> (String, bool) {
+    if path.ends_with(".json") && overlap != Overlap::Markers {
+        if let Some(out) = merge_json(base, local, remote, overlap) {
+            return out;
+        }
+    }
+    merge_with(base, local, remote, overlap)
+}
+
+pub fn copy_name(path: &str, who: &str, taken: &dyn Fn(&str) -> bool) -> String {
+    let (dir, name) = path.rsplit_once('/').map_or(("", path), |(d, n)| (d, n));
+    let (stem, ext) = match name.rfind('.') {
+        Some(i) if i > 0 => (&name[..i], &name[i..]),
+        _ => (name, ""),
+    };
+    let who: String = who
+        .chars()
+        .filter(|c| {
+            !matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') && !c.is_control()
+        })
+        .collect();
+    let who = who.trim();
+    for n in 1.. {
+        let tail = if n == 1 {
+            String::new()
+        } else {
+            format!(" {n}")
+        };
+        let file = format!("{stem} ({who}{tail}){ext}");
+        let full = if dir.is_empty() {
+            file
+        } else {
+            format!("{dir}/{file}")
+        };
+        if !taken(&full) {
+            return full;
+        }
+    }
+    unreachable!()
 }
 
 pub fn has_markers(text: &str) -> bool {
@@ -882,6 +1134,125 @@ mod tests {
         let (merged, conflict) = merge_with("a\nb", "x\na\nb", "a\nb\ny", Overlap::Markers);
         assert!(!conflict);
         assert_eq!(merged, "x\na\nb\ny");
+    }
+
+    #[test]
+    fn additions_at_the_same_place_are_both_kept() {
+        let base = "mo dau\n";
+        let (merged, lost) = merge_with(
+            base,
+            "mo dau\ndoan cua An\n",
+            "mo dau\ndoan cua Binh\n",
+            Overlap::Local,
+        );
+        assert_eq!(merged, "mo dau\ndoan cua An\ndoan cua Binh\n");
+        assert!(!lost);
+        let (merged, lost) = merge_with("a", "a\nAn", "a\nBinh", Overlap::Local);
+        assert_eq!(merged, "a\nAn\nBinh");
+        assert!(!lost);
+    }
+
+    #[test]
+    fn edits_in_one_long_paragraph_merge_by_word() {
+        let base = "<p>Cau mot ve an toan. Cau hai ve chi phi. Cau ba ve ke hoach.</p>\n";
+        let local = base.replace("an toan", "an toan lao dong");
+        let remote = base.replace("ke hoach", "ke hoach quy 3");
+        let (merged, lost) = merge_with(base, &local, &remote, Overlap::Local);
+        assert_eq!(
+            merged,
+            "<p>Cau mot ve an toan lao dong. Cau hai ve chi phi. Cau ba ve ke hoach quy 3.</p>\n"
+        );
+        assert!(!lost);
+        let (merged, lost) = merge_with(
+            base,
+            &base.replace("chi phi", "ngan sach"),
+            &base.replace("chi phi", "gia thanh"),
+            Overlap::Local,
+        );
+        assert!(lost);
+        assert!(merged.contains("ngan sach") && !merged.contains("gia thanh"));
+        let (merged, _) = merge_with(
+            base,
+            &base.replace("chi phi", "ngan sach"),
+            &base.replace("chi phi", "gia thanh"),
+            Overlap::Markers,
+        );
+        assert!(
+            has_markers(&merged) && merged.contains("gia thanh") && merged.contains("ngan sach")
+        );
+    }
+
+    #[test]
+    fn a_deck_keeps_slides_added_on_both_sides() {
+        let deck = |slides: &[&str], extra: &str| {
+            format!(
+                "{{\n  \"title\": \"T\",\n  \"slides\": {}{extra}\n}}\n",
+                serde_json::to_string(slides).unwrap()
+            )
+        };
+        let base = deck(&["s/1.html", "s/2.html", "s/3.html"], "");
+        let local = deck(&["s/1.html", "s/an.html", "s/2.html", "s/3.html"], "");
+        let remote = deck(
+            &["s/1.html", "s/3.html", "s/binh.html"],
+            ",\n  \"hidden\": [\"s/3.html\"]",
+        );
+        let (merged, lost) = merge_file("deck.json", &base, &local, &remote, Overlap::Local);
+        let v: serde_json::Value = serde_json::from_str(&merged).unwrap();
+        assert_eq!(
+            v["slides"],
+            serde_json::json!(["s/1.html", "s/an.html", "s/3.html", "s/binh.html"])
+        );
+        assert_eq!(v["hidden"], serde_json::json!(["s/3.html"]));
+        assert!(!lost);
+        let (merged, lost) = merge_file(
+            "deck.json",
+            &base,
+            &base.replace("\"T\"", "\"An\""),
+            &base.replace("\"T\"", "\"Binh\""),
+            Overlap::Local,
+        );
+        assert!(lost && merged.contains("\"An\""));
+        let both_append = merge_file(
+            "deck.json",
+            &base,
+            &deck(&["s/1.html", "s/2.html", "s/3.html", "s/an.html"], ""),
+            &deck(&["s/1.html", "s/2.html", "s/3.html", "s/binh.html"], ""),
+            Overlap::Local,
+        );
+        let v: serde_json::Value = serde_json::from_str(&both_append.0).unwrap();
+        assert_eq!(v["slides"].as_array().unwrap().len(), 5);
+        assert!(!both_append.1);
+    }
+
+    #[test]
+    fn lists_of_objects_merge_by_id() {
+        let base = r#"{"sheets":[{"id":"a","name":"A"},{"id":"b","name":"B"}]}"#;
+        let local =
+            r#"{"sheets":[{"id":"a","name":"A2"},{"id":"b","name":"B"},{"id":"c","name":"C"}]}"#;
+        let remote = r#"{"sheets":[{"id":"b","name":"B","file":"b.csv"},{"id":"d","name":"D"}]}"#;
+        let (merged, lost) = merge_json(base, local, remote, Overlap::Local).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&merged).unwrap();
+        assert_eq!(
+            v["sheets"],
+            serde_json::json!([
+                {"id":"a","name":"A2"},
+                {"id":"b","name":"B","file":"b.csv"},
+                {"id":"c","name":"C"},
+                {"id":"d","name":"D"}
+            ])
+        );
+        assert!(!lost);
+    }
+
+    #[test]
+    fn copies_get_a_free_name_next_to_the_file() {
+        let taken = |p: &str| p == "slides/01-mo (An).html";
+        assert_eq!(copy_name("main.tex", "An", &|_| false), "main (An).tex");
+        assert_eq!(
+            copy_name("slides/01-mo.html", "An", &taken),
+            "slides/01-mo (An 2).html"
+        );
+        assert_eq!(copy_name("LICENSE", "a/b:c", &|_| false), "LICENSE (abc)");
     }
 
     #[test]

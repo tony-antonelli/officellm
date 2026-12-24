@@ -13,7 +13,7 @@ use crate::domain::history::{FileChange, FileMap, Origin};
 use crate::domain::project::Manifest;
 use crate::domain::sync::{
     Author, CloudProject, CloudVersion, Comment, Invite, InviteInfo, Limits, Members, Role,
-    SyncMeta, SyncPhase, MARK_LOCAL,
+    SyncMeta, SyncPhase,
 };
 use crate::infrastructure::fs_store::FsProjectStore;
 use crate::infrastructure::history_store::FsHistoryStore;
@@ -42,6 +42,7 @@ struct FakeCloud {
     s: Mutex<Server>,
     uploads_down: AtomicBool,
     slow: AtomicBool,
+    on_download: Mutex<Option<Box<dyn Fn() + Send>>>,
     flying: AtomicUsize,
     peak: AtomicUsize,
 }
@@ -110,6 +111,9 @@ impl ProjectCloud for FakeCloud {
         Ok(())
     }
     fn download(&self, _: &str, _: &str, hash: &str) -> CloudResult<Vec<u8>> {
+        if let Some(f) = self.on_download.lock().unwrap().take() {
+            f();
+        }
         self.s
             .lock()
             .unwrap()
@@ -588,8 +592,8 @@ fn edits_on_different_lines_merge_on_both_devices() {
 }
 
 #[test]
-fn same_line_edits_keep_the_later_writer() {
-    let (cloud, a, da, b, db) = pair();
+fn edits_to_the_same_line_keep_both_peoples_words() {
+    let (_cloud, a, da, b, db) = pair();
     std::fs::write(da.join("main.tex"), DOC.replace("dong 3", "dong 3 A")).unwrap();
     a.sync(&da);
     std::fs::write(
@@ -600,16 +604,222 @@ fn same_line_edits_keep_the_later_writer() {
     .unwrap();
     let st = b.sync(&db);
     assert_eq!(st.phase, SyncPhase::Idle);
-    assert!(st.conflicts.is_empty());
-    assert!(st.message.contains("main.tex"));
+    assert!(st.message.is_empty());
+    let got = read(&db, "main.tex");
+    assert!(got.contains("dong 3 B A") && got.contains("dong 5 B"));
+    a.sync(&da);
+    assert_eq!(read(&da, "main.tex"), got);
+}
+
+#[test]
+fn paragraphs_added_at_the_same_place_all_survive() {
+    let (_cloud, a, da, b, db) = pair();
+    std::fs::write(da.join("main.tex"), format!("{DOC}doan cua An\n")).unwrap();
+    std::fs::write(db.join("main.tex"), format!("{DOC}doan cua Binh\n")).unwrap();
+    a.sync(&da);
+    assert!(b.sync(&db).message.is_empty());
+    a.sync(&da);
+    for d in [&da, &db] {
+        let got = read(d, "main.tex");
+        assert!(got.contains("doan cua An") && got.contains("doan cua Binh"));
+    }
+}
+
+#[test]
+fn rewriting_the_same_words_keeps_the_other_version_as_a_copy() {
+    let (_cloud, a, da, b, db) = pair();
+    std::fs::write(da.join("main.tex"), DOC.replace("dong 3", "cau cua An")).unwrap();
+    a.sync(&da);
+    std::fs::write(db.join("main.tex"), DOC.replace("dong 3", "cau cua Binh")).unwrap();
+    let st = b.sync(&db);
+    assert_eq!(st.phase, SyncPhase::Idle);
+    assert!(st.message.contains("main (an).tex"));
+    a.sync(&da);
+    for d in [&da, &db] {
+        assert_eq!(read(d, "main.tex"), DOC.replace("dong 3", "cau cua Binh"));
+        assert_eq!(
+            read(d, "main (an).tex"),
+            DOC.replace("dong 3", "cau cua An")
+        );
+    }
+}
+
+#[test]
+fn typing_while_changes_arrive_is_not_overwritten() {
+    let (cloud, a, da, b, db) = pair();
+    std::fs::write(da.join("main.tex"), DOC.replace("dong 1", "dong 1 A")).unwrap();
+    a.sync(&da);
+    let file = db.join("main.tex");
+    *cloud.on_download.lock().unwrap() = Some(Box::new(move || {
+        std::fs::write(&file, DOC.replace("dong 5", "dong 5 dang go")).unwrap();
+    }));
+    b.sync(&db);
     let want = DOC
-        .replace("dong 3", "dong 3 B")
-        .replace("dong 5", "dong 5 B");
+        .replace("dong 1", "dong 1 A")
+        .replace("dong 5", "dong 5 dang go");
     assert_eq!(read(&db, "main.tex"), want);
-    assert!(!read(&db, "main.tex").contains(MARK_LOCAL));
-    assert_eq!(cloud.s.lock().unwrap().seq, 3);
+    b.sync(&db);
     a.sync(&da);
     assert_eq!(read(&da, "main.tex"), want);
+}
+
+#[test]
+fn a_file_typed_into_while_it_is_deleted_elsewhere_stays() {
+    let (cloud, a, da, b, db) = pair();
+    std::fs::write(da.join("phu.tex"), "x\n").unwrap();
+    a.sync(&da);
+    b.sync(&db);
+    std::fs::remove_file(da.join("phu.tex")).unwrap();
+    std::fs::write(da.join("main.tex"), DOC.replace("dong 1", "dong 1 A")).unwrap();
+    a.sync(&da);
+    let file = db.join("phu.tex");
+    *cloud.on_download.lock().unwrap() = Some(Box::new(move || {
+        std::fs::write(&file, "x\ndang go\n").unwrap();
+    }));
+    b.sync(&db);
+    assert_eq!(read(&db, "phu.tex"), "x\ndang go\n");
+}
+
+#[test]
+fn saving_an_old_copy_keeps_what_arrived_meanwhile() {
+    use super::projects::save_merged;
+    let (_cloud, a, da, b, db) = pair();
+    let store = FsProjectStore::default();
+    let opened = read(&db, "main.tex");
+    std::fs::write(da.join("main.tex"), DOC.replace("dong 1", "dong 1 A")).unwrap();
+    a.sync(&da);
+    b.sync(&db);
+    let typed = opened.replace("dong 5", "dong 5 B");
+    let saved = save_merged(&store, &db, "main.tex", &typed, Some(&opened)).unwrap();
+    let want = DOC
+        .replace("dong 1", "dong 1 A")
+        .replace("dong 5", "dong 5 B");
+    assert_eq!((saved.text.as_str(), saved.merged), (want.as_str(), true));
+    assert_eq!(read(&db, "main.tex"), want);
+    b.sync(&db);
+    a.sync(&da);
+    assert_eq!(read(&da, "main.tex"), want);
+    let plain = save_merged(&store, &db, "main.tex", "x\n", None).unwrap();
+    assert_eq!((plain.text.as_str(), plain.merged), ("x\n", false));
+}
+
+#[test]
+fn reordering_an_old_deck_keeps_a_slide_that_arrived_meanwhile() {
+    use super::projects::save_merged;
+    let (a, da, b, db) = deck_pair();
+    let opened = read(&db, "deck.json");
+    std::fs::write(da.join("slides/03-an.html"), "<h1>An</h1>\n").unwrap();
+    std::fs::write(
+        da.join("deck.json"),
+        deck(&["slides/01.html", "slides/02.html", "slides/03-an.html"]),
+    )
+    .unwrap();
+    a.sync(&da);
+    b.sync(&db);
+    let mine = deck(&["slides/02.html", "slides/01.html"]);
+    save_merged(
+        &FsProjectStore::default(),
+        &db,
+        "deck.json",
+        &mine,
+        Some(&opened),
+    )
+    .unwrap();
+    assert_eq!(
+        slides_of(&db),
+        vec!["slides/02.html", "slides/01.html", "slides/03-an.html"]
+    );
+}
+
+fn deck(slides: &[&str]) -> String {
+    format!(
+        "{}\n",
+        serde_json::to_string_pretty(&serde_json::json!({ "title": "T", "slides": slides }))
+            .unwrap()
+    )
+}
+
+fn slides_of(dir: &Path) -> Vec<String> {
+    let v: serde_json::Value = serde_json::from_str(&read(dir, "deck.json")).unwrap();
+    v["slides"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s.as_str().unwrap().to_string())
+        .collect()
+}
+
+fn deck_pair() -> (Arc<SyncService>, PathBuf, Arc<SyncService>, PathBuf) {
+    let cloud = Arc::new(FakeCloud::default());
+    let a = device(&cloud, "an");
+    let da = project(DOC);
+    let mut m = FsProjectStore::default().load(&da).unwrap();
+    m.main = "deck.json".into();
+    FsProjectStore::default().save(&da, &m).unwrap();
+    std::fs::create_dir_all(da.join("slides")).unwrap();
+    std::fs::write(da.join("slides/01.html"), "<h1>Mot</h1>\n<p>noi dung</p>\n").unwrap();
+    std::fs::write(da.join("slides/02.html"), "<h1>Hai</h1>\n").unwrap();
+    std::fs::write(
+        da.join("deck.json"),
+        deck(&["slides/01.html", "slides/02.html"]),
+    )
+    .unwrap();
+    assert_eq!(a.link(&da).unwrap().phase, SyncPhase::Idle);
+    let b = device(&cloud, "binh");
+    let db = b.accept("inv_x", &temp(), "t").unwrap();
+    (a, da, b, db)
+}
+
+#[test]
+fn slides_added_by_two_people_all_stay_in_the_deck() {
+    let (a, da, b, db) = deck_pair();
+    std::fs::write(da.join("slides/03-an.html"), "<h1>An</h1>\n").unwrap();
+    std::fs::write(
+        da.join("deck.json"),
+        deck(&["slides/01.html", "slides/02.html", "slides/03-an.html"]),
+    )
+    .unwrap();
+    std::fs::write(db.join("slides/03-binh.html"), "<h1>Binh</h1>\n").unwrap();
+    std::fs::write(
+        db.join("deck.json"),
+        deck(&["slides/01.html", "slides/03-binh.html", "slides/02.html"]),
+    )
+    .unwrap();
+    a.sync(&da);
+    b.sync(&db);
+    a.sync(&da);
+    let want = vec![
+        "slides/01.html",
+        "slides/03-binh.html",
+        "slides/02.html",
+        "slides/03-an.html",
+    ];
+    assert_eq!(slides_of(&da), want);
+    assert_eq!(slides_of(&db), want);
+}
+
+#[test]
+fn a_slide_two_people_rewrote_appears_twice_instead_of_losing_one() {
+    let (a, da, b, db) = deck_pair();
+    std::fs::write(
+        da.join("slides/01.html"),
+        "<h1>Mot</h1>\n<p>ban cua An</p>\n",
+    )
+    .unwrap();
+    a.sync(&da);
+    std::fs::write(
+        db.join("slides/01.html"),
+        "<h1>Mot</h1>\n<p>ban cua Binh</p>\n",
+    )
+    .unwrap();
+    b.sync(&db);
+    a.sync(&da);
+    let want = vec!["slides/01.html", "slides/01 (an).html", "slides/02.html"];
+    for d in [&da, &db] {
+        assert_eq!(slides_of(d), want);
+        assert!(read(d, "slides/01.html").contains("ban cua Binh"));
+        assert!(read(d, "slides/01 (an).html").contains("ban cua An"));
+    }
 }
 
 #[test]
@@ -621,24 +831,24 @@ fn viewer_takes_the_cloud_side_of_overlaps() {
         .unwrap()
         .roles
         .insert("binh".into(), Role::Viewer);
-    std::fs::write(da.join("main.tex"), DOC.replace("dong 3", "dong 3 A")).unwrap();
+    std::fs::write(da.join("main.tex"), DOC.replace("dong 3", "cau cua An")).unwrap();
     a.sync(&da);
     std::fs::write(
         db.join("main.tex"),
-        DOC.replace("dong 3", "dong 3 B")
+        DOC.replace("dong 3", "cau cua Binh")
             .replace("dong 1", "dong 1 B"),
     )
     .unwrap();
     b.sync(&db);
     assert_eq!(
         read(&db, "main.tex"),
-        DOC.replace("dong 3", "dong 3 A")
+        DOC.replace("dong 3", "cau cua An")
             .replace("dong 1", "dong 1 B")
     );
 }
 
 #[test]
-fn deletes_propagate_and_binary_overlaps_keep_the_later_writer() {
+fn deletes_propagate_and_binary_overlaps_keep_both_files() {
     let (_cloud, a, da, b, db) = pair();
     std::fs::write(da.join("anh.bin"), [0u8, 1, 2, 0]).unwrap();
     a.sync(&da);
@@ -655,10 +865,16 @@ fn deletes_propagate_and_binary_overlaps_keep_the_later_writer() {
         vec![0u8, 7, 7, 0]
     );
     a.sync(&da);
-    assert_eq!(
-        std::fs::read(da.join("anh.bin")).unwrap(),
-        vec![0u8, 7, 7, 0]
-    );
+    for d in [&da, &db] {
+        assert_eq!(
+            std::fs::read(d.join("anh.bin")).unwrap(),
+            vec![0u8, 7, 7, 0]
+        );
+        assert_eq!(
+            std::fs::read(d.join("anh (an).bin")).unwrap(),
+            vec![0u8, 9, 9, 0]
+        );
+    }
 }
 
 #[test]
@@ -1092,9 +1308,9 @@ fn an_overlapped_edit_can_be_taken_back_from_cloud_history() {
     let theirs = DOC.replace("dong 3", "dong 3 A");
     std::fs::write(da.join("main.tex"), &theirs).unwrap();
     a.sync(&da);
-    std::fs::write(db.join("main.tex"), DOC.replace("dong 3", "dong 3 B")).unwrap();
+    std::fs::write(db.join("main.tex"), DOC.replace("dong 3", "dong ba B")).unwrap();
     b.sync(&db);
-    assert!(read(&db, "main.tex").contains("dong 3 B"));
+    assert!(read(&db, "main.tex").contains("dong ba B"));
 
     let versions = b.cloud_versions(&db, 0, 50).unwrap().items;
     assert!(versions[0].current);

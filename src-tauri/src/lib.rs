@@ -422,6 +422,7 @@ pub fn run() {
             commands::projects::read_tex_files,
             commands::projects::read_source,
             commands::projects::write_source,
+            commands::projects::merge_source,
             commands::projects::save_attachment,
             commands::projects::export_pdf,
             commands::projects::save_export,

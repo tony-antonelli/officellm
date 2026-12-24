@@ -173,11 +173,12 @@ export default function ReelsPanel({ path, m, build, onAttach, onPlugins, status
     if (from === to) return;
     try {
       const file = m.main || 'reel.json';
-      const doc = JSON.parse(await filesApi.readSource(path, file));
+      const before = await filesApi.readSource(path, file);
+      const doc = JSON.parse(before);
       const list = doc.scenes as unknown[];
       const [it] = list.splice(from, 1);
       list.splice(to, 0, it);
-      await filesApi.writeSource(path, file, JSON.stringify(doc, null, 2) + '\n');
+      await filesApi.writeSource(path, file, JSON.stringify(doc, null, 2) + '\n', before);
       setNote(r.reordered);
       buildApi.now(path);
     } catch (e) { report(r.taskFailed, e); }

@@ -21,7 +21,7 @@ import { distinct, visibleRows, type Filter } from './filter';
 import './sheets.css';
 
 type Menu = { x: number; y: number; index: number };
-type Step = ({ file: string; rows: string[][] } | { book: string }) & { id: number };
+type Step = ({ file: string; rows: string[][] } | { book: string; after: string }) & { id: number };
 const MERGE_ERROR = /^(.*): (?:vùng gộp ô|the merge range) "([^"]+)"/;
 type Clip = { text: string; inputs: string[][]; rows: number[]; r: number; c: number };
 
@@ -80,6 +80,8 @@ export default function SheetsPanel({ path, m, build, onAttach, onSource, readOn
   const [showErrors, setShowErrors] = useState(true);
   const drafts = useRef<Record<string, string[][]>>({});
   const writtenAt = useRef<Record<string, number>>({});
+  const turns = useRef<Record<string, number>>({});
+  const refreshRef = useRef<(files: string[]) => Promise<void>>(async () => {});
   const history = useRef<Step[]>([]);
   const stepId = useRef(0);
   const cleanId = useRef(0);
@@ -263,6 +265,9 @@ export default function SheetsPanel({ path, m, build, onAttach, onSource, readOn
   };
 
   const store = (target: string, rows: string[][], edits: Edit[] | null) => {
+    const was = drafts.current[target];
+    const base = was ? toCsv(was) : undefined;
+    const turn = (turns.current[target] = (turns.current[target] || 0) + 1);
     drafts.current[target] = rows;
     writtenAt.current[target] = Date.now();
     setPending((p) => {
@@ -271,10 +276,13 @@ export default function SheetsPanel({ path, m, build, onAttach, onSource, readOn
       return next;
     });
     const text = toCsv(rows);
-    queue.current = queue.current.then(() => filesApi.writeSource(path, target, text)).catch((e) => flash(String(e)));
+    queue.current = queue.current.then(async () => {
+      const saved = await filesApi.writeSource(path, target, text, base);
+      if (saved.merged && turns.current[target] === turn) await refreshRef.current([target]);
+    }).catch((e) => flash(String(e)));
   };
 
-  const remember = (step: { file: string; rows: string[][] } | { book: string }) => {
+  const remember = (step: { file: string; rows: string[][] } | { book: string; after: string }) => {
     stepId.current += 1;
     actedAt.current = Date.now();
     history.current.push({ ...step, id: stepId.current });
@@ -286,8 +294,8 @@ export default function SheetsPanel({ path, m, build, onAttach, onSource, readOn
     const last = history.current.pop();
     if (!last) return;
     if ('book' in last) {
-      const text = last.book;
-      queue.current = queue.current.then(() => filesApi.writeSource(path, main, text)).catch((e) => flash(String(e)));
+      const { book: text, after } = last;
+      queue.current = queue.current.then(() => filesApi.writeSource(path, main, text, after)).then(() => {}).catch((e) => flash(String(e)));
       return;
     }
     store(last.file, last.rows, null);
@@ -459,8 +467,8 @@ export default function SheetsPanel({ path, m, build, onAttach, onSource, readOn
       change(raw);
       const next = `${JSON.stringify(raw, null, 2)}\n`;
       if (next === before) return;
-      remember({ book: before });
-      await filesApi.writeSource(path, main, next);
+      remember({ book: before, after: next });
+      await filesApi.writeSource(path, main, next, before);
     });
     queue.current = task.catch((e) => flash(String(e)));
     return queue.current;
@@ -526,6 +534,7 @@ export default function SheetsPanel({ path, m, build, onAttach, onSource, readOn
       });
     }
   };
+  refreshRef.current = refreshInputs;
   const sort = (col: number, descending: boolean) => {
     if (readOnly) return;
     commit();
